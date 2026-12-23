@@ -296,9 +296,9 @@
     var path = ref.replace(/^file:/, ''), name = path.split('/').pop();
     var cached = app.engine.buffer && app.engine.buffer(ref);
     if (cached) return Promise.resolve({ buf: cached, name: name });
-    return fetch('samples/' + path).then(function (r) {
-      if (!r.ok) throw new Error('Son introuvable : ' + name);
-      return r.arrayBuffer();
+    return app.engine.readSample(path).then(function (ab) {
+      if (!ab) throw new Error('Son introuvable : ' + name);
+      return ab;
     }).then(Zik.library.decode).then(function (buf) { return { buf: buf, name: name }; });
   }
 

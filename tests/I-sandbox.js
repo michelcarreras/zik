@@ -1,9 +1,9 @@
 /* Essai de l'hébergement : app/ servi en fichiers relatifs dans une iframe sandbox, avec CSP.
-   node tests/I-sandbox.js */
+   node tests/I-sandbox.js [dossier servi, app par défaut] */
 'use strict';
 const http = require('http'), fs = require('fs'), path = require('path');
 const { chromium } = require('/opt/node-tools/node_modules/playwright');
-const APP = path.join(__dirname, '..', 'app');
+const APP = path.resolve(__dirname, '..', process.argv[2] || 'app');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json', '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.css': 'text/css' };
 
 let HOST = '';

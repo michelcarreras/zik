@@ -616,6 +616,7 @@ class Engine {
     this.playing = false;
     this.meta = new Map();
     this.latency = new Map();          // retard des WaveShaper par fréquence
+    this._packs = new Map(); this._index = null;
     this._raw = new Map(); this._buf = new Map(); this._dec = new Map(); this._rev = new WeakMap();
     this._meter = { l: 0, r: 0, peak: 0, gr: 0 };
     this._held = new Map(); this._pos = []; this._kitId = null; this._slices = {};
@@ -654,6 +655,7 @@ class Engine {
       await addWorklet(ctx, this.workletUrl);
       this.latency.set(ctx.sampleRate, await shaperLatency(ctx.sampleRate));
       await this.loadManifest();
+      await this._packIndex().catch(() => null);
       this._watchLibrary();
       this.graph = new Graph(ctx, false, (m) => { this._meter = m; }, this.latency.get(ctx.sampleRate));
       this.graph.mods = {};
@@ -700,6 +702,51 @@ class Engine {
   }
 
   /* ---- sons ---- */
+  /* Version empaquetée (tools/pack.py) : index chemin -> [paquet, début, longueur]. null = fichiers séparés. */
+  _packIndex() {
+    if (!this._index) {
+      if (typeof document === 'undefined' || !document.querySelector('meta[name="zik-packs"]')) return Promise.resolve(null);
+      this._index = (async () => {
+        const r = await fetch(new URL('packs/index.json', this.samplesUrl));
+        if (r.status === 404) return null;
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.json();
+      })();
+      this._index.catch(() => { this._index = null; });       // nouvel essai plus tard
+    }
+    return this._index;
+  }
+
+  /* Seul endroit qui lit les octets d'un son livré avec l'application ; null s'il est introuvable. */
+  async readSample(path) {
+    const index = await this._packIndex();
+    const at = index && index[path];
+    if (!at) {
+      const r = await fetch(new URL(path, this.samplesUrl));
+      return r.ok ? r.arrayBuffer() : null;
+    }
+    const [name, offset, length] = at;
+    let pack = this._packs.get(name);
+    if (!pack) {
+      pack = { users: 0, timer: 0 };
+      pack.data = (async () => {
+        const r = await fetch(new URL('packs/' + name, this.samplesUrl));
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.arrayBuffer();
+      })();
+      pack.data.catch(() => { if (this._packs.get(name) === pack) this._packs.delete(name); });
+      this._packs.set(name, pack);
+    }
+    pack.users++;
+    clearTimeout(pack.timer);
+    try {
+      return (await pack.data).slice(offset, offset + length);
+    } finally {
+      /* libéré après un court répit : le chargement d'un kit enchaîne les demandes entre deux décodages */
+      if (!--pack.users) pack.timer = setTimeout(() => { if (this._packs.get(name) === pack) this._packs.delete(name); }, 2000);
+    }
+  }
+
   _fetchRaw(ref) {
     if (!this._raw.has(ref)) {
       const p = (async () => {
@@ -711,8 +758,7 @@ class Engine {
           return r.arrayBuffer;
         }
         const path = ref.startsWith('file:') ? ref.slice(5) : ref;
-        const r = await fetch(new URL(path, this.samplesUrl));
-        return r.ok ? r.arrayBuffer() : null;
+        return this.readSample(path);
       })().catch(() => null).then((ab) => { if (!ab) this._raw.delete(ref); return ab; });
       this._raw.set(ref, p);
     }
