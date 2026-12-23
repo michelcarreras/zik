@@ -211,3 +211,11 @@ Projet : `slicer.mode:'perc'|'melo'|'speed'` (absent dans un ancien fichier : 's
 `app.resample({what, slot, fx, wrap, name})` (ui.js) : `engine.render` sur N mesures exactes, queue repliée au début ou coupée, ajout à la bibliothèque avec le tempo, ouverture dans Découpe en parts égales. Strudel n'est pas compris.
 
 Essais : tests/M-steps.mjs, tests/M-stretch.mjs, tests/M-app.js (MIDI simulé).
+
+## Vues du synthé
+
+`app/js/synth-model.js` (logique pure : chaîne d'effets, carré de sons), `app/js/synth-views.js` et `app/synth-views.css`.
+Cinq vues sur le même patch : Façade (défaut), Courbes, Chaîne, Carré, Câbles (`tab-modular.js`). Choix gardé dans `localStorage` `zik.synthview`.
+Le carré de sons est un patch ordinaire : quatre patchs préfixés `c1-`..`c4-`, mélangés par le module `carre` (ses réglages `x`, `y`, `coin1..4`,
+`nom1..4`, `vol1..4` gardent l'état du carré). Il se joue, s'enregistre et s'exporte donc comme les autres.
+Ordre : synth-model, synth-views avant tab-modular. Essai : tests/G-views.js.

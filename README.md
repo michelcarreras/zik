@@ -6,7 +6,8 @@ Un studio de création musicale dans le navigateur, surtout pour l'électro, mai
 - **Partition** : la mélodie sur une vraie portée, en clé de sol.
 - **Sons** : 8 kits de batterie, 6 instruments, et tes propres fichiers.
 - **Découpe** : couper un son en tranches et les rejouer.
-- **Synthé** : relier des modules pour fabriquer un son.
+- **Synthé** : fabriquer un son, au choix sur une façade à potentiomètres, en tirant des courbes, en enchaînant des
+  effets, en mélangeant quatre sons dans un carré ou en branchant des câbles.
 - **Code** : écrire la musique en petites lignes, au choix dans le langage de Zik ou en [Strudel](https://strudel.cc/learn),
   joué avec les sons de Zik, au même tempo que la groovebox et repris dans l'export WAV.
 
