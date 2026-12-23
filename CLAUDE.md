@@ -21,7 +21,7 @@ Studio de musique dans le navigateur. **N'ouvre que les fichiers concernés** : 
 - `tab-slicer.js` : onglet Découpe.
 - `stretch.js` : calage de durée sans changer la hauteur.
 - `modular.js` / `tab-modular.js` : son du synthé modulaire / onglet Synthé.
-- `synth-model.js`, `synth-views.js` : vues du synthé (viennent d'une autre branche, à chercher s'ils sont présents).
+- `synth-model.js`, `synth-views.js`, `app/synth-views.css` : vues du synthé (façade, courbes, chaîne, carré de sons), essai `tests/G-views.js`.
 - `code.js` / `tab-code.js` : langage Zik / onglet Code.
 - `strudel-run.js`, `strudel-play.js`, `tab-strudel.js`, `strudel-examples.js` : interprète, son, éditeur, exemples Strudel.
 - `score.js` / `tab-score.js` : logique de la partition / onglet Partition.
