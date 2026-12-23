@@ -7,9 +7,17 @@ set -euo pipefail
 host="${FTP_SERVER#*://}"
 host="${host%%/*}"
 
+url="$host"
 ftp() {
-  lftp --env-password -u "$FTP_USER" -e "set cmd:fail-exit true; set ftp:ssl-force true; set ftp:ssl-protect-data true; set net:max-retries 2; set net:timeout 30; $1; bye" "$host"
+  lftp --env-password -u "$FTP_USER" -e "set cmd:fail-exit true; set ftp:ssl-force true; set ftp:ssl-protect-data true; set sftp:auto-confirm yes; set net:max-retries 2; set net:reconnect-interval-base 5; set net:timeout 30; $1; bye" "$url"
 }
+
+# Connexion chiffrée obligatoire : FTPS, sinon SFTP. Le mot de passe ne part jamais en clair.
+if ! ftp "cls -1" >/dev/null; then
+  url="sftp://${host%%:*}"
+  ftp "cls -1" >/dev/null || { echo "::error::Ni FTPS ni SFTP ne sont acceptés par le serveur avec ces accès. Rien n'a été envoyé."; exit 1; }
+  echo "::notice::Connexion en SFTP."
+fi
 
 fail() { echo "::error::$1"; exit 1; }
 
