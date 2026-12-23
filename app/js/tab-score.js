@@ -557,9 +557,11 @@
       if (caret) caret = { slot: to.slot, step: to.step };
       commit('Déplacer une note', p => {
         const src = p.patterns[g.hit.slot], dst = p.patterns[to.slot];
-        const old = src[opt.track][ev.s];
+        const old = src[opt.track][ev.s], mod = Zik.steps.get(src, opt.track, ev.s);
         src[opt.track][ev.s] = null;
+        Zik.steps.set(src, opt.track, ev.s, null);
         S().place(dst[opt.track], dst.bars * 16, to.step, Object.assign({}, old, { n: to.midi, len: ev.len }));
+        Zik.steps.set(dst, opt.track, to.step, mod);
       });
       return;
     }
@@ -793,7 +795,9 @@
       if (n <= old) return;
       // comme dans la groovebox : un motif allongé répète ce qu'il contenait
       const arrs = [...Object.values(pat.drums), pat.bass, pat.chords, pat.lead, pat.slices].filter(Boolean);
-      if (arrs.every(a => a.slice(old * 16, n * 16).every(x => !x))) for (const a of arrs) for (let s = old * 16; s < n * 16; s++) a[s] = structuredClone(a[s % (old * 16)]);
+      if (!arrs.every(a => a.slice(old * 16, n * 16).every(x => !x))) return;
+      for (const a of arrs) for (let s = old * 16; s < n * 16; s++) a[s] = structuredClone(a[s % (old * 16)]);
+      for (const key of Zik.steps.KEYS) for (let s = old * 16; s < n * 16; s++) Zik.steps.set(pat, key, s, Zik.steps.get(pat, key, s % (old * 16)));
     });
   }
 
@@ -892,5 +896,5 @@
     }
   };
 
-  (Zik.tabs = Zik.tabs || []).push({ id: 'partition', name: 'Partition', mount, show, hide });
+  (Zik.tabs = Zik.tabs || []).push({ id: 'partition', name: 'Partition', mount, show, hide, midiTrack: () => opt.track });
 })();

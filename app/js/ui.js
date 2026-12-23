@@ -108,6 +108,8 @@ Zik.knob = function (o) {
     if (input(v)) later();
   });
   el.set = v => { if (dragging || timer || v == null) return; value = clamp(v, min, max); paint(); };
+  /* bouton d'un clavier MIDI : position de 0 à 1, validée après un court répit */
+  el.midi = p => { if (!dragging && input(fromPos(p))) later(); };
   paint();
   return el;
 };
@@ -176,7 +178,13 @@ function dialog(title, fill) {
   const d = h('dialog', { 'aria-label': title },
     h('div', { class: 'dlg-head' }, h('h2', { text: title }), btn('Fermer', { onclick: () => d.close() })), body);
   d.addEventListener('close', () => d.remove());
-  d.addEventListener('click', e => { if (e.target === d) d.close(); });
+  /* un toucher qui ouvre une fenêtre finit par un clic sur elle : ignoré tant qu'on n'a pas appuyé dedans */
+  let down = false;
+  d.addEventListener('pointerdown', () => { down = true; }, true);
+  d.addEventListener('click', e => {
+    if (e.detail && !down) { e.preventDefault(); e.stopPropagation(); return; }
+    if (e.target === d) d.close();
+  }, true);
   document.body.append(d);
   fill(body, d);
   d.showModal();
@@ -501,7 +509,11 @@ function buildGroovebox(root) {
   const ruler = h('div', { class: 'drow ruler', 'aria-hidden': 'true' }, h('h2', { text: 'Batterie' }), stepsBox());
   R.ruler = $$('.steps', ruler)[0];
   for (let c = 0; c < 16; c++) R.ruler.append(h('span', { text: c % 4 ? '' : String(c / 4 + 1) }));
-  const grid = h('section', { class: 'panel drums', id: 'drums', 'aria-label': 'Grille de batterie' }, ruler);
+  R.detailBtn = btn('Détails du pas', { id: 'stepmode', 'aria-pressed': 'false', onclick: () => setDetails(!ui.detail) });
+  const tools = h('div', { class: 'row drum-tools' }, R.detailBtn, h('span', { class: 'drop-note', text: 'Chance, roulement, une fois sur. Aussi par clic droit, appui long, ou les touches P, R, C.' }));
+  const grid = h('section', { class: 'panel drums', id: 'drums', 'aria-label': 'Grille de batterie' }, tools, ruler);
+  grid.addEventListener('pointerdown', () => { ui.zone = 'drums'; }, true);
+  grid.addEventListener('focusin', () => { ui.zone = 'drums'; });
   VOICES.forEach((v, r) => {
     const steps = stepsBox();
     R.cells[v] = [];
@@ -535,6 +547,7 @@ function buildGroovebox(root) {
 
   root.append(gen, pat, grid, h('div', { class: 'melo-wrap' }, buildMelodic(), buildSoundPanel()), buildMixer(), h('div', { class: 'fx-wrap' }, buildPerf(), buildExport()));
   R.built = true;
+  setDetails(!!ui.detail);
 }
 
 function generate(parts, newStyle, style) {
@@ -563,7 +576,9 @@ function setBars(n) {
     if (n <= old) return;
     const arrs = stepArrays(pat).filter(([o, k]) => o[k]);
     const empty = arrs.every(([o, k]) => o[k].slice(old * 16, n * 16).every(x => !x));
-    if (empty) for (const [o, k] of arrs) for (let i = old * 16; i < n * 16; i++) o[k][i] = clone(o[k][i % (old * 16)]);
+    if (!empty) return;
+    for (const [o, k] of arrs) for (let i = old * 16; i < n * 16; i++) o[k][i] = clone(o[k][i % (old * 16)]);
+    for (const key of St.KEYS) for (let i = old * 16; i < n * 16; i++) St.set(pat, key, i, St.get(pat, key, i % (old * 16)));
   });
 }
 function moveBar(d) {
@@ -604,13 +619,89 @@ function renderChain() {
     h('button', { type: 'button', 'data-a': 'del', text: '×', 'aria-label': 'Retirer le motif ' + LETTERS[s], disabled: chain.length === 1 }))));
 }
 
+/* ---------- Détails d'un pas : chance, roulement, une fois sur ---------- */
+const St = Zik.steps;
+const rollable = key => St.ROLLS.includes(key);
+const modText = m => !m ? '' : [m.p != null ? 'chance ' + Math.round(m.p * 100) + ' %' : '', m.r ? 'roulement ' + m.r : '', m.c ? 'une fois sur ' + m.c.split(':')[1] : ''].filter(Boolean).join(', ');
+/* Traces visibles d'un pas : traits de roulement, contour en tirets pour la chance, « 2:4 » */
+function decorate(el, m) {
+  for (const x of el.querySelectorAll('.subs,.cond')) x.remove();
+  el.classList.toggle('prob', !!(m && m.p != null));
+  el.classList.toggle('roll-step', !!(m && m.r));
+  if (!m) return;
+  if (m.r) el.append(h('span', { class: 'subs', 'aria-hidden': 'true' }, Array.from({ length: m.r }, () => h('i'))));
+  if (m.c) el.append(h('span', { class: 'cond', 'aria-hidden': 'true', text: m.c }));
+}
+function setDetails(on) {
+  ui.detail = on;
+  if (R.detailBtn) pressed(R.detailBtn, on);
+  if (R.view) R.view.classList.toggle('detail-mode', on);
+}
+/* key : voix, piste ou « slices » ; step : 0 à 63 du motif affiché ; field : 'p' | 'r' | 'c' */
+function stepPanel(key, step, field) {
+  const slot = ui.slot, name = VNAME[key] || TNAME[key];
+  const get = () => St.get(P().patterns[slot], key, step) || {};
+  dialog('Détails du pas : ' + name + ', pas ' + (step + 1), (body, d) => {
+    d.classList.add('step-dlg');
+    const write = changes => {
+      const m = Object.assign({}, get(), changes);
+      commit('Détails d\u2019un pas', p => St.set(p.patterns[slot], key, step, m));
+      paint();
+    };
+    const chance = h('input', { type: 'range', id: 'st-p', min: 0, max: 100, step: 5, 'aria-label': 'Chance de jouer',
+      oninput: () => { chanceOut.textContent = chance.value + ' %'; }, onchange: () => write({ p: +chance.value / 100 }) });
+    const chanceOut = h('output', { class: 'mono' });
+    const rolls = Array.from({ length: 8 }, (_, i) => btn(String(i + 1), { 'data-r': i + 1, 'aria-label': i ? i + 1 + ' coups' : 'Sans roulement', onclick: () => write({ r: i + 1 }) }));
+    const ramp = h('input', { type: 'range', id: 'st-ra', min: -100, max: 100, step: 10, 'aria-label': 'Rampe de force du roulement',
+      oninput: () => { rampOut.textContent = rampText(+ramp.value); }, onchange: () => write({ ra: +ramp.value / 100 }) });
+    const rampOut = h('output', { class: 'mono' });
+    const rampText = v => !v ? 'force égale' : (v > 0 ? 'monte ' : 'descend ') + Math.abs(v) + ' %';
+    const every = h('select', { class: 'select', id: 'st-b', 'aria-label': 'Une fois sur combien de passages',
+      onchange: () => write({ c: +every.value > 1 ? Math.min(+turn.value || 1, +every.value) + ':' + every.value : null }) },
+      opt(1, 'à chaque passage'), [2, 3, 4, 6, 8].map(n => opt(n, n + ' passages')));
+    const turn = h('select', { class: 'select', id: 'st-a', 'aria-label': 'Passage où le pas joue',
+      onchange: () => write({ c: turn.value + ':' + every.value }) });
+    const turnBox = h('label', { class: 'row' }, h('span', { class: 'lbl', text: 'joue au passage' }), turn);
+    function paint() {
+      const m = get(), pv = Math.round((m.p == null ? 1 : m.p) * 100), r = m.r || 1;
+      chance.value = pv; chanceOut.textContent = pv + ' %';
+      rolls.forEach((b, i) => pressed(b, i + 1 === r));
+      ramp.value = Math.round((m.ra || 0) * 100); ramp.disabled = r < 2; rampOut.textContent = r < 2 ? 'sans roulement' : rampText(+ramp.value);
+      const [a, b] = (m.c || '1:1').split(':').map(Number);
+      every.value = b;
+      if (every.value === '') { every.append(opt(b, b + ' passages')); every.value = b; }
+      turn.replaceChildren(...Array.from({ length: b }, (_, i) => opt(i + 1, String(i + 1))));
+      turn.value = a; turnBox.hidden = b < 2;
+    }
+    body.append(
+      h('section', null, h('h3', { text: 'Chance' }), h('div', { class: 'row st-line' }, chance, chanceOut)),
+      rollable(key) && h('section', null, h('h3', { text: 'Roulement' }), h('div', { class: 'st-rolls' }, rolls), h('div', { class: 'row st-line' }, ramp, rampOut)),
+      h('section', null, h('h3', { text: 'Une fois sur' }), h('div', { class: 'row' }, every, turnBox)),
+      h('div', { class: 'row' }, btn('Remettre par défaut', { id: 'st-reset', onclick: () => write({ p: null, r: 1, ra: 0, c: null }) })));
+    paint();
+    setTimeout(() => { const t = field === 'r' && rollable(key) ? rolls[(get().r || 1) - 1] : field === 'c' ? every : chance; t.focus(); }, 0);
+  });
+}
+/* Appui long sur un pas allumé : renvoie de quoi annuler */
+function longPress(run) {
+  const t = setTimeout(run, 500);
+  return () => clearTimeout(t);
+}
+
 /* ---------- Grille : clic, peinture, force ---------- */
 const levelOf = v => v > 0.8 ? 3 : v > 0.5 ? 2 : 1;
 const drumAt = cell => P().patterns[ui.slot].drums[cell.dataset.v][ui.bar * 16 + +cell.dataset.c];
 function paintCell(cell, v) {
   if (v > 0) cell.dataset.l = levelOf(v); else delete cell.dataset.l;
+  const m = v > 0 ? St.get(P().patterns[ui.slot], cell.dataset.v, ui.bar * 16 + +cell.dataset.c) : null;
+  decorate(cell, m);
   cell.setAttribute('aria-pressed', v > 0 ? 'true' : 'false');
-  cell.setAttribute('aria-label', VNAME[cell.dataset.v] + ', pas ' + (+cell.dataset.c + 1) + (v > 0 ? ', force ' + Math.round(v * 9) : ', vide'));
+  cell.setAttribute('aria-label', VNAME[cell.dataset.v] + ', pas ' + (+cell.dataset.c + 1) + (v > 0 ? ', force ' + Math.round(v * 9) : ', vide') + (m ? ', ' + modText(m) : ''));
+}
+/* ouvre le panneau d'un pas de batterie, en l'allumant d'abord s'il est vide */
+function cellDetails(cell, field) {
+  if (!(drumAt(cell) > 0)) toggleCell(cell);
+  stepPanel(cell.dataset.v, ui.bar * 16 + +cell.dataset.c, field);
 }
 function writeCells(label, changes) {
   if (!changes.size) return;
@@ -638,11 +729,14 @@ function gridEvents(grid) {
     if (!cell || e.button !== 0) return;
     const v = drumAt(cell);
     g = { cell, x: e.clientX, y: e.clientY, v, value: v > 0 ? 0 : 1, mode: null, changes: new Map(), touch: e.pointerType === 'touch' };
-    if (!g.touch) { e.preventDefault(); focusCell(cell); if (!v) { g.mode = 'paint'; paint(cell); } }
+    if (v > 0) g.stop = longPress(() => { if (g && g.cell === cell && !g.mode) { g = null; cellDetails(cell); } });
+    if (!g.touch) { e.preventDefault(); focusCell(cell); if (!v && !ui.detail) { g.mode = 'paint'; paint(cell); } }
     try { e.target.releasePointerCapture(e.pointerId); } catch (err) { /* sans capture */ }
   });
   window.addEventListener('pointermove', e => {
     if (!g) return;
+    if (g.stop && Math.hypot(e.clientX - g.x, e.clientY - g.y) > 6) g.stop();
+    if (ui.detail) return;
     const dx = e.clientX - g.x, dy = e.clientY - g.y;
     if (!g.mode && g.v > 0 && Math.abs(dy) > 5 && Math.abs(dy) > Math.abs(dx)) g.mode = 'vel';
     if (g.mode === 'vel') {
@@ -659,13 +753,23 @@ function gridEvents(grid) {
   const end = cancelled => {
     if (!g) return;
     const cur = g; g = null;
-    if (!cur.mode) { if (!cancelled) toggleCell(cur.cell); return; }
+    if (cur.stop) cur.stop();
+    if (!cur.mode) { if (!cancelled) (ui.detail ? cellDetails : toggleCell)(cur.cell); return; }
     writeCells(cur.mode === 'vel' ? 'Force d\u2019un pas' : 'Modifier la batterie', cur.changes);
     if (cur.mode === 'vel') toast(VNAME[cur.cell.dataset.v] + ' : force ' + Math.round(cur.nv * 9) + ' sur 9');
   };
   window.addEventListener('pointerup', () => end(false));
   window.addEventListener('pointercancel', () => end(true));
-  grid.addEventListener('click', e => { const cell = e.target.closest('.cell[data-v]'); if (cell && e.detail === 0) toggleCell(cell); });
+  grid.addEventListener('click', e => { const cell = e.target.closest('.cell[data-v]'); if (cell && e.detail === 0) (ui.detail ? cellDetails : toggleCell)(cell); });
+  /* clic droit, ou appui long sur certains téléphones */
+  grid.addEventListener('contextmenu', e => {
+    const cell = e.target.closest('.cell[data-v]');
+    if (!cell) return;
+    e.preventDefault();
+    if (document.querySelector('dialog[open]')) return;
+    if (g) { if (g.stop) g.stop(); g = null; }
+    cellDetails(cell);
+  });
   grid.addEventListener('pointerover', e => { hovered = e.target.closest('.cell[data-v]'); });
   grid.addEventListener('pointerleave', () => { hovered = null; });
 }
@@ -682,6 +786,8 @@ function cellKey(e) {
   }
   const m = /^(?:Digit|Numpad)([0-9])$/.exec(e.code);
   const cell = hovered || focused;
+  const field = { p: 'p', r: 'r', c: 'c' }[e.key.toLowerCase()];
+  if (field && cell) { cellDetails(cell, field); return true; }
   if (m && cell) {
     writeCells('Force d\u2019un pas', new Map([[cell.dataset.v + ':' + cell.dataset.c, +(+m[1] / 9).toFixed(3)]]));
     return true;
@@ -709,7 +815,31 @@ function sliceEvents(box) {
   box.addEventListener('click', e => {
     const cell = e.target.closest('.slice-cell'); if (!cell) return;
     const c = +cell.dataset.c, cur = (P().patterns[ui.slot].slices || [])[ui.bar * 16 + c];
+    if (held_) { held_ = false; return; }
+    if (ui.detail) { details(c); return; }
     set(c, cur ? null : { s: ui.sliceNum, v: 0.8, len: 1 });
+  });
+  let held_ = false, stop = null;
+  const details = (c, field) => {
+    if (!(P().patterns[ui.slot].slices || [])[ui.bar * 16 + c]) set(c, { s: ui.sliceNum, v: 0.8, len: 1 });
+    stepPanel('slices', ui.bar * 16 + c, field);
+  };
+  box.addEventListener('pointerdown', e => {
+    const cell = e.target.closest('.slice-cell');
+    held_ = false;
+    if (cell && e.button === 0 && cell.classList.contains('filled')) stop = longPress(() => { held_ = true; details(+cell.dataset.c); });
+  });
+  for (const t of ['pointerup', 'pointercancel', 'pointerleave']) box.addEventListener(t, () => { if (stop) stop(); });
+  box.addEventListener('contextmenu', e => {
+    const cell = e.target.closest('.slice-cell');
+    if (!cell) return;
+    e.preventDefault();
+    if (stop) stop();
+    if (!document.querySelector('dialog[open]')) details(+cell.dataset.c);
+  });
+  box.addEventListener('keydown', e => {
+    const f = { p: 'p', r: 'r', c: 'c' }[e.key.toLowerCase()];
+    if (f && !e.ctrlKey && !e.metaKey && e.target.dataset.c != null) { e.preventDefault(); e.stopPropagation(); details(+e.target.dataset.c, f); }
   });
   box.addEventListener('keydown', e => {
     const m = /^(?:Digit|Numpad)([1-9])$/.exec(e.code);
@@ -741,7 +871,9 @@ function renderGrid() {
     const x = pat.slices && pat.slices[base + c];
     cell.textContent = x ? String(x.s + 1) : '';
     cell.classList.toggle('filled', !!x);
-    cell.setAttribute('aria-label', 'Tranches, pas ' + (c + 1) + (x ? ', tranche ' + (x.s + 1) : ', vide'));
+    const m = x ? St.get(pat, 'slices', base + c) : null;
+    decorate(cell, m);
+    cell.setAttribute('aria-label', 'Tranches, pas ' + (c + 1) + (x ? ', tranche ' + (x.s + 1) : ', vide') + (m ? ', ' + modText(m) : ''));
   });
 }
 
@@ -850,7 +982,7 @@ function buildMelodic() {
   const oct = d => { endHeldNotes(); ui.oct[ui.track] = clamp(ui.oct[ui.track] + d, 1, 6); renderKeyboard(true); };
   rollEvents(); veloEvents(); keyboardEvents(R.kbd);
   R.shiftOct = oct;
-  return h('section', { class: 'panel melo', 'aria-label': 'Notes' },
+  const melo = h('section', { class: 'panel melo', 'aria-label': 'Notes' },
     h('div', { class: 'row' }, h('span', { class: 'seg' }, R.trackBtns), R.chordType, h('span', { class: 'grow' }),
       h('label', { class: 'check' }, R.chromatic, 'Toutes les notes')),
     R.rollbox,
@@ -859,6 +991,9 @@ function buildMelodic() {
     h('div', { class: 'row' }, R.kbdBtn, R.recBtn, h('span', { class: 'lbl', text: 'Calage' }), R.quant, h('span', { class: 'grow' }),
       btn('Octave -', { onclick: () => oct(-1) }), R.octLbl, btn('Octave +', { onclick: () => oct(1) })),
     R.kbd);
+  melo.addEventListener('pointerdown', () => { ui.zone = 'melo'; }, true);
+  melo.addEventListener('focusin', () => { ui.zone = 'melo'; });
+  return melo;
 }
 function rollRows() {
   const steps = scaleSteps(), root = P().root;
@@ -879,7 +1014,7 @@ function scrollRoll() {
 function renderRoll(force) {
   const p = P(), pat = p.patterns[ui.slot], arr = pat[ui.track], base = ui.bar * 16;
   const rows = rollRows(), rh = matchMedia('(max-width:759px)').matches ? 24 : 18;
-  const sig = [ui.track, ui.slot, ui.bar, p.root, p.scale, rh, rows.join(), JSON.stringify(arr), ui.sel ? ui.sel.step + '.' + ui.sel.n : ''].join('|');
+  const sig = [ui.track, ui.slot, ui.bar, p.root, p.scale, rh, rows.join(), JSON.stringify(arr), JSON.stringify((pat.mods || {})[ui.track] || 0), ui.sel ? ui.sel.step + '.' + ui.sel.n : ''].join('|');
   R.trackBtns.forEach(b => pressed(b, b.dataset.track === ui.track));
   R.chordType.hidden = ui.track !== 'chords';
   R.chromatic.checked = ui.chromatic;
@@ -905,10 +1040,13 @@ function renderRoll(force) {
       const row = rows.indexOf(n); if (row < 0) continue;
       const a = Math.max(0, from), b = Math.min(16, to);
       const sel = ui.sel && ui.sel.step === s && ui.sel.n === n;
-      R.lane.append(h('button', { type: 'button', class: 'note v' + levelOf(ev.v) + (sel ? ' sel' : ''), 'data-s': s, 'data-n': n, 'data-from': a, 'data-to': b,
-        'aria-label': noteName(n) + ', pas ' + (s + 1) + ', longueur ' + ev.len,
+      const m = St.get(pat, ui.track, s);
+      const el = h('button', { type: 'button', class: 'note v' + levelOf(ev.v) + (sel ? ' sel' : ''), 'data-s': s, 'data-n': n, 'data-from': a, 'data-to': b,
+        'aria-label': noteName(n) + ', pas ' + (s + 1) + ', longueur ' + ev.len + (m ? ', ' + modText(m) : ''),
         style: 'left:' + a / 16 * 100 + '%;width:calc(' + (b - a) / 16 * 100 + '% - 1px);top:' + (row * rh + 1) + 'px',
-        text: ev.slide ? 'lié' : '' }));
+        text: ev.slide ? 'lié' : '' });
+      decorate(el, m);
+      R.lane.append(el);
     }
   }
   renderVelo(); renderInspector();
@@ -952,6 +1090,7 @@ function renderInspector() {
     btn('+', { 'aria-label': 'Allonger', onclick: () => editTrack('Longueur', a => { const e = a[sel.step]; e.len = Math.min(64 - sel.step, e.len + 1); placeEvent(a, sel.step, e); }) }));
   if (ui.track === 'bass') R.insp.append(h('label', { class: 'check', title: 'La hauteur glisse depuis la note précédente' },
     h('input', { type: 'checkbox', id: 'slide', checked: !!ev.slide, onchange: e => editTrack('Liaison', a => { a[sel.step].slide = e.target.checked; }) }), 'Glissée'));
+  R.insp.append(btn('Détails du pas', { id: 'notedetail', onclick: () => stepPanel(ui.track, sel.step) }));
   R.insp.append(btn(ui.track === 'chords' && ev.n.length > 1 ? 'Retirer la note' : 'Supprimer', { id: 'delnote', onclick: () => deleteSelected(false) }));
   if (ui.track === 'chords' && ev.n.length > 1) R.insp.append(btn('Supprimer l\u2019accord', { onclick: () => deleteSelected(true) }));
 }
@@ -967,6 +1106,7 @@ function rollEvents() {
     if (e.button !== 0) return;
     e.preventDefault();
     const at = locate(e), noteEl = e.target.closest('.note'), base = ui.bar * 16, arr = trackArr();
+    if (noteEl && ui.detail) { ui.sel = { step: +noteEl.dataset.s, n: +noteEl.dataset.n }; renderRoll(); stepPanel(ui.track, ui.sel.step); return; }
     if (noteEl) {
       const s = +noteEl.dataset.s, n = +noteEl.dataset.n;
       const rect = noteEl.getBoundingClientRect();
@@ -1026,8 +1166,9 @@ function rollEvents() {
       if (c.to.len !== c.ev.len) editTrack('Longueur', a => { const ev = a[c.s]; ev.len = c.to.len; placeEvent(a, c.s, ev); });
     } else if (c.moved && (c.to.s !== c.s || c.to.n !== c.n)) {
       ui.sel = { step: c.to.s, n: c.to.n };
-      editTrack('Déplacer', a => {
+      editTrack('Déplacer', (a, p) => {
         const ev = a[c.s]; if (!ev) return;
+        if (c.to.s !== c.s) St.move(p.patterns[ui.slot], ui.track, c.s, null, c.to.s);
         if (Array.isArray(ev.n)) ev.n = Array.from(new Set(ev.n.map(x => x === c.n ? c.to.n : x))).sort((x, y) => x - y);
         else ev.n = c.to.n;
         if (c.to.s !== c.s) { a[c.s] = null; placeEvent(a, c.to.s, ev); }
@@ -1038,9 +1179,21 @@ function rollEvents() {
   };
   lane.addEventListener('pointerup', end);
   lane.addEventListener('pointercancel', end);
+  const noteDetails = (el, field) => {
+    ui.sel = { step: +el.dataset.s, n: +el.dataset.n };
+    renderRoll();
+    stepPanel(ui.track, ui.sel.step, field);
+  };
+  lane.addEventListener('contextmenu', e => {
+    const el = e.target.closest('.note'); if (!el) return;
+    e.preventDefault();
+    if (!document.querySelector('dialog[open]')) noteDetails(el);
+  });
   lane.addEventListener('keydown', e => {
     const el = e.target.closest('.note'); if (!el) return;
     ui.sel = { step: +el.dataset.s, n: +el.dataset.n };
+    const f = { p: 'p', c: 'c' }[e.key.toLowerCase()];
+    if (f && !e.ctrlKey && !e.metaKey && !ui.kbd) { e.preventDefault(); noteDetails(el, f); return; }
     if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); deleteSelected(false); }
     else if (e.key === 'Enter') { e.preventDefault(); renderRoll(true); }
   });
@@ -1078,14 +1231,14 @@ if (navigator.keyboard && navigator.keyboard.getLayoutMap) navigator.keyboard.ge
 }).catch(() => {});
 const held = new Map(); /* identifiant de geste ou de touche -> note tenue */
 const baseNote = () => 12 * (ui.oct[ui.track] + 1);
-function noteStart(id, midi) {
+function noteStart(id, midi, vel, track) {
   if (held.has(id)) return;
-  const t = ui.track, rec = ui.rec && playing();
-  const n = { t, midi, at: performance.now() };
+  const t = track || ui.track, rec = ui.rec && playing();
+  const n = { t, midi, at: performance.now(), vel: vel || null };
   if (rec) n.step = nowStep();
   held.set(id, n);
   lightKey(midi, true);
-  withAudio(() => { if (held.get(id) === n) engine.noteOn(t, midi, 0.85); });
+  withAudio(() => { if (held.get(id) === n) engine.noteOn(t, midi, n.vel || 0.85); });
 }
 function noteEnd(id) {
   const n = held.get(id); if (!n) return;
@@ -1108,11 +1261,12 @@ function record(n) {
   const len = Math.max(q, Math.round((performance.now() - n.at) / stepMs() / q) * q);
   commit('Enregistrer une note', p => {
     const arr = p.patterns[slot][n.t], cur = arr[step];
-    const l = Math.min(len, total - step);
+    const l = Math.min(len, total - step), v = n.vel ? Math.round(n.vel * 100) / 100 : 0.8;
+    if (!cur) St.set(p.patterns[slot], n.t, step, null);
     if (n.t === 'chords') {
       if (cur) cur.n = Array.from(new Set([...cur.n, n.midi])).sort((a, b) => a - b);
-      else placeEvent(arr, step, { n: [n.midi], v: 0.8, len: l });
-    } else placeEvent(arr, step, Object.assign({ n: n.midi, v: 0.8, len: l }, n.t === 'bass' ? { slide: false } : {}));
+      else placeEvent(arr, step, { n: [n.midi], v, len: l });
+    } else placeEvent(arr, step, Object.assign({ n: n.midi, v, len: l }, n.t === 'bass' ? { slide: false } : {}));
   });
 }
 function lightKey(midi, on) { const k = R.built && $('[data-midi="' + midi + '"]', R.kbd); if (k) k.classList.toggle('down', on); }
@@ -1157,6 +1311,77 @@ function keyboardEvents(el) {
   el.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.dataset.midi && !e.repeat) { e.preventDefault(); noteStart('enter', +e.target.dataset.midi); } });
   el.addEventListener('keyup', e => { if (e.key === 'Enter') noteEnd('enter'); });
 }
+
+/* ---------- Clavier MIDI (midi.js) ---------- */
+const GM_PADS = { 35: 'kick', 36: 'kick', 37: 'perc', 38: 'snare', 39: 'clap', 40: 'snare', 41: 'tom', 42: 'chh', 43: 'tom', 44: 'chh', 45: 'tom', 46: 'ohh', 47: 'tom', 48: 'tom', 49: 'ride', 50: 'tom', 51: 'ride', 52: 'ride', 53: 'ride', 54: 'perc', 56: 'perc', 75: 'perc' };
+const midiPlaying = new Map();          // identifiant MIDI -> comment l'arrêter
+const scoreTrack = () => { const t = (Zik.tabs || []).find(x => x.id === 'partition'); return t && t.midiTrack ? t.midiTrack() : ui.track; };
+function midiTarget(ch) {
+  const want = Zik.midi.target;
+  if (want !== 'auto') return want;
+  if (ch === 9) return 'drums';
+  if (ui.tab === 'decoupe') return 'slices';
+  if (ui.tab === 'groovebox' && ui.zone === 'drums') return 'drums';
+  return 'melodic';
+}
+/* écrit dans la grille un coup joué pendant la lecture, au pas le plus proche */
+function recordGrid(at, key, value) {
+  const slot = at.slot, q = ui.quant, total = P().patterns[slot].bars * 16;
+  const step = (Math.round(at.step / q) * q) % total;
+  commit('Enregistrer un coup', p => {
+    const pat = p.patterns[slot];
+    St.set(pat, key, step, null);
+    if (key === 'slices') { if (!pat.slices) pat.slices = Array(64).fill(null); pat.slices[step] = value; }
+    else pat.drums[key][step] = value;
+  });
+}
+function midiNoteOn(id, note, vel, ch) {
+  const to = midiTarget(ch), rec = ui.rec && playing(), v = Math.round(vel * 100) / 100;
+  if (to === 'drums') {
+    const voice = GM_PADS[note];
+    if (!voice) return;
+    const at = rec ? nowStep() : null;
+    withAudio(() => engine.trigger(voice, vel));
+    if (at) recordGrid(at, voice, v);
+  } else if (to === 'slices') {
+    const i = note - 36, s = P().slicer;
+    if (i < 0 || !s || !s.sample || i >= sliceCount()) return;
+    const slicer = (Zik.tabs || []).find(x => x.id === 'decoupe');
+    if (ui.tab === 'decoupe' && slicer && slicer.midiHit) {
+      slicer.midiHit(i, vel);
+      midiPlaying.set(id, () => slicer.midiRelease(i));
+      return;
+    }
+    const at = rec ? nowStep() : null;
+    withAudio(() => engine.playSlice(i, vel));
+    if (at) recordGrid(at, 'slices', { s: i, v, len: 1 });
+    midiPlaying.set(id, () => { if (P().slicer.gate && audioReady) engine.stopSlice(i); });
+  } else {
+    const track = ui.tab === 'partition' ? scoreTrack() : ui.track;
+    noteStart('midi:' + id, note, vel, track);
+    midiPlaying.set(id, () => noteEnd('midi:' + id));
+  }
+}
+function midiNoteOff(id) {
+  const stopNote = midiPlaying.get(id);
+  midiPlaying.delete(id);
+  if (stopNote) stopNote();
+}
+/* molette : ouvre le filtre de la piste jouée ; une seule entrée dans l'historique */
+let wheelTimer = 0;
+function midiMod(x) {
+  const t = ui.tab === 'partition' ? scoreTrack() : ui.track;
+  const synth = !/^(smp|user|mod):/.test(P().sound[t]);
+  const value = synth ? Math.round(80 * Math.pow(225, x)) : Math.round(x * 100) / 100;
+  const apply = p => { if (synth) p.params[t].cut = value; else setMix(p, t, 'cut', value); };
+  preview(apply);
+  clearTimeout(wheelTimer);
+  wheelTimer = setTimeout(() => commit('Molette de filtre', apply), 400);
+}
+if (Zik.midi) Zik.midi.init({
+  toast, noteOn: midiNoteOn, noteOff: midiNoteOff, mod: midiMod,
+  bend: semis => { if (audioReady) engine.bend(ui.tab === 'partition' ? scoreTrack() : ui.track, semis); }
+});
 
 /* ---------- Son de la piste ---------- */
 const MAIN_KNOBS = ['cut', 'res', 'fenv', 'fd', 'aa', 'ar', 'drive', 'uni', 'spread', 'width', 'sub', 'glide'];
@@ -1382,9 +1607,93 @@ function buildExport() {
   return h('section', { class: 'panel', 'aria-label': 'Export' }, h('h2', { text: 'Exporter' }),
     h('div', { class: 'row' }, source, h('label', { class: 'lbl', for: 'loops', text: 'Boucles' }), loops),
     h('div', { class: 'row', style: 'margin-top:6px' }, wav, midi, btn('Projet (.json)', { id: 'expjson', onclick: exportJson })),
+    h('div', { class: 'row', style: 'margin-top:6px' }, btn('Réenregistrer la boucle', { id: 'resample', onclick: () => resampleDialog() })),
     h('p', { class: 'lbl', text: 'Le WAV reprend Strudel s\u2019il est appliqué (onglet Code). Le MIDI ne contient que la groovebox.' }),
     bar, msg);
 }
+/* ---------- Réenregistrer la boucle ---------- */
+/* Rend le motif sur exactement N mesures, l'ajoute à « Mes sons » et l'ouvre dans la découpe. */
+async function resample(o) {
+  const slot = o.slot == null ? ui.slot : o.slot, what = o.what || 'all';
+  if (!Zik.library) throw new Error('La bibliothèque de sons est indisponible.');
+  const p = clone(P()), pat = p.patterns[slot], bars = pat.bars || 1;
+  const keep = what === 'all' ? ['drums', 'bass', 'chords', 'lead', 'slices'] : [what];
+  const has = t => t === 'drums' ? VOICES.some(v => pat.drums[v].slice(0, bars * 16).some(x => x > 0)) : (pat[t] || []).slice(0, bars * 16).some(Boolean);
+  if (!keep.some(has)) throw new Error('Rien à enregistrer : le motif ' + LETTERS[slot] + ' est vide pour ce choix.');
+  for (const t of ['drums', 'bass', 'chords', 'lead', 'slices']) {
+    const m = p.mix[t];
+    if (!keep.includes(t)) { m.mute = true; m.solo = false; }
+    else if (what !== 'all') { m.mute = false; m.solo = false; }
+  }
+  if (!o.fx) {
+    for (const t in p.mix) Object.assign(p.mix[t], { rev: 0, dly: 0, duck: 0, cut: 1, drive: 0 });
+    Object.assign(p.master, { drive: 0, glue: 0, dj: 0 });
+  }
+  await ensureAudio();
+  await engine.loadFor(p);
+  const sr = 44100, tail = o.wrap === false ? 0 : 4;
+  const buf = await engine.render(p, { mode: 'pattern', slot, loops: 1, sampleRate: sr, tail }, o.onProgress);
+  const n = Math.round(bars * 16 * (60 / p.bpm / 4) * sr);
+  const chans = [0, 1].map(c => {
+    const src = buf.getChannelData(c), d = new Float32Array(n);
+    d.set(src.subarray(0, Math.min(n, src.length)));
+    if (tail) for (let i = n; i < src.length; i++) d[(i - n) % n] += src[i];       // la fin revient au début
+    else for (let i = 0, f = Math.min(220, n); i < f; i++) d[n - 1 - i] *= i / f;
+    return d;
+  });
+  let peak = 0;
+  for (const d of chans) for (let i = 0; i < n; i++) peak = Math.max(peak, Math.abs(d[i]));
+  if (peak > 0.99) for (const d of chans) for (let i = 0; i < n; i++) d[i] *= 0.99 / peak;
+  const label = what === 'all' ? 'Boucle' : what === 'drums' ? 'Batterie' : TNAME[what];
+  const name = (o.name || '').trim() || label + ' ' + LETTERS[slot] + ' de ' + (p.name || 'Zik') + ', ' + Math.round(p.bpm) + ' BPM';
+  const meta = await Zik.library.add(Zik.library.wav(chans, sr), { name, kind: 'loop', bpm: p.bpm });
+  goTo('decoupe');
+  const slicer = tabs.find(t => t.id === 'decoupe');
+  // une coupe par croche, 32 au plus
+  if (slicer && slicer.openLoop) await slicer.openLoop('user:' + meta.id, { bpm: p.bpm, parts: Math.min(32, bars * 8), mode: what === 'drums' || what === 'slices' ? 'perc' : 'melo' });
+  return meta;
+}
+function resampleDialog(slot) {
+  if (slot == null) slot = ui.slot;
+  dialog('Réenregistrer la boucle', (body, d) => {
+    const what = h('select', { class: 'select', id: 'rs-what' }, opt('all', 'Tout'), opt('drums', 'Batterie'), TRACKS.map(t => opt(t, TNAME[t])), opt('slices', 'Tranches'));
+    const motif = h('select', { class: 'select', id: 'rs-slot' }, [0, 1, 2, 3].map(i => opt(i, 'Motif ' + LETTERS[i])));
+    motif.value = slot;
+    const fx = h('input', { type: 'checkbox', id: 'rs-fx', checked: true });
+    const wrap = h('select', { class: 'select', id: 'rs-wrap' }, opt('wrap', 'Repliée au début (sans couture)'), opt('cut', 'Coupée net'));
+    const name = h('input', { class: 'field grow', id: 'rs-name', maxlength: 80, placeholder: 'Nom automatique', 'aria-label': 'Nom du son' });
+    const msg = h('p', { class: 'lbl', role: 'status' });
+    const go = btn('Enregistrer et découper', { id: 'rs-go', class: 'btn accent', onclick: async () => {
+      go.disabled = true; msg.textContent = 'Calcul de la boucle';
+      try {
+        const meta = await resample({ what: what.value, slot: +motif.value, fx: fx.checked, wrap: wrap.value === 'wrap', name: name.value });
+        d.close(); toast('« ' + meta.name + ' » ajouté à vos sons.');
+      } catch (e) { console.warn(e); msg.textContent = (e && e.message) || 'Enregistrement impossible.'; go.disabled = false; }
+    } });
+    body.append(h('section', { class: 'rs-form' },
+      h('label', { class: 'row' }, h('span', { class: 'lbl', text: 'Motif' }), motif),
+      h('label', { class: 'row' }, h('span', { class: 'lbl', text: 'Contenu' }), what),
+      h('label', { class: 'check' }, fx, 'Avec les effets'),
+      h('label', { class: 'row' }, h('span', { class: 'lbl', text: 'Fin des sons' }), wrap),
+      h('label', { class: 'row' }, h('span', { class: 'lbl', text: 'Nom' }), name)),
+      h('div', { class: 'row' }, go), msg);
+    d.classList.add('step-dlg');
+  });
+}
+
+/* Une boucle personnelle remise au tempo du projet, sans changer sa hauteur : nouveau son */
+async function fitLoop(s) {
+  await ensureAudio();
+  const got = await Zik.library.get(s.id);
+  if (!got) throw new Error('Ce son n\u2019existe plus.');
+  const buf = await Zik.library.decode(got.arrayBuffer), bpm = P().bpm, ratio = s.bpm / bpm;
+  if (ratio < 0.5 || ratio > 2) throw new Error('Écart de tempo trop grand : de la moitié au double au plus.');
+  const chans = [];
+  for (let c = 0; c < Math.min(2, buf.numberOfChannels); c++) chans.push(buf.getChannelData(c).slice());
+  const out = await Zik.stretch.run(chans, buf.sampleRate, { ratio, mode: 'perc' });
+  return Zik.library.add(Zik.library.wav(out, buf.sampleRate), { name: s.name.slice(0, 60) + ' à ' + Math.round(bpm) + ' BPM', kind: 'loop', bpm });
+}
+
 const exportJson = () => save(fileName('json'), new Blob([S.serialize(P())], { type: 'application/json' })).then(toast, e => toast(e.message));
 
 /* ---------- Rendu ---------- */
@@ -1511,6 +1820,10 @@ function soundRow(s) {
   } }, opt('', 'Utiliser sur…'), h('optgroup', { label: 'Batterie' }, VOICES.map(v => opt(v, VNAME[v]))), h('optgroup', { label: 'Pistes' }, TRACKS.map(t => opt(t, TNAME[t]))));
   return h('li', { 'data-sound': s.id }, btn('Écouter', { onclick: () => auditionRef('user:' + s.id) }), name,
     h('span', { class: 'lbl mono', text: s.dur ? s.dur.toFixed(2) + ' s' : '' }), kind, root, assign,
+    s.kind === 'loop' && s.bpm && Zik.stretch && btn('Adapter au tempo', { title: 'Copie au tempo du projet, hauteur inchangée', onclick: async () => {
+      try { const m = await fitLoop(s); await refreshSounds(); toast('« ' + m.name + ' » ajouté à vos sons.'); }
+      catch (e) { toast(e.message || 'Calage impossible.'); }
+    } }),
     btn('Supprimer', { onclick: async () => {
       if (!await confirmBox('Supprimer « ' + s.name + ' » de vos sons ? Les pistes qui l\u2019utilisent deviendront muettes ou reviendront au kit.', 'Supprimer')) return;
       try {
@@ -1554,7 +1867,8 @@ function buildSons(root) {
 
 /* ---------- Onglets ---------- */
 const app = {
-  get engine() { return engine; }, history, ensureAudio, toast, confirm: confirmBox, goTo, save
+  get engine() { return engine; }, history, ensureAudio, toast, confirm: confirmBox, goTo, save,
+  resample: slot => resampleDialog(slot), renderLoop: resample
 };
 const tabs = [
   { id: 'groovebox', name: 'Groovebox', mount: el => buildGroovebox(el), show() { renderGroovebox(); scrollRoll(); } },
@@ -1654,6 +1968,7 @@ function settingsPanel() {
           replaceProject(S.create(), 'Nouveau projet'); d.close();
         } }), btn('Exporter en .json', { onclick: exportJson }), btn('Importer un .json', { onclick: () => imp.click() }), imp),
         h('div', { class: 'row' }, pname, btn('Enregistrer sous', { id: 'dosave', onclick: saveAs })), list),
+      Zik.midi && Zik.midi.panel(() => d.close()),
       h('section', null, h('h3', { text: 'Affichage' }), h('div', { class: 'row' }, h('label', { class: 'lbl', for: 'theme', text: 'Thème' }), theme)),
       h('section', null, h('h3', { text: 'Audio' }), h('p', { text: latency }),
         h('div', { class: 'row' }, btn('Relancer l\u2019audio', { onclick: () => { d.close(); resetAudio(); } }), btn('Raccourcis clavier', { onclick: () => { d.close(); helpPanel(); } }))),
@@ -1764,7 +2079,8 @@ document.addEventListener('keyup', e => {
   if (e.code === 'Space' && !typing(e.target) && !document.querySelector('dialog[open]')) e.preventDefault();
   noteEnd(e.code);
 });
-window.addEventListener('blur', endHeldNotes);
+/* la fenêtre perd le focus : les touches de l'ordinateur ne reviendront pas, le clavier MIDI oui */
+window.addEventListener('blur', () => { for (const id of Array.from(held.keys())) if (!String(id).startsWith('midi:')) noteEnd(id); });
 
 history.on(() => {
   draft = null;

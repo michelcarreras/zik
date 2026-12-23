@@ -189,3 +189,25 @@ Sécurité : le morceau n'est jamais évalué. Seuls les noms de la liste blanch
 `prototype` sont refusés, `Function.prototype.constructor` est masqué pendant l'exécution, et un budget d'étapes coupe les
 récursions. Aucun son distant (`fetch` est neutralisé dans le paquet). Limite connue : un motif volontairement démesuré
 (plusieurs `fast` enchaînés, par exemple) peut encore figer l'onglet, sans rien exposer.
+
+# Révision 3 : détails des pas, clavier MIDI, calage sans changer la hauteur, réenregistrement
+
+Ordre de chargement actuel (index.html) : state, library, generator, code, modular, stretch, engine, export, tab-slicer, tab-modular, strudel-run, strudel-examples, strudel-play, tab-strudel, tab-code, score, tab-score, midi, ui.
+
+## Détails d'un pas
+`patterns[i].mods = { kick:{"12":{p:0.5, r:3, ra:-0.5, c:"2:4"}}, bass:{…}, slices:{…} }`, creux, clé = indice de pas.
+`p` 0..1 (défaut 1) ; `r` 1..8 coups dans le pas et `ra` -1..1 (force descendante ou montante), pour la batterie et les tranches seulement ; `c` "a:b" = joue au passage a tous les b passages. Validé par state.js ; `history.commit` retire les détails des pas vides (versions 1 sans `mods` acceptées).
+`Zik.steps` : get, set, move, prune, plays(motif, indice, piste, pas, passage), hits(mod, vel). Le tirage est un hachage de (motif, piste, pas, passage) : lecture depuis le début, export WAV et export MIDI donnent les mêmes coups.
+Code Zik : lignes `pas <piste> <pas 1..64>=60%,x3+50,2:4 …` (aller-retour complet).
+
+## Clavier MIDI (app/js/midi.js, Zik.midi)
+Accès demandé sur clic seulement. Mélodie vers la piste affichée ; pads General MIDI (note 36+) pour la batterie et les tranches ; pédale (CC64), molette de hauteur (±2 demi-tons, `engine.bend(piste, demiTons)`), molette CC1 vers le filtre, association d'un CC à un potentiomètre (`localStorage` zik.midimap, zik.miditarget). L'enregistrement passe par le même chemin que le bouton Enregistrer.
+
+## Calage sans changement de hauteur (app/js/stretch.js, Zik.stretch)
+Code maison dans un Worker Blob (repli sur le fil principal). `run(canaux, sr, {ratio, pitch, mode:'perc'|'melo'})`, ratio 0,5..2 (rapport des durées), hauteur en demi-tons. Percussif : attaques recopiées et WSOLA ; mélodique : vocodeur de phase à verrouillage d'identité, attaques préservées. Les canaux partagent les mêmes décisions.
+Projet : `slicer.mode:'perc'|'melo'|'speed'` (absent dans un ancien fichier : 'speed'), `slicer.pitch:-12..12`. Le moteur garde 8 résultats par (son, ratio, mode, hauteur), joue la version précédente pendant le calcul et met les points de coupe à l'échelle. Au-delà de 0,5..2, le reste passe par la vitesse.
+
+## Réenregistrer la boucle
+`app.resample({what, slot, fx, wrap, name})` (ui.js) : `engine.render` sur N mesures exactes, queue repliée au début ou coupée, ajout à la bibliothèque avec le tempo, ouverture dans Découpe en parts égales. Strudel n'est pas compris.
+
+Essais : tests/M-steps.mjs, tests/M-stretch.mjs, tests/M-app.js (MIDI simulé).

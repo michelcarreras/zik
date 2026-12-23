@@ -10,6 +10,10 @@ Un studio de création musicale dans le navigateur, surtout pour l'électro, mai
 - **Code** : écrire la musique en petites lignes, au choix dans le langage de Zik ou en [Strudel](https://strudel.cc/learn),
   joué avec les sons de Zik, au même tempo que la groovebox et repris dans l'export WAV.
 
+Sur chaque pas : une chance de jouer, un roulement, « une fois sur ». Un clavier MIDI peut jouer le site
+(Réglages ; Chrome, Edge ou Firefox, pas Safari). Une boucle suit le tempo sans changer de hauteur, et
+« Réenregistrer la boucle » transforme un motif en son à redécouper.
+
 Export en WAV, MIDI, SVG et MusicXML.
 
 ## Lancer le site

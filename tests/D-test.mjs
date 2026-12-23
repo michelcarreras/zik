@@ -116,6 +116,8 @@ test('régénération partielle', () => {
       if (part === 'kick') pat.drums.kick = got.drums.kick;
       else if (part === 'tops') for (const v of S.VOICES.slice(1)) pat.drums[v] = got.drums[v];
       else pat[part] = got[part];
+      // les détails de pas suivent la partie régénérée
+      for (const k of part === 'tops' ? S.VOICES.slice(1) : [part]) { if (got.mods[k]) pat.mods[k] = got.mods[k]; else delete pat.mods[k]; }
       assert.deepEqual(p, expect, `${style} ${seed} ${part}`);
     }
     // la basse régénérée seule suit les accords conservés

@@ -161,7 +161,7 @@ class ZikSynth extends AudioWorkletProcessor {
     this.queue = (o.events || []).slice().sort((a, b) => a.t - b.t);
     this.qi = 0;
     this.voices = []; for (let i = 0; i < SLOTS; i++) this.voices.push(new Voice());
-    this.count = 0; this.held = []; this.seed = 0x2545F491;
+    this.count = 0; this.held = []; this.seed = 0x2545F491; this.bend = 0;
     this.oL = new Float64Array(CTRL * 2); this.oR = new Float64Array(CTRL * 2);
     this.mod = new Float64Array(CTRL * 2);
     this.bL = new Float64Array(HB_N - 1 + CTRL * 2); this.bR = new Float64Array(HB_N - 1 + CTRL * 2);
@@ -184,6 +184,8 @@ class ZikSynth extends AudioWorkletProcessor {
       for (let i = 0; i < m.events.length; i++) rest.push(m.events[i]);
       rest.sort((a, b) => a.t - b.t);
       this.queue = rest; this.qi = 0;
+    } else if (m.type === 'bend') {              // molette de hauteur d'un clavier MIDI
+      this.bend = +m.v || 0;
     } else if (m.type === 'params') {
       Object.assign(this.p, m.p);
       if (!this.anyActive()) this.snapParams();
@@ -332,7 +334,7 @@ class ZikSynth extends AudioWorkletProcessor {
     }
     v.dr += (v.drT - v.dr) * (n / (0.6 * sr));
     if (Math.abs(v.drT - v.dr) < 0.15) { v.drT = (this.xs(v) * 2 - 1); }
-    const cents = v.dr * p.drift * 7 + lfo * p.lfoPitch;
+    const cents = v.dr * p.drift * 7 + lfo * p.lfoPitch + this.bend * 100;
     const f0 = 440 * Math.exp((v.pitch - 69 + cents / 100) * (LN2 / 12));
     const dtNew = f0 / sr2;
     if (v.dt < 0) v.dt = dtNew;

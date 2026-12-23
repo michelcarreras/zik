@@ -75,11 +75,97 @@
   const presetById = id => SYNTH_PRESETS.find(p => p.id === id) || null;
   const DEFAULT_SOUND = { bass: 'pluck-deep', chords: 'nappe-chaude', lead: 'lead-glide' };
 
+  /* ---------- Détails des pas : chance, roulement, « une fois sur » ----------
+     pattern.mods = { kick:{ "12":{p,r,ra,c} }, bass:{…} }. Clés = indices de pas ; seuls les
+     écarts au comportement normal sont gardés. Roulement : batterie et tranches. */
+  const MOD_KEYS = [...VOICES, ...TRACKS, 'slices'];
+  const ROLLS = [...VOICES, 'slices'];
+  function cleanMod(m, key) {
+    if (!m || typeof m !== 'object') return null;
+    const out = {};
+    if (typeof m.p === 'number' && Number.isFinite(m.p) && m.p < 1) out.p = Math.max(0, Math.round(m.p * 100) / 100);
+    if (ROLLS.includes(key) && typeof m.r === 'number' && Number.isFinite(m.r)) {
+      const r = Math.min(8, Math.max(1, Math.round(m.r)));
+      if (r > 1) {
+        out.r = r;
+        if (typeof m.ra === 'number' && Number.isFinite(m.ra) && Math.abs(m.ra) >= 0.005) out.ra = Math.round(Math.min(1, Math.max(-1, m.ra)) * 100) / 100;
+      }
+    }
+    const c = typeof m.c === 'string' && /^([1-8]):([2-8])$/.exec(m.c);
+    if (c && +c[1] <= +c[2]) out.c = m.c;
+    return Object.keys(out).length ? out : null;
+  }
+  const hasStep = (pat, key, s) => (VOICES.includes(key) ? !!(pat.drums && pat.drums[key] && pat.drums[key][s] > 0) : !!(pat[key] && pat[key][s]));
+  const getMod = (pat, key, s) => (pat && pat.mods && pat.mods[key] && pat.mods[key][s]) || null;
+  function setMod(pat, key, s, m) {
+    const c = cleanMod(m, key);
+    if (!pat.mods) pat.mods = {};
+    if (c) (pat.mods[key] || (pat.mods[key] = {}))[s] = c;
+    else if (pat.mods[key]) {
+      delete pat.mods[key][s];
+      if (!Object.keys(pat.mods[key]).length) delete pat.mods[key];
+    }
+  }
+  /* déplacer une note emporte ses détails */
+  function moveMod(from, key, a, to, b) {
+    const m = getMod(from, key, a);
+    setMod(from, key, a, null);
+    setMod(to || from, key, b, m);
+  }
+  /* un pas vidé perd ses détails */
+  function pruneMods(p) {
+    for (const pat of (p && p.patterns) || []) {
+      if (!pat || !pat.mods) continue;
+      for (const key of Object.keys(pat.mods)) for (const s of Object.keys(pat.mods[key])) if (!hasStep(pat, key, +s)) setMod(pat, key, +s, null);
+    }
+  }
+  /* Tirage reproductible : ne dépend que du motif, de la piste, du pas et du nombre de passages */
+  function draw(pi, key, step, loop) {
+    let h = 2166136261;
+    const text = pi + '|' + key + '|' + step + '|' + loop;
+    for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
+    h = Math.imul(h ^ (h >>> 16), 2246822507);
+    h = Math.imul(h ^ (h >>> 13), 3266489909);
+    return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+  }
+  /* Le pas joue-t-il à ce passage (le premier passage vaut 0) ? */
+  function plays(pat, pi, key, step, loop) {
+    const m = getMod(pat, key, step);
+    if (!m) return true;
+    if (m.c) {
+      const [a, b] = m.c.split(':').map(Number);
+      if (loop % b !== a - 1) return false;
+    }
+    return m.p == null || draw(pi, key, step, loop) < m.p;
+  }
+  /* Coups d'un pas : [{at (part du pas, 0..1), v}] ; ra > 0 monte, ra < 0 descend */
+  function rollHits(m, vel) {
+    const r = (m && m.r) || 1, ra = (m && m.ra) || 0, out = [];
+    for (let k = 0; k < r; k++) {
+      const x = r > 1 ? k / (r - 1) : 1;
+      const f = ra > 0 ? 1 - ra * (1 - x) * 0.85 : 1 + ra * x * 0.85;
+      out.push({ at: k / r, v: Math.round(Math.max(0.03, vel * f) * 1000) / 1000 });
+    }
+    return out;
+  }
+  function mods(src, pat) {
+    const out = {}, s = obj(src);
+    for (const key of MOD_KEYS) {
+      const row = obj(own(s, key));
+      for (let i = 0; i < 64; i++) {
+        const m = cleanMod(own(row, i), key);
+        if (m && hasStep(pat, key, i)) (out[key] || (out[key] = {}))[i] = m;
+      }
+    }
+    return out;
+  }
+  Zik.steps = { KEYS: MOD_KEYS, ROLLS, clean: cleanMod, get: getMod, set: setMod, move: moveMod, prune: pruneMods, draw, plays, hits: rollHits };
+
   /* ---------- Projet vide ---------- */
   function emptyPattern(bars = 4) {
     const drums = {};
     for (const v of VOICES) drums[v] = new Array(64).fill(0);
-    return { bars, drums, bass: new Array(64).fill(null), chords: new Array(64).fill(null), lead: new Array(64).fill(null), slices: new Array(64).fill(null) };
+    return { bars, drums, bass: new Array(64).fill(null), chords: new Array(64).fill(null), lead: new Array(64).fill(null), slices: new Array(64).fill(null), mods: {} };
   }
   const defaultMix = () => ({ vol: 0.8, pan: 0, mute: false, solo: false, rev: 0, dly: 0, duck: 0, cut: 1, drive: 0 });
 
@@ -98,7 +184,7 @@
       master: { vol: 0.8, drive: 0.12, glue: 0.35, dj: 0 },
       locks: { kick: false, tops: false, bass: false, chords: false, lead: false },
       patches: [],
-      slicer: { sample: null, points: [], gate: true, tune: 0, decay: 1, rev: [], stretch: null },
+      slicer: { sample: null, points: [], gate: true, tune: 0, decay: 1, rev: [], stretch: null, mode: 'perc', pitch: 0 },
       code: '',
       strudel: ''
     };
@@ -154,6 +240,7 @@
     const s = obj(src), p = emptyPattern(oneOf(s.bars, [1, 2, 4], 4)), d = obj(s.drums);
     for (const v of VOICES) { const a = arr(d[v]); for (let i = 0; i < 64; i++) p.drums[v][i] = num(a[i], 0, 1, 0); }
     for (const k of ['bass', 'chords', 'lead', 'slices']) { const a = arr(s[k]); for (let i = 0; i < 64; i++) p[k][i] = note(a[i], k); }
+    p.mods = mods(s.mods, p);
     return p;
   }
 
@@ -254,7 +341,10 @@
       tune: num(sl.tune, -12, 12, 0),
       decay: num(sl.decay, 0, 1, 1),
       rev: [...new Set(arr(sl.rev).slice(0, 128).filter(x => Number.isInteger(x) && x >= 0 && x < 128))],
-      stretch: Number.isFinite(sl.stretch) ? num(sl.stretch, 40, 300, null) : null
+      stretch: Number.isFinite(sl.stretch) ? num(sl.stretch, 40, 300, null) : null,
+      // un ancien projet garde le calage par la vitesse, comme il a été fait
+      mode: oneOf(sl.mode, ['perc', 'melo', 'speed'], 'speed'),
+      pitch: num(sl.pitch, -12, 12, 0)
     };
     out.code = str(s.code, 20000, '');
     out.strudel = str(s.strudel, 20000, '');
@@ -370,6 +460,7 @@
         let next = structuredClone(cur);
         const r = fn(next);
         if (isObj(r) && Array.isArray(r.patterns)) next = structuredClone(r);
+        pruneMods(next);
         if (serialize(next) === serialize(cur)) return cur;
         const now = Date.now();
         const merge = past.length > 0 && label === lastLabel && now - lastTime < MERGE_MS;

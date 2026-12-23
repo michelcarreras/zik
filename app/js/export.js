@@ -64,28 +64,36 @@ function midi(project, mode = 'pattern', slot = 0) {
     open[key] = end;
   };
   let base = 0;                                   // en pas
+  const passes = [0, 0, 0, 0], St = Zik.steps;    // mêmes tirages que la lecture : passages comptés par motif
   const at = (s) => s * STEP + (s % 2 ? swing : 0);
   for (const pi of order) {
     const pat = project.patterns[pi];
     if (!pat) continue;
-    const len = (pat.bars || 1) * 16;
+    const len = (pat.bars || 1) * 16, loop = passes[pi]++;
+    const plays = (k, s, n) => !St || St.plays(pat, pi, k, s, n == null ? loop : n);
     for (let s = 0; s < len; s++) {
       const g = base + s, on = g * STEP + (s % 2 ? swing : 0);
       const off = (l) => at(base + s + Math.max(1, l || 1));
       for (const v of Object.keys(GM)) {
         const x = pat.drums && pat.drums[v] && pat.drums[v][s];
-        if (x) note('drums', GM[v], vel(x), on, on + STEP / 2);
+        if (!x || !plays(v, s)) continue;
+        const m = St && St.get(pat, v, s);
+        if (!m || !m.r) note('drums', GM[v], vel(x), on, on + STEP / 2);
+        else for (const h of St.hits(m, x)) {          // un roulement s'écrit en vraies notes
+          const t0 = on + Math.round(h.at * STEP);
+          note('drums', GM[v], vel(h.v), t0, t0 + Math.max(1, Math.round(STEP / m.r * 0.8)));
+        }
       }
       const b = pat.bass && pat.bass[s];
-      if (b) {
+      if (b && plays('bass', s)) {
         let end = off(b.len);
-        if (b.slide) for (let d = 1; d <= len; d++) if (pat.bass[(s + d) % len]) { end = at(base + s + d) + 30; break; }
+        if (b.slide) for (let d = 1; d <= len; d++) if (pat.bass[(s + d) % len]) { if (plays('bass', (s + d) % len, s + d >= len ? loop + 1 : loop)) end = at(base + s + d) + 30; break; }
         note('bass', b.n, vel(b.v), on, end);
       }
       const c = pat.chords && pat.chords[s];
-      if (c && c.n) for (const n of c.n) note('chords', n, vel(c.v), on, off(c.len));
+      if (c && c.n && plays('chords', s)) for (const n of c.n) note('chords', n, vel(c.v), on, off(c.len));
       const l = pat.lead && pat.lead[s];
-      if (l) note('lead', l.n, vel(l.v), on, off(l.len));
+      if (l && plays('lead', s)) note('lead', l.n, vel(l.v), on, off(l.len));
     }
     base += len;
   }

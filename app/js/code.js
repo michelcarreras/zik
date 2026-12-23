@@ -598,6 +598,7 @@
     const entries = [];
     let seed = 1, forcedBars = 0, lastEntry = null, sawTrack = false;
     const ctx = { root: out.root | 0, scale: out.scale || 'minor' };
+    const details = [];               // lignes « pas » : chance, roulement, « une fois sur »
 
     lines.forEach((raw, i) => {
       const line = i + 1;
@@ -630,6 +631,27 @@
       if (words[0] && /^(muet|muette)$/.test(norm(words[0].w))) { muted = true; words = words.slice(1); }
       if (!words.length) { if (!muted) err(segments[1] && segments[1].words[0], 'Il manque le nom de la piste au début de la ligne.'); return; }
       const head = norm(words[0].w).replace(/:$/, '');
+
+      if (head === 'pas') {
+        if (muted) return;
+        const name = words[1] ? norm(words[1].w).replace(/:$/, '') : '';
+        const key = own(TRACKS, name) ? TRACKS[name] : null;
+        if (!key) { err(words[1] || words[0], '« pas » s’écrit par exemple « pas chh 5=x3 13=50% ».'); return; }
+        for (const w of words.slice(2)) {
+          const m = /^(\d{1,2})=(.+)$/.exec(w.w), mod = {};
+          let good = !!m && +m[1] >= 1 && +m[1] <= 64;
+          for (const part of good ? m[2].split(',') : []) {
+            let x;
+            if ((x = /^(\d{1,3})%$/.exec(part)) && +x[1] <= 100) mod.p = +x[1] / 100;
+            else if ((x = /^x([1-8])([+-]\d{1,3})?$/.exec(part))) { mod.r = +x[1]; if (x[2]) mod.ra = clamp(+x[2] / 100, -1, 1); }
+            else if ((x = /^([1-8]):([2-8])$/.exec(part)) && +x[1] <= +x[2]) mod.c = part;
+            else good = false;
+          }
+          if (good) details.push({ key, step: +m[1] - 1, mod });
+          else err(w, `« ${short(w.w)} » : écris le numéro du pas puis 50% (chance), x3 ou x3+50 (roulement), 2:4 (une fois sur).`);
+        }
+        return;
+      }
 
       if (SETTINGS.includes(head)) {
         if (muted) return;
@@ -785,6 +807,14 @@
         for (const d of DRUMS) drums[d][s] = drums[d][s % total];
         for (const k in grids) grids[k][s] = grids[k][s % total] && clone(grids[k][s % total]);
       }
+      pat.mods = {};
+      for (const d of details) {
+        const m = root.Zik.steps && root.Zik.steps.clean(d.mod, d.key);
+        const on = DRUMS.includes(d.key) ? drums[d.key][d.step] > 0 : !!grids[d.key][d.step];
+        if (m && on && d.step < total) (pat.mods[d.key] || (pat.mods[d.key] = {}))[d.step] = m;
+      }
+      // un motif répété jusqu'à 64 pas répète aussi ses détails
+      for (const k in pat.mods) for (const s in pat.mods[k]) for (let t = +s + total; t < 64; t += total) pat.mods[k][t] = clone(pat.mods[k][s]);
       pat.drums = drums;
       pat.bass = grids.bass; pat.chords = grids.chords; pat.lead = grids.lead;
       if (pat.slices || grids.slices.some(Boolean)) pat.slices = grids.slices;
@@ -896,6 +926,20 @@
       if (!list) continue;
       const id = track !== 'slices' && p.sound && p.sound[track];
       row(TRACK_NAMES[track], list, id ? soundWord(id, track) : '', ' / ');
+    }
+    // détails des pas : une ligne « pas » par piste (numéros de 1 à 64)
+    const names = Object.assign({}, TRACK_NAMES);
+    for (const key of [...DRUMS, 'bass', 'chords', 'lead', 'slices']) {
+      const row_ = pat.mods && pat.mods[key];
+      if (!row_) continue;
+      const words = Object.keys(row_).map(Number).filter(s => s < bars * 16).sort((a, b) => a - b).map(s => {
+        const m = row_[s], parts = [];
+        if (m.p != null) parts.push(Math.round(m.p * 100) + '%');
+        if (m.r) parts.push('x' + m.r + (m.ra ? (m.ra > 0 ? '+' : '-') + Math.round(Math.abs(m.ra) * 100) : ''));
+        if (m.c) parts.push(m.c);
+        return (s + 1) + '=' + parts.join(',');
+      });
+      for (let i = 0; i < words.length; i += 10) rows.push('pas      ' + (names[key] || key) + ' ' + words.slice(i, i + 10).join(' '));
     }
     if (!rows.length) rows.push('# Ce motif est vide.', 'kick     ................');
     if (bars > longest) head.push(`mesures ${bars}`);

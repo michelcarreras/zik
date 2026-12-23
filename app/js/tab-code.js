@@ -13,7 +13,8 @@
       ['gamme la mineur', 'majeur, dorien, phrygien, mixolydien, penta', 'ligne'],
       ['kit neuf', 'huit, neuf, acier, velours, basse808, club…', 'ligne'],
       ['graine 7', 'change le tirage de « hasard »', 'ligne'],
-      ['mesures 2', 'longueur du motif : 1, 2 ou 4', 'ligne']]],
+      ['mesures 2', 'longueur du motif : 1, 2 ou 4', 'ligne'],
+      ['pas chh 5=x3+50 13=50% 15=2:4', 'détails d’un pas : roulement, chance, une fois sur', 'ligne']]],
     ['Batterie, un signe par double croche', [
       ['kick     x...x...x...x...', 'x coup, X accent, o fantôme, . silence', 'ligne'],
       ['clap     ....x.......x...', 'aussi snare, tom, perc, ride', 'ligne'],
@@ -102,7 +103,8 @@
     const p = project.patterns[slot] || {}, len = (p.bars || 1) * 16;
     const notes = k => (p[k] || []).slice(0, len).map(e => e ? [].concat(e.n != null ? e.n : e.s).slice().sort() : 0);
     return JSON.stringify([len, C().DRUMS.map(d => (((p.drums || {})[d]) || []).slice(0, len).map(v => v > 0 ? 1 : 0)),
-      notes('bass'), notes('chords'), notes('lead'), notes('slices').some(Boolean) ? notes('slices') : 0]);
+      notes('bass'), notes('chords'), notes('lead'), notes('slices').some(Boolean) ? notes('slices') : 0,
+      [...C().DRUMS, 'bass', 'chords', 'lead', 'slices'].map(k => Object.entries((p.mods || {})[k] || {}).filter(([s]) => +s < len))]);
   }
 
   /* ---------- coloration ---------- */

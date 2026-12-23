@@ -754,6 +754,28 @@
     return out;
   }
 
+  /* ---------- Détails des pas : roulements et notes fantômes aléatoires ---------- */
+  function drumMods(pat, style, role, bars, voices, r) {
+    const St = Zik.steps, d = pat.drums;
+    const set = (v, i, m) => { if (voices.includes(v) && d[v][i] > 0) St.set(pat, v, i, m); };
+    for (let b = 0; b < bars; b++) {
+      const base = b * 16;
+      if (style === 'trap' && role < 2) {
+        const hats = [];
+        for (let i = 0; i < 16; i++) if (d.chh[base + i] > 0) hats.push(base + i);
+        for (let k = r.int(1, 2); k > 0 && hats.length; k--) set('chh', r.pick(hats), { r: r.pick([2, 2, 3, 3, 4]), ra: r.pick([0, 0.5, -0.4]) });
+      }
+      if (style === 'dnb' && role < 2 && b % 2 === 1) {
+        const i = base + r.pick([14, 15, 10]);
+        if (d.snare[i] > 0 && d.snare[i] < 0.6) set('snare', i, { r: r.pick([2, 3]), ra: 0.4 });
+        else set('chh', base + r.pick([6, 10, 14]), { r: 2 });
+      }
+      if (['funk', 'dnb', 'lofi'].includes(style)) {
+        for (let i = base; i < base + 16; i++) if (d.snare[i] > 0 && d.snare[i] < 0.36 && !St.get(pat, 'snare', i) && r.chance(0.6)) set('snare', i, { p: r.pick([0.5, 0.65, 0.8]) });
+      }
+    }
+  }
+
   /* ---------- Génération ---------- */
   const PARTS = ['kick', 'tops', 'bass', 'chords', 'lead'];
   const CHAINS = [[3, 0, 0, 1, 2, 1, 1, 3], [3, 3, 0, 0, 1, 1, 2, 0, 1, 1, 3], [3, 0, 1, 0, 1, 2, 0, 1, 1, 3], [3, 0, 0, 1, 2, 0, 1, 1, 3]];
@@ -841,6 +863,11 @@
       if (parts.includes('kick')) pat.drums.kick = role === slot ? d.kick : makeDrums(style, role, bars, sub('drums'), sub('drums' + role)).kick;
       if (parts.includes('tops')) for (const v of Zik.state.VOICES) if (v !== 'kick') pat.drums[v] = d[v];
     }
+    /* une partie régénérée perd ses détails de pas */
+    const redone = [...(parts.includes('kick') ? ['kick'] : []), ...(parts.includes('tops') ? Zik.state.VOICES.filter(v => v !== 'kick') : []),
+      ...['bass', 'chords', 'lead'].filter(k => parts.includes(k))];
+    if (pat.mods) for (const k of redone) delete pat.mods[k];
+    if (parts.includes('tops')) drumMods(pat, style, slot, bars, redone, sub('mods' + slot));
     const cut = arr => arr.map((e, i) => {
       if (!e || i >= bars * 16) return null;
       e.len = Math.min(e.len, bars * 16 - i);
@@ -870,7 +897,10 @@
         const old = p.patterns[s];
         const locked = PARTS.some(k => p.locks[k]);
         const bars = locked ? old.bars : s === 0 && shortA ? 2 : 4;
-        if (!locked) { p.patterns[s] = Zik.state.emptyPattern(bars); p.patterns[s].slices = old.slices; }
+        if (!locked) {
+          p.patterns[s] = Zik.state.emptyPattern(bars); p.patterns[s].slices = old.slices;
+          if (old.mods && old.mods.slices) p.patterns[s].mods.slices = old.mods.slices;
+        }
         fillPattern(p, style, seed, s, parts, false);
       }
       const chain = rs.pick(CHAINS).slice();

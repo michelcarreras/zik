@@ -480,7 +480,7 @@ class Player {
     return v;
   }
 
-  slice(p, i, vel, t, gateDur, dest) {
+  slice(p, i, vel, t, gateDur, dest, forceGate) {
     if (this.only === 'synth') return null;
     const E = this.engine, s = p.slicer || {};
     if (!s.sample) return null;
@@ -488,14 +488,19 @@ class Player {
     if (!buf) return null;
     const pts = (s.points && s.points.length ? s.points.slice() : [0]).sort((a, b) => a - b);
     if (i < 0 || i >= pts.length) return null;
-    const start = clamp(pts[i], 0, buf.duration), end = i + 1 < pts.length ? clamp(pts[i + 1], 0, buf.duration) : buf.duration;
+    let start = clamp(pts[i], 0, buf.duration), end = i + 1 < pts.length ? clamp(pts[i + 1], 0, buf.duration) : buf.duration;
     if (end - start < 0.002) return null;
+    let rate = Math.pow(2, num(s.tune, 0) / 12);
+    const want = E.stretchWanted(p);
+    const done = want && E.stretched(s.sample, this.ctx.sampleRate, want);
+    if (done) {          // son étiré : les coupes suivent son rapport ; le reste (hors 0,5 à 2) passe par la vitesse
+      start *= done.ratio; end = Math.min(done.buf.duration, end * done.ratio); buf = done.buf;
+      if (Math.abs(want.asked - want.ratio) > 1e-4) rate *= want.ratio / want.asked;
+    } else if (s.stretch) rate *= num(p.bpm, s.stretch) / s.stretch;     // calage au tempo par la vitesse
     let offset = start;
     if (s.rev && s.rev.indexOf(i) >= 0) { offset = buf.duration - end; buf = E.reversed(buf); }
-    let rate = Math.pow(2, num(s.tune, 0) / 12);
-    if (s.stretch) rate *= num(p.bpm, s.stretch) / s.stretch;     // calage au tempo par la vitesse
     let length = (end - start) / rate;
-    if (s.gate && gateDur) length = Math.min(length, gateDur);
+    if ((s.gate || forceGate) && gateDur) length = Math.min(length, gateDur);
     const decay = clamp(num(s.decay, 1), 0, 1);
     let dec = null;
     if (decay < 0.995) { const T = 0.02 + length * decay * decay; dec = { hold: T * 0.3, tau: Math.max(0.004, T * 0.22) }; }
@@ -551,37 +556,58 @@ class Player {
     const at = (n) => grid + n * sd + swingOffset(p, step + n, sd);   // temps n pas plus loin
     const mix = p.mix || {}, solo = TRACKS.some((k) => mix[k] && mix[k].solo);
     const audible = (k) => !(mix[k] && mix[k].mute) && (!solo || (mix[k] && mix[k].solo));
+    // détails du pas : chance et « une fois sur », tirés de (motif, piste, pas, passage)
+    const loop = (opts && opts.loop) || 0, St = Zik.steps;
+    const mod = (k, x) => (St ? St.get(pat, k, x) : null);
+    const plays = (k, x, n) => !St || St.plays(pat, pi, k, x, n == null ? loop : n);
 
     for (const voice of VOICES) {
       const row = pat.drums && pat.drums[voice];
       const vel = row ? row[s] : 0;
       if (!vel) continue;
       if (p.voices && p.voices[voice] && p.voices[voice].mute) continue;
-      this.drum(p, voice, vel, t);
-      if (voice === 'kick' && audible('drums')) this.duck(p, t);
+      if (!plays(voice, s)) continue;
+      const m = mod(voice, s);
+      for (const h of m ? St.hits(m, vel) : [{ at: 0, v: vel }]) {
+        this.drum(p, voice, h.v, t + h.at * sd);
+        if (voice === 'kick' && audible('drums')) this.duck(p, t + h.at * sd);
+      }
     }
     const b = pat.bass && pat.bass[s];
-    if (b) {
+    if (b && !plays('bass', s)) this.slide = false;
+    else if (b) {
       const n = Math.min(maxLen, Math.max(1, b.len || 1));
       let off = at(n) - 0.006, slideOn = false;
       if (b.slide && maxLen >= 64) {
         for (let d = 1; d <= len; d++) {
-          if (pat.bass[(s + d) % len]) { off = at(d) + sd * 0.8; slideOn = true; break; }
+          const q = (s + d) % len;
+          if (pat.bass[q]) {
+            if (plays('bass', q, s + d >= len ? loop + 1 : loop)) { off = at(d) + sd * 0.8; slideOn = true; }
+            break;
+          }
         }
       }
       this.note(p, 'bass', b.n, num(b.v, 0.8), t, off, { legato: this.slide });
       this.slide = slideOn;
     }
     const c = pat.chords && pat.chords[s];
-    if (c && c.n) {
+    if (c && c.n && plays('chords', s)) {
       const off = at(Math.min(maxLen, Math.max(1, c.len || 1))) - 0.008;
       const notes = String((p.sound && p.sound.chords) || '').startsWith('mod:') ? [Math.max(...c.n)] : c.n;
       for (const n of notes) this.note(p, 'chords', n, num(c.v, 0.7), t, off);
     }
     const l = pat.lead && pat.lead[s];
-    if (l) this.note(p, 'lead', l.n, num(l.v, 0.8), t, at(Math.min(maxLen, Math.max(1, l.len || 1))) - 0.006);
+    if (l && plays('lead', s)) this.note(p, 'lead', l.n, num(l.v, 0.8), t, at(Math.min(maxLen, Math.max(1, l.len || 1))) - 0.006);
     const sl = pat.slices && pat.slices[s];
-    if (sl) this.slice(p, sl.s, num(sl.v, 0.8), t, Math.min(maxLen, sl.len || 1) * sd);
+    if (sl && plays('slices', s)) {
+      const m = mod('slices', s), dur = Math.min(maxLen, sl.len || 1) * sd;
+      if (!m || !m.r) this.slice(p, sl.s, num(sl.v, 0.8), t, dur);
+      else for (const [k, h] of St.hits(m, num(sl.v, 0.8)).entries()) {
+        // chaque coup coupe le précédent ; le dernier garde la fin de la durée écrite
+        const last = k === m.r - 1;
+        this.slice(p, sl.s, h.v, t + h.at * sd, last ? Math.max(sd / m.r, dur - h.at * sd) : sd / m.r, null, !last);
+      }
+    }
   }
 
   /* envoie les évènements de synthé au worklet (direct) */
@@ -639,6 +665,8 @@ class Engine {
     this._meter = { l: 0, r: 0, peak: 0, gr: 0 };
     this._listeners = new Set(); this._count = 0; this._extSolo = false;
     this._held = new Map(); this._pos = []; this._kitId = null; this._slices = {};
+    this._stretch = new Map(); this._stretchLast = new Map(); this._stretchJobs = new Map(); this._loops = [0, 0, 0, 0];
+    this._bend = { bass: 0, chords: 0, lead: 0 };
     this.mode = 'pattern'; this.slot = 0; this.queued = null; this.chainIndex = 0; this.roll = null;
     this._watchLibrary();
   }
@@ -649,6 +677,7 @@ class Engine {
     Zik.library.on(() => {
       for (const k of [...this._raw.keys()]) if (k.startsWith('user:')) this._raw.delete(k);
       for (const k of [...this._buf.keys()]) if (k.includes('|user:')) { this._buf.delete(k); this._dec.delete(k); }
+      for (const m of [this._stretch, this._stretchLast]) for (const k of [...m.keys()]) if (k.includes('|user:')) m.delete(k);
       if (this.project && this.graph) this._reload();
     });
   }
@@ -818,6 +847,46 @@ class Engine {
 
   cached(ref, sr) { return this._buf.get(sr + '|' + ref) || null; }
 
+  /* ---- étirement sans changer la hauteur (stretch.js) ---- */
+  /* ce que le projet demande : null si la découpe joue le son tel quel */
+  stretchWanted(p) {
+    const s = p.slicer || {};
+    if (!Zik.stretch || !s.sample || !s.mode || s.mode === 'speed') return null;
+    const asked = s.stretch ? s.stretch / num(p.bpm, s.stretch) : 1;          // durée voulue / durée d'origine
+    const ratio = Math.round(clamp(asked, 0.5, 2) * 1e5) / 1e5, pitch = clamp(num(s.pitch, 0), -12, 12);
+    if (Math.abs(asked - 1) < 1e-4 && !pitch) return null;
+    return { asked, ratio, pitch, mode: s.mode };
+  }
+  /* version prête, sinon la précédente du même son (elle continue de jouer) pendant le calcul */
+  stretched(ref, sr, want) {
+    const key = sr + '|' + ref + '|' + want.mode + '|' + want.ratio + '|' + want.pitch;
+    const hit = this._stretch.get(key);
+    if (hit) { this._stretchLast.set(sr + '|' + ref, hit); return hit; }
+    this.makeStretch(ref, sr, want);
+    return this._stretchLast.get(sr + '|' + ref) || null;
+  }
+  makeStretch(ref, sr, want) {
+    const key = sr + '|' + ref + '|' + want.mode + '|' + want.ratio + '|' + want.pitch;
+    if (this._stretch.has(key)) { const e = this._stretch.get(key); this._stretchLast.set(sr + '|' + ref, e); return Promise.resolve(e); }
+    if (!this._stretchJobs.has(key)) {
+      const job = (async () => {
+        const src = await this._decode(ref, sr);
+        if (!src) return null;
+        const chans = [];
+        for (let c = 0; c < Math.min(2, src.numberOfChannels); c++) chans.push(src.getChannelData(c).slice());
+        const out = await Zik.stretch.run(chans, sr, { ratio: want.ratio, pitch: want.pitch, mode: want.mode });
+        const buf = new AudioBuffer({ numberOfChannels: out.length, length: out[0].length, sampleRate: sr });
+        out.forEach((d, c) => buf.getChannelData(c).set(d));
+        const entry = { buf, ratio: want.ratio };
+        this._stretch.set(key, entry); this._stretchLast.set(sr + '|' + ref, entry);
+        while (this._stretch.size > 8) this._stretch.delete(this._stretch.keys().next().value);
+        return entry;
+      })().catch((e) => { console.warn('Étirement impossible', e); return null; }).then((x) => { this._stretchJobs.delete(key); return x; });
+      this._stretchJobs.set(key, job);
+    }
+    return this._stretchJobs.get(key);
+  }
+
   reversed(buf) {
     let r = this._rev.get(buf);
     if (!r) {
@@ -866,6 +935,8 @@ class Engine {
     };
     await Promise.all(Array.from({ length: 8 }, worker));
     this.missing = lost;
+    const want = this.stretchWanted(p);
+    if (want && !lost.includes(p.slicer.sample)) await this.makeStretch(p.slicer.sample, sr, want);
     return need;
   }
 
@@ -905,6 +976,8 @@ class Engine {
     this._syncSynths();
     this._syncMods(this.graph, project);
     const sr = this.ctx.sampleRate, need = this._needed(project);
+    const want = this.stretchWanted(project);
+    if (want) this.stretched(project.slicer.sample, sr, want);       // calcul en arrière-plan
     const absent = need.refs.concat(need.ir || []).some((r) => !this.cached(r, sr) && !this.missing.includes(r));
     this.missing = this.missing.filter((r) => need.refs.includes(r) || need.ir === r).concat(need.missing.filter((r) => !this.missing.includes(r)));
     if (absent) { this._pendingKit = project.kit; this._reload(); }
@@ -1007,12 +1080,12 @@ class Engine {
       const len = patternLength(p.patterns[slot]);
       if (this._step >= len) this._step = 0;
       const sd = stepDuration(p);
-      let step = this._step, opts = null;
+      let step = this._step, opts = { loop: this._loops[slot] };
       if (this.roll) {
         const L = Math.max(1, Math.round(4 / this.roll));
         if (this._rollBase == null) this._rollBase = Math.floor(step / L) * L;
         step = this._rollBase + (((step - this._rollBase) % L) + L) % L;
-        opts = { maxLen: L };
+        opts.maxLen = L;
       }
       // le swing suit le pas réel, le contenu vient du pas répété (même parité)
       const grid = this._next + (this.roll ? swingOffset(p, this._step, sd) - swingOffset(p, step, sd) : 0);
@@ -1025,6 +1098,7 @@ class Engine {
       this._step++;
       if (this._step >= len) {
         this._step = 0; this._rollBase = null;
+        this._loops[slot]++;
         if (this.mode === 'song') this.chainIndex = (this.chainIndex + 1) % ((p.chain && p.chain.length) || 1);
         else if (this.queued != null) { this.slot = this.queued; this.queued = null; }
       }
@@ -1039,6 +1113,7 @@ class Engine {
     this.mode = opts.mode === 'song' ? 'song' : 'pattern';
     this.slot = clamp(opts.slot | 0, 0, 3);
     this.queued = null; this.chainIndex = opts.chainIndex | 0; this._step = 0; this._rollBase = null;
+    this._loops = [0, 0, 0, 0];
     this.player.reset();
     this._pos = [];
     this._next = this.ctx.currentTime + 0.06;
@@ -1099,7 +1174,9 @@ class Engine {
     const p = this.project, sound = String((p.sound && p.sound[track]) || ''), t = this.ctx.currentTime;
     const key = track + ':' + midi;
     if (sound.startsWith('smp:') || sound.startsWith('user:')) {
-      this._held.set(key, { v: this.player.sampleNote(track, sound, midi, vel, t, null) });
+      const v = this.player.sampleNote(track, sound, midi, vel, t, null);
+      if (v && this._bend[track]) v.src.detune.value = this._bend[track] * 100;
+      this._held.set(key, { v });
     } else if (sound.startsWith('mod:')) {
       const m = this.modFor(this.graph, track);
       if (m) { m.inst.noteOn(midi, vel, t); this._held.set(key, { mod: m }); this._modNote = key; }
@@ -1116,6 +1193,14 @@ class Engine {
     if (h.v) this.player.release(h.v, this.ctx.currentTime, h.v.rel || 0.15);
     else if (h.mod) { if (this._modNote === key) h.mod.inst.noteOff(this.ctx.currentTime); }
     else if (h.synth) this.graph.synth[track].port.postMessage({ type: 'events', events: [{ type: 'off', t: 0, key: midi }] });
+  }
+
+  /* molette de hauteur, en demi-tons */
+  bend(track, semis) {
+    if (!this.graph || this._bend[track] === undefined) return;
+    this._bend[track] = clamp(num(semis, 0), -12, 12);
+    if (this.graph.synth[track]) this.graph.synth[track].port.postMessage({ type: 'bend', v: this._bend[track] });
+    for (const [key, h] of this._held) if (h.v && key.startsWith(track + ':')) h.v.src.detune.setTargetAtTime(this._bend[track] * 100, this.ctx.currentTime, 0.008);
   }
 
   preview(track, notes, vel = 0.8, dur = 0.4) {
@@ -1217,12 +1302,13 @@ class Engine {
     // première passe : les évènements de synthé ; le reste est programmé au fil du rendu
     const list = [];
     let t = 0;
+    const passes = [0, 0, 0, 0];
     for (const pi of order) {
-      const len = patternLength(project.patterns[pi]);
-      for (let s = 0; s < len; s++) { list.push([pi, s, t]); t += sd; }
+      const len = patternLength(project.patterns[pi]), o = { loop: passes[pi]++ };
+      for (let s = 0; s < len; s++) { list.push([pi, s, t, o]); t += sd; }
     }
     const synths = new Player(this, graph); synths.only = 'synth';
-    for (const [pi, s, at] of list) synths.step(project, pi, s, at, null);
+    for (const [pi, s, at, o] of list) synths.step(project, pi, s, at, o);
     const player = new Player(this, graph); player.only = 'rest';
     let next = 0, extNext = 0;
     const extFeed = async (until) => {
@@ -1232,7 +1318,7 @@ class Engine {
     };
     const feed = (until) => {
       const pending = this._pendingKit; this._pendingKit = null;
-      while (next < list.length && list[next][2] < until) { const [pi, s, at] = list[next++]; player.step(project, pi, s, at, null); }
+      while (next < list.length && list[next][2] < until) { const [pi, s, at, o] = list[next++]; player.step(project, pi, s, at, o); }
       this._pendingKit = pending;
       // les voix terminées sont débranchées : le coût ne grandit pas avec la durée
       for (const v of player.active) if (v.end < ctx.currentTime - 0.05) { v.choke.disconnect(); player.active.delete(v); }

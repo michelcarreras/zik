@@ -263,11 +263,11 @@
     var sl = project().slicer;
     return sl && sl.points && sl.points.length ? sl.points : [0];
   }
-  function slicer() { return Object.assign({ sample: null, points: [], gate: false, tune: 0, decay: 1, rev: [], stretch: null }, project().slicer); }
+  function slicer() { return Object.assign({ sample: null, points: [], gate: false, tune: 0, decay: 1, rev: [], stretch: null, mode: 'perc', pitch: 0 }, project().slicer); }
   function fail(e) { app.toast(e && e.message ? e.message : String(e)); }
 
   function ensureSlicer(p) {
-    p.slicer = Object.assign({ sample: null, points: [], gate: false, tune: 0, decay: 1, rev: [], stretch: null }, p.slicer);
+    p.slicer = Object.assign({ sample: null, points: [], gate: false, tune: 0, decay: 1, rev: [], stretch: null, mode: 'perc', pitch: 0 }, p.slicer);
     p.patterns.forEach(function (pat) { if (!pat.slices) pat.slices = new Array(64).fill(null); });
     if (p.mix && !p.mix.slices) p.mix.slices = { vol: 0.8, pan: 0, mute: false, solo: false, rev: 0, dly: 0, duck: 0, cut: 1, drive: 0 };
   }
@@ -358,12 +358,24 @@
       var bpm = opts.bpm || r.bpm || (dur >= 1.5 ? estimateBpm(S.mono, r.buf.sampleRate) : null);
       S.loopBpm = bpm;
       S.mode = 'onsets';
+      if (opts.parts) {      // boucle réenregistrée : parts égales, et le menu le dit
+        S.mode = 'equal'; S.parts = opts.parts;
+        if (els.partsSel) {
+          if (![].some.call(els.partsSel.options, function (o) { return +o.value === opts.parts; }))
+            els.partsSel.append(h('option', { value: opts.parts, text: opts.parts + ' parts' }));
+          els.partsSel.value = opts.parts;
+        }
+      }
+      els.mode.value = S.mode; showCutControls();
       var pts = cutPoints();
       commit('Charger un son dans la découpe', function (p) {
         p.slicer.sample = ref; p.slicer.points = pts; p.slicer.rev = [];
         p.slicer.gate = false;   // un appui bref joue toute la tranche
         p.slicer.stretch = opts.follow && bpm ? bpm : null;
+        p.slicer.mode = opts.stretchMode || 'perc';
+        p.slicer.pitch = 0;
         p.patterns.forEach(function (pat) {
+          if (pat.mods) delete pat.mods.slices;
           pat.slices = pat.slices.map(function (c) { return c && c.s < pts.length ? c : null; });
         });
       });
@@ -722,6 +734,7 @@
     commit('Remettre les tranches dans l\'ordre', function (p) {
       p.patterns[S.slot].slices = o.cells;
       p.patterns[S.slot].bars = o.bars;
+      if (p.patterns[S.slot].mods) delete p.patterns[S.slot].mods.slices;
       // tempo différent : la lecture suit le projet pour garder l'enchaînement
       if (bpm && Math.abs(bpm - p.bpm) > 0.05) p.slicer.stretch = bpm;
     });
@@ -758,7 +771,10 @@
     if (empty) { var o = originalOrder(); cells = o.cells; bars = o.bars; }
     var out = shuffleCells(cells, bars, Math.random), tries = 0;
     while (JSON.stringify(out) === JSON.stringify(cells) && tries++ < 8) out = shuffleCells(cells, bars, Math.random);
-    commit('Mélanger les tranches', function (p) { p.patterns[S.slot].slices = out; p.patterns[S.slot].bars = bars; });
+    commit('Mélanger les tranches', function (p) {
+      p.patterns[S.slot].slices = out; p.patterns[S.slot].bars = bars;
+      if (p.patterns[S.slot].mods) delete p.patterns[S.slot].mods.slices;
+    });
   }
 
   function togglePlay() {
@@ -1061,7 +1077,8 @@
 
     var source = h('section', { class: 'panel sl-source', 'aria-label': 'Source du son' }, [
       h('h2', { text: 'Source' }),
-      h('div', { class: 'row sl-wrap' }, [btn('Choisir un fichier', function () { file.click(); }), els.lib, btn('Enregistrer au micro', openMic), drum1, file]),
+      h('div', { class: 'row sl-wrap' }, [btn('Choisir un fichier', function () { file.click(); }), els.lib, btn('Enregistrer au micro', openMic), drum1,
+        app.resample ? btn('Réenregistrer la boucle', function () { app.resample(); }, { id: 'sl-resample' }) : null, file]),
       h('p', { class: 'sl-hint sl-drophint', text: 'Ou déposez un fichier audio ici.' }),
       els.recBox, els.status
     ]);
@@ -1123,6 +1140,7 @@
     els.sensBox = h('label', { class: 'sl-range' }, [h('span', { class: 'lbl', text: 'Sensibilité' }), sens]);
     var parts = select('Nombre de parts', [[4, '4 parts'], [8, '8 parts'], [16, '16 parts'], [32, '32 parts']], function (v) { S.parts = +v; recut(); });
     parts.value = 16;
+    els.partsSel = parts;
     els.partsBox = h('div', {}, parts);
     els.manualHint = h('p', { class: 'sl-hint', text: 'Double-clic sur l\'onde pour couper. Glissez un repère pour le déplacer.' });
 
@@ -1137,6 +1155,12 @@
       if (on && !S.loopBpm) { els.follow.box.checked = false; app.toast('Indiquez d\'abord le tempo du son.'); return; }
       commit('Suivre le tempo', function (p) { p.slicer.stretch = on ? S.loopBpm : null; });
     });
+    els.stretchMode = select('Façon de suivre le tempo', [['perc', 'Percussif'], ['melo', 'Mélodique'], ['speed', 'Vitesse (change la hauteur)']], function (v) {
+      commit('Façon de caler le son', function (p) { p.slicer.mode = v; });
+    });
+    els.pitch = control({ label: 'Hauteur seule', min: -12, max: 12, step: 1, value: 0, def: 0, format: function (v) { return (v > 0 ? '+' : '') + Math.round(v); },
+      onCommit: function (v) { commit('Hauteur sans changer la durée', function (p) { p.slicer.pitch = Math.round(v); }); } });
+    els.stretchMsg = h('p', { class: 'sl-status', role: 'status' });
     els.tempoBtn = btn('Caler le projet sur ce tempo', function () {
       if (!S.loopBpm) { app.toast('Indiquez d\'abord le tempo du son.'); return; }
       var v = S.loopBpm;
@@ -1150,7 +1174,9 @@
       h('div', { class: 'sl-head' }, [els.title, els.info]),
       els.editTools, els.trimTools, els.canvas, els.scroll,
       h('div', { class: 'row sl-wrap sl-cut' }, [h('span', { class: 'lbl', text: 'Couper' }), els.mode, els.sensBox, els.partsBox, els.manualHint]),
-      h('div', { class: 'row sl-wrap' }, [h('label', { class: 'sl-tempo' }, [h('span', { class: 'lbl', text: 'Tempo du son' }), els.bpm]), els.tempoBtn, els.follow])
+      h('div', { class: 'row sl-wrap' }, [h('label', { class: 'sl-tempo' }, [h('span', { class: 'lbl', text: 'Tempo du son' }), els.bpm]), els.tempoBtn, els.follow]),
+      h('div', { class: 'row sl-wrap sl-stretch' }, [h('label', { class: 'sl-tempo' }, [h('span', { class: 'lbl', text: 'Calage' }), els.stretchMode]), els.pitch]),
+      els.stretchMsg
     ]);
 
     // pads
@@ -1307,6 +1333,10 @@
     els.editTools.hidden = !!S.trim; els.trimTools.hidden = !S.trim;
     if (document.activeElement !== els.bpm) els.bpm.value = S.loopBpm ? Math.round(S.loopBpm * 100) / 100 : '';
     els.follow.box.checked = !!sl.stretch;
+    els.stretchMode.value = sl.mode || 'speed';
+    els.pitch.hidden = sl.mode === 'speed';
+    els.pitch.set(sl.pitch || 0);
+    showStretch();
     els.gate.box.checked = !!sl.gate;
     if (els.tune.set) { els.tune.set(sl.tune); els.decay.set(sl.decay); }
     els.banks.forEach(function (b, k) {
@@ -1335,6 +1365,18 @@
     els.muteDrums.box.checked = !!(project().mix && project().mix.drums && project().mix.drums.mute);
     syncScroll();
     S.dirty = true;
+  }
+
+  /* Où en est le calage sans changement de hauteur */
+  function showStretch() {
+    var engine = app.engine, p = project(), want = engine && engine.stretchWanted ? engine.stretchWanted(p) : null;
+    var outside = want && Math.abs(want.asked - want.ratio) > 1e-3;
+    var note = outside ? 'Écart de tempo trop grand : au-delà de la moitié ou du double, la hauteur change aussi.' : '';
+    els.stretchMsg.textContent = note;
+    if (!want || !engine.ctx) return;
+    var job = engine.makeStretch(p.slicer.sample, engine.ctx.sampleRate, want), settled = false;
+    job.then(function (r) { settled = true; els.stretchMsg.textContent = r ? note : 'Le calage a échoué : le son suit la vitesse.'; });
+    setTimeout(function () { if (!settled) els.stretchMsg.textContent = 'Calcul du calage… la version précédente continue de jouer.'; }, 150);
   }
 
   /* ---------- Boucle d'affichage (seulement quand l'onglet est visible) ---------- */
@@ -1403,6 +1445,14 @@
   (Zik.tabs = Zik.tabs || []).push({
     id: 'decoupe',
     name: 'Découpe',
+    openLoop: function (ref, o) { return loadRef(ref, { bpm: o.bpm, follow: true, parts: o.parts, stretchMode: o.mode }); },
+    // clavier MIDI : la tranche est donnée par son numéro, quelle que soit la banque
+    midiHit: function (i, vel) {
+      if (!S.buf || i >= points().length) return;
+      if (S.bank !== (i >> 4)) { S.bank = i >> 4; refresh(); }
+      hitPad(i % 16, vel);
+    },
+    midiRelease: function (i) { if (slicer().gate && app.engine.stopSlice) app.engine.stopSlice(i); },
     mount: function (el, a) {
       app = a;
       root = h('div', { class: 'sl-root' });
