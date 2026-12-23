@@ -49,7 +49,8 @@ function track(events, name) {
 
 function midi(project, mode = 'pattern', slot = 0) {
   if (typeof mode === 'object') { slot = mode.slot || 0; mode = mode.mode; }
-  const order = mode === 'song' ? (project.chain && project.chain.length ? project.chain : [0]) : [slot | 0];
+  const last = (project.patterns.length || 1) - 1;
+  const order = mode === 'song' ? (project.chain && project.chain.length ? project.chain : [0]) : [Math.max(0, Math.min(last, slot | 0))];
   const swing = Math.round(Math.max(0, Math.min(0.6, project.swing || 0)) * STEP * 0.66);
   const tracks = { drums: [], bass: [], chords: [], lead: [] };
   const channel = { drums: 9, bass: 0, chords: 1, lead: 2 };
@@ -64,7 +65,7 @@ function midi(project, mode = 'pattern', slot = 0) {
     open[key] = end;
   };
   let base = 0;                                   // en pas
-  const passes = [0, 0, 0, 0], St = Zik.steps;    // mêmes tirages que la lecture : passages comptés par motif
+  const passes = new Array(16).fill(0), St = Zik.steps;    // mêmes tirages que la lecture : passages comptés par motif
   const at = (s) => s * STEP + (s % 2 ? swing : 0);
   for (const pi of order) {
     const pat = project.patterns[pi];
@@ -109,5 +110,93 @@ function midi(project, mode = 'pattern', slot = 0) {
   return new Blob([new Uint8Array(head.concat(...chunks))], { type: 'audio/midi' });
 }
 
-Zik.export = { wav, midi };
+/* Replie la queue d'un rendu sur son début : boucle d'exactement n échantillons, sans couture. */
+function foldTail(buffer, n) {
+  const chans = [0, 1].map((c) => {
+    const src = buffer.getChannelData(c), d = new Float32Array(n);
+    d.set(src.subarray(0, Math.min(n, src.length)));
+    for (let i = n; i < src.length; i++) d[(i - n) % n] += src[i];
+    return d;
+  });
+  return chans;
+}
+const peakOf = (chans) => {
+  let p = 0;
+  for (const d of chans) for (let i = 0; i < d.length; i++) { const x = Math.abs(d[i]); if (x > p) p = x; }
+  return p;
+};
+const toBuffer = (chans, sampleRate) => {
+  const b = new AudioBuffer({ numberOfChannels: chans.length, length: chans[0].length, sampleRate });
+  chans.forEach((d, c) => b.getChannelData(c).set(d));
+  return b;
+};
+
+const CRC = new Uint32Array(256).map((_, i) => { for (let k = 0; k < 8; k++) i = i & 1 ? 0xEDB88320 ^ (i >>> 1) : i >>> 1; return i; });
+/* .zip sans compression : files = [{name, data: Uint8Array}] ; noms en UTF-8, date fixe */
+function zip(files) {
+  const record = (size, fields) => {
+    const v = new DataView(new ArrayBuffer(size));
+    for (const [at, n, x] of fields) v[n === 2 ? 'setUint16' : 'setUint32'](at, x, true);
+    return v.buffer;
+  };
+  const parts = [], dir = [];
+  let offset = 0, dirSize = 0;
+  for (const { name, data } of files) {
+    const id = new TextEncoder().encode(name);
+    let crc = -1;
+    for (let i = 0; i < data.length; i++) crc = CRC[(crc ^ data[i]) & 255] ^ (crc >>> 8);
+    crc = (crc ^ -1) >>> 0;
+    parts.push(record(30, [[0, 4, 0x04034b50], [4, 2, 20], [6, 2, 0x800], [12, 2, 33], [14, 4, crc], [18, 4, data.length], [22, 4, data.length], [26, 2, id.length]]), id, data);
+    dir.push(record(46, [[0, 4, 0x02014b50], [4, 2, 20], [6, 2, 20], [8, 2, 0x800], [14, 2, 33], [16, 4, crc], [20, 4, data.length], [24, 4, data.length], [28, 2, id.length], [42, 4, offset]]), id);
+    offset += 30 + id.length + data.length;
+    dirSize += 46 + id.length;
+  }
+  const end = record(22, [[0, 4, 0x06054b50], [8, 2, files.length], [10, 2, files.length], [12, 4, dirSize], [16, 4, offset]]);
+  return new Blob([...parts, ...dir, end], { type: 'application/zip' });
+}
+
+/* Pistes séparées : un rendu par piste (et, au choix, par voix de batterie), sans compresseur ni limiteur
+   généraux, même départ et même durée, avec un seul gain de sécurité commun. */
+const STEM_TRACKS = [['drums', 'batterie'], ['bass', 'basse'], ['chords', 'accords'], ['lead', 'melodie'], ['slices', 'tranches']];
+const VOICE_FILE = { kick: 'kick', snare: 'caisse', clap: 'clap', chh: 'charley', ohh: 'ouvert', tom: 'tom', perc: 'perc', ride: 'ride' };
+async function stems(engine, project, o = {}, onProgress) {
+  const sr = o.sampleRate || 44100, mode = o.mode === 'song' ? 'song' : 'pattern';
+  const order = mode === 'song' ? project.chain : [o.slot | 0];
+  const used = order.map((i) => project.patterns[i]).filter(Boolean);
+  const has = (track, voice) => used.some((pat) => track === 'drums'
+    ? (voice ? [voice] : Object.keys(VOICE_FILE)).some((v) => pat.drums[v].slice(0, pat.bars * 16).some((x) => x > 0))
+    : (pat[track] || []).slice(0, pat.bars * 16).some(Boolean));
+  const wanted = [];
+  for (const [track, name] of STEM_TRACKS) {
+    if (!has(track)) continue;
+    if (track === 'drums' && o.voices) {
+      for (const v in VOICE_FILE) if (has('drums', v)) wanted.push({ track, voice: v, name: 'batterie-' + VOICE_FILE[v] });
+    } else wanted.push({ track, name });
+  }
+  const tail = o.tail == null ? 2 : o.tail;
+  const bars = used.reduce((a, p) => a + p.bars, 0) * (mode === 'song' ? 1 : Math.max(1, o.loops | 0 || 1));
+  const exact = o.exact && mode === 'pattern' ? Math.round(bars * 16 * (60 / project.bpm / 4) * sr) : 0;
+  const out = [];
+  for (let k = 0; k < wanted.length; k++) {
+    const w = wanted[k];
+    const buf = await engine.render(project, { mode, slot: o.slot, loops: o.loops, sampleRate: sr, tail: exact ? 4 : tail, stem: w },
+      onProgress && ((r) => onProgress((k + r) / wanted.length)));
+    const chans = exact ? foldTail(buf, exact) : [buf.getChannelData(0), buf.getChannelData(1)];
+    if (peakOf(chans) > 1e-4) out.push({ name: w.name, track: w.track, voice: w.voice, chans });
+  }
+  if (!out.length) throw new Error('Rien à exporter : toutes les pistes sont muettes.');
+  // gain commun : ni une piste ni leur somme ne dépasse -1 dBFS
+  const n = out[0].chans[0].length, sum = [new Float32Array(n), new Float32Array(n)];
+  let peak = 0;
+  for (const s of out) {
+    peak = Math.max(peak, peakOf(s.chans));
+    for (let c = 0; c < 2; c++) for (let i = 0; i < n; i++) sum[c][i] += s.chans[c][i];
+  }
+  peak = Math.max(peak, peakOf(sum));
+  const gain = Math.min(1, 0.891 / peak);
+  for (const s of out) if (gain < 1) for (const d of s.chans) for (let i = 0; i < n; i++) d[i] *= gain;
+  return { stems: out.map((s) => ({ name: s.name, track: s.track, voice: s.voice, buffer: toBuffer(s.chans, sr) })), gain, sampleRate: sr };
+}
+
+Zik.export = { wav, midi, zip, foldTail, peakOf, toBuffer, stems };
 })();

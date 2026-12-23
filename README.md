@@ -3,6 +3,8 @@
 Un studio de création musicale dans le navigateur, surtout pour l'électro, mais pas seulement. Rien à installer.
 
 - **Groovebox** : batterie, basse, accords et mélodie sur une grille de pas, avec un générateur qui relance ce qu'on n'a pas verrouillé.
+- **Morceau** : jusqu'à 16 motifs (A à P), une frise où l'on déplace, insère et répète les blocs, des courbes d'automation
+  (filtre DJ, volume général, filtre et volume de chaque piste), métronome et décompte.
 - **Partition** : la mélodie sur une vraie portée, en clé de sol.
 - **Sons** : 8 kits de batterie, 6 instruments, et tes propres fichiers, dossiers, archives .zip ou SoundFont .sf2 (kits personnels compris).
 - **Apparence** : clair ou sombre, cinq thèmes de couleur (dans Réglages).
@@ -16,7 +18,8 @@ Sur chaque pas : une chance de jouer, un roulement, « une fois sur ». Un clavi
 (Réglages ; Chrome, Edge ou Firefox, pas Safari). Une boucle suit le tempo sans changer de hauteur, et
 « Réenregistrer la boucle » transforme un motif en son à redécouper.
 
-Export en WAV, MIDI, SVG et MusicXML.
+Export en WAV, MIDI, SVG et MusicXML. « Boucle exacte » donne un WAV de motif à la mesure près, prêt à boucler ;
+« Pistes séparées » donne un .zip avec un WAV par piste (sans compresseur ni limiteur généraux ; Strudel n'y est pas).
 
 ## Lancer le site
 

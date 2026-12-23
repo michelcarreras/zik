@@ -161,6 +161,85 @@
   }
   Zik.steps = { KEYS: MOD_KEYS, ROLLS, clean: cleanMod, get: getMod, set: setMod, move: moveMod, prune: pruneMods, draw, plays, hits: rollHits };
 
+  /* ---------- Motifs, morceau et automation ----------
+     De 4 à 16 motifs (A à P), 256 blocs au plus dans le morceau. project.auto = { cible: [[mesure, valeur], …] } :
+     la mesure (fractions permises) se compte depuis le début du morceau, 0 = première mesure. */
+  const PAT_MIN = 4, PAT_MAX = 16, CHAIN_MAX = 256, BAR_MAX = CHAIN_MAX * 4, POINTS_MAX = 512;
+  const LETTERS = 'ABCDEFGHIJKLMNOP';
+  const AUTO_TARGETS = {
+    dj: { name: 'Filtre DJ', min: -1, max: 1, mixer: p => p.master.dj },
+    vol: { name: 'Volume général', min: 0, max: 1, mixer: p => p.master.vol }
+  };
+  for (const [t, label] of [['drums', 'Batterie'], ['bass', 'Basse'], ['chords', 'Accords'], ['lead', 'Mélodie'], ['slices', 'Tranches']]) {
+    AUTO_TARGETS[t + '.cut'] = { name: label + ' : filtre', min: 0, max: 1, track: t, key: 'cut', mixer: p => p.mix[t].cut };
+    AUTO_TARGETS[t + '.vol'] = { name: label + ' : volume', min: 0, max: 1, track: t, key: 'vol', mixer: p => p.mix[t].vol };
+  }
+  const barsOf = (p, pi) => (p.patterns[pi] && p.patterns[pi].bars) || 1;
+  /* début de chaque bloc en mesures, puis la longueur totale en dernier */
+  function barStarts(p) {
+    const out = [0];
+    for (const pi of p.chain) out.push(out[out.length - 1] + barsOf(p, pi));
+    return out;
+  }
+  /* valeur d'une courbe (triée) à la mesure x ; before : limite juste avant x, pour les sauts */
+  function valueAt(points, x, before) {
+    const n = points.length;
+    let i = 0;
+    while (i < n && (before ? points[i][0] < x : points[i][0] <= x)) i++;
+    if (i === 0) return points[0][1];
+    if (i === n) return points[n - 1][1];
+    const a = points[i - 1], b = points[i];
+    return b[0] === a[0] ? b[1] : a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0]);
+  }
+  function cleanPoints(list, t) {
+    const out = [];
+    for (const e of Array.isArray(list) ? list.slice(0, POINTS_MAX) : []) {
+      if (!Array.isArray(e) || !Number.isFinite(e[0]) || !Number.isFinite(e[1])) continue;
+      out.push([Math.round(Math.min(BAR_MAX, Math.max(0, e[0])) * 1e4) / 1e4, Math.round(Math.min(t.max, Math.max(t.min, e[1])) * 1e4) / 1e4]);
+    }
+    return out.sort((a, b) => a[0] - b[0]);        // tri stable : deux points au même endroit font un saut
+  }
+  /* remplace la courbe d'une cible ; une courbe vide disparaît (retour à la console) */
+  function setLane(p, key, points) {
+    const list = cleanPoints(points, AUTO_TARGETS[key]);
+    if (!p.auto) p.auto = {};
+    if (list.length) p.auto[key] = list; else delete p.auto[key];
+  }
+  /* « Montée de filtre » : passe-haut qui monte sur [de, à], puis s'ouvre d'un coup */
+  function riser(p, from, to) {
+    const old = (p.auto && p.auto.dj) || [];
+    const base = old.length ? valueAt(old, from, true) : 0, after = old.length ? valueAt(old, to) : 0;
+    setLane(p, 'dj', [...old.filter(x => x[0] < from), [from, Math.max(0, base)], [to, 0.75], [to, after], ...old.filter(x => x[0] > to)]);
+  }
+  /* « Fondu de sortie » : le volume général descend à zéro sur [de, à] ; il revient ensuite si le morceau continue */
+  function fadeOut(p, from, to) {
+    const old = (p.auto && p.auto.vol) || [];
+    const base = old.length ? valueAt(old, from, true) : p.master.vol, after = old.length ? valueAt(old, to) : p.master.vol;
+    const total = barStarts(p).pop();
+    setLane(p, 'vol', [...old.filter(x => x[0] < from), [from, base], [to, 0], ...(to < total - 1e-6 ? [[to, after]] : []), ...old.filter(x => x[0] > to)]);
+  }
+  /* ajoute un motif (vide, ou copie de « from ») à la fin ; renvoie son indice, ou -1 */
+  function addPattern(p, from, bars) {
+    if (p.patterns.length >= PAT_MAX) return -1;
+    let pat;
+    if (from != null) {
+      pat = structuredClone(p.patterns[from]);
+      delete pat.hand; delete pat.name;
+    } else pat = emptyPattern(bars || 4);
+    p.patterns.push(pat);
+    return p.patterns.length - 1;
+  }
+  const patternUses = (p, i) => p.chain.filter(x => x === i).length;
+  /* retire un motif (jamais sous 4) et recale les indices du morceau */
+  function removePattern(p, i) {
+    if (p.patterns.length <= PAT_MIN || !p.patterns[i]) return false;
+    p.patterns.splice(i, 1);
+    p.chain = p.chain.filter(x => x !== i).map(x => (x > i ? x - 1 : x));
+    if (!p.chain.length) p.chain = [0];
+    return true;
+  }
+  Zik.song = { PAT_MIN, PAT_MAX, CHAIN_MAX, LETTERS, TARGETS: AUTO_TARGETS, barStarts, valueAt, setLane, riser, fadeOut, addPattern, removePattern, patternUses };
+
   /* ---------- Projet vide ---------- */
   function emptyPattern(bars = 4) {
     const drums = {};
@@ -178,6 +257,7 @@
       v: 1, name: 'Nouveau morceau', style: 'house', bpm: 122, swing: 0.1, root: 9, scale: 'minor', kit: 'neuf',
       patterns: [emptyPattern(), emptyPattern(), emptyPattern(), emptyPattern()],
       chain: [0],
+      auto: {},
       sound: Object.assign({}, DEFAULT_SOUND),
       params, mix, voices,
       fx: { ir: 'plaque', revTime: 0.45, dlyTime: '1/8d', dlyFb: 0.35 },
@@ -242,6 +322,7 @@
     for (const k of ['bass', 'chords', 'lead', 'slices']) { const a = arr(s[k]); for (let i = 0; i < 64; i++) p[k][i] = note(a[i], k); }
     p.mods = mods(s.mods, p);
     if (s.hand === true) p.hand = true;            // motif retouché à la main
+    if (typeof s.name === 'string' && s.name.trim()) p.name = s.name.trim().slice(0, 24);
     return p;
   }
 
@@ -306,9 +387,15 @@
     out.scale = typeof s.scale === 'string' && Object.keys(SCALES).includes(s.scale) ? s.scale : d.scale;
     out.kit = id(s.kit, d.kit);
     const pats = arr(s.patterns);
-    out.patterns = [0, 1, 2, 3].map(i => pattern(pats[i]));
-    const chain = arr(s.chain).slice(0, 128).filter(x => Number.isInteger(x) && x >= 0 && x <= 3);
+    const count = Math.min(PAT_MAX, Math.max(PAT_MIN, pats.length));
+    out.patterns = Array.from({ length: count }, (_, i) => pattern(pats[i]));
+    const chain = arr(s.chain).slice(0, CHAIN_MAX).filter(x => Number.isInteger(x) && x >= 0 && x < count);
     out.chain = chain.length ? chain : [0];
+    const auto = obj(s.auto);
+    for (const k in AUTO_TARGETS) {
+      const list = cleanPoints(own(auto, k), AUTO_TARGETS[k]);
+      if (list.length) out.auto[k] = list;
+    }
     for (const t of TRACKS) {
       out.sound[t] = soundId(obj(s.sound)[t], d.sound[t]);
       const pr = presetById(out.sound[t]);
@@ -612,7 +699,7 @@
   function markHand(cur, next) {
     next.patterns.forEach((p, i) => {
       if (isEmpty(p)) delete p.hand;
-      else if (content(p) !== content(cur.patterns[i])) p.hand = true;
+      else if (cur.patterns[i] && content(p) !== content(cur.patterns[i])) p.hand = true;
     });
   }
 

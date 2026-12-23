@@ -591,7 +591,7 @@
   function compile(text, project, slot, opts) {
     const errors = [], marks = [];
     const out = clone(project || {});
-    slot = clamp(slot | 0, 0, 3);
+    slot = clamp(slot | 0, 0, Zik.song ? Zik.song.PAT_MAX - 1 : 15);
     let src = String(text == null ? '' : text);
     if (src.length > 20000) { src = src.slice(0, 20000); errors.push({ line: 1, col: 1, msg: 'Texte trop long : la fin est ignorée.' }); }
     const lines = src.split(/\r\n?|\n/);

@@ -603,6 +603,8 @@ const TP = [1, 2, 3, 4, 5, 6, 7].map((ph) => {
 });
 
 class ZikMaster extends AudioWorkletProcessor {
+  /* level : volume imposé par l'automation du morceau ; négatif = volume de la console */
+  static get parameterDescriptors() { return [{ name: 'level', defaultValue: -1, automationRate: 'a-rate' }]; }
   constructor(options) {
     super();
     const o = (options && options.processorOptions) || {};
@@ -629,7 +631,9 @@ class ZikMaster extends AudioWorkletProcessor {
     const g = this.glue;
     this.comp.set(-9 - g * 11, 1.3 + g * 1.7, 0.025, 0.22, 8, g * 3);
   }
-  process(inputs, outputs) {
+  process(inputs, outputs, parameters) {
+    const level = (parameters && parameters.level) || [-1];
+    if (this.n === 0 && level[0] >= 0) this.vol = level[0];
     const inp = inputs[0], out = outputs[0], oL = out[0], oR = out[1] || out[0];
     const iL = inp && inp[0], iR = inp && (inp[1] || inp[0]);
     const mask = this.mask, dL = this.dL, dR = this.dR, W = this.W, D = this.D, ceil = this.ceil;
@@ -641,7 +645,8 @@ class ZikMaster extends AudioWorkletProcessor {
       l = this.hpL.run(l); r = this.hpR.run(r);
       const mid = (l + r) * 0.5, side = this.hpS2.run(this.hpS.run((l - r) * 0.5));   // grave mono
       l = mid + side; r = mid - side;
-      this.vol += (this.p.vol - this.vol) * vs;
+      const lv = level.length > 1 ? level[i] : level[0];
+      this.vol += ((lv >= 0 ? lv : this.p.vol) - this.vol) * vs;
       const cg = this.comp.gain(mid, Math.max(Math.abs(l), Math.abs(r))) * this.comp.makeup * this.vol;
       l *= cg; r *= cg;
 

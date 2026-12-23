@@ -15,6 +15,7 @@
 <link rel="stylesheet" href="synth-views.css">
 <link rel="stylesheet" href="tab-code.css">
 <link rel="stylesheet" href="tab-score.css">
+<link rel="stylesheet" href="arrange.css">
 </head>
 <body>
 <header id="top" class="top">
@@ -30,8 +31,16 @@
       <span id="playlbl">Lecture</span>
     </button>
     <div class="seg" role="group" aria-label="Mode de lecture">
-      <button class="btn" type="button" data-mode="pattern" title="Motif : la boucle affichée (A, B, C ou D) tourne seule">Motif</button>
+      <button class="btn" type="button" data-mode="pattern" title="Motif : la boucle affichée (A à P) tourne seule">Motif</button>
       <button class="btn" type="button" data-mode="song" title="Morceau : les motifs s’enchaînent dans l’ordre choisi">Morceau</button>
+    </div>
+    <div class="seg metro" role="group" aria-label="Métronome">
+      <button id="metro" class="btn" type="button" aria-pressed="false" aria-label="Métronome" title="Métronome : battement à chaque temps, plus aigu sur le premier. Jamais dans les exports.">Clic</button>
+      <button id="metromore" class="btn" type="button" aria-label="Réglages du métronome et décompte" title="Volume et décompte" aria-expanded="false" aria-controls="metrobox">▾</button>
+    </div>
+    <div id="metrobox" class="metrobox" hidden>
+      <label class="row"><span class="lbl">Volume du métronome</span><input id="metrovol" type="range" min="0" max="1" step="0.01"></label>
+      <label class="check"><input id="countin" type="checkbox">Une mesure de décompte avant d’enregistrer</label>
     </div>
     <div id="status" class="status" role="status" aria-live="polite" hidden><span id="statustxt"></span><progress id="statusbar" max="1" value="0"></progress></div>
   </div>
@@ -93,6 +102,7 @@
 <script src="js/score.js"></script>
 <script src="js/tab-score.js"></script>
 <script src="js/midi.js"></script>
+<script src="js/arrange.js"></script>
 <script src="js/ui.js"></script>
 </body>
 </html>

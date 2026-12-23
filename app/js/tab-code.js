@@ -3,7 +3,7 @@
   'use strict';
   const Zik = window.Zik = window.Zik || {};
   const C = () => Zik.code;
-  const LETTERS = 'ABCD';
+  const LETTERS = 'ABCDEFGHIJKLMNOP';
   const MOD = /Mac|iPhone|iPad/.test(navigator.platform) ? 'Cmd' : 'Ctrl';
 
   // lignes d'aide : [texte inséré, explication, genre] ; genre : 'ligne', 'fin' (fin de ligne) ou rien (au curseur)
@@ -87,7 +87,7 @@
     const buttons = [...document.querySelectorAll('#view-groovebox .slot')];
     let i = buttons.findIndex(b => b.getAttribute('aria-pressed') === 'true');
     if (i < 0) try { i = JSON.parse(localStorage.getItem('zik.ui')).slot | 0; } catch (e) { i = 0; }
-    return Math.max(0, Math.min(3, i));
+    return Math.max(0, Math.min(app.history.get().patterns.length - 1, i));
   }
 
   function refreshLists() {

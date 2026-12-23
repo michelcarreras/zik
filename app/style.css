@@ -109,14 +109,6 @@ main{grid-area:main;padding:8px;min-width:0}
 .gen .lock{min-width:54px}
 .slot{min-width:34px;font-size:13px}
 .slot.playing{box-shadow:inset 0 -4px 0 var(--accent)}
-.chain{display:flex;flex-wrap:wrap;gap:4px;list-style:none;margin:0;padding:0;min-width:0}
-.chain li{display:flex;align-items:center;border:1px solid var(--line);border-radius:2px;background:var(--panel2);cursor:grab}
-.chain li.playing{background:var(--accent);color:var(--accent-ink)}
-.chain li.over{box-shadow:-3px 0 0 var(--accent)}
-.chain b{padding:0 4px;min-width:20px;text-align:center}
-.chain button{font:600 12px var(--font);color:inherit;background:none;border:0;border-left:1px solid var(--hair);min-width:18px;height:24px;cursor:pointer;padding:0}
-.chain button:disabled{opacity:.3;cursor:default}
-
 /* Premiers pas et onglets en désaccord */
 .intro{display:flex;gap:12px;align-items:center;justify-content:space-between;margin-bottom:8px}
 .intro p{margin:0 0 2px}
@@ -297,8 +289,6 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
   .panel{padding:8px}
   .drow{grid-template-columns:minmax(0,1fr);gap:3px;padding:4px 0;border-bottom:1px solid var(--hair)}
   .dhead .btn{min-height:32px}
-  .chain{flex-wrap:nowrap;overflow-x:auto;width:100%;padding-bottom:2px}
-  .chain li{flex:none}
   #meter{display:none}
   .dhead input[type=range]{display:block;flex:1;width:auto}
   .dhead .mini{min-width:36px}
@@ -323,7 +313,6 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
 }
 @media (pointer:coarse){
   .btn{min-height:40px}
-  .chain button{min-width:32px;height:40px}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
 

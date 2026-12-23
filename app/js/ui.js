@@ -128,7 +128,7 @@ const PARTS = [['kick', 'Kick'], ['tops', 'Autres percussions'], ['bass', 'Basse
 const SCALE_FR = { minor: 'mineur', major: 'majeur', dorian: 'dorien', phrygian: 'phrygien', mixolydian: 'mixolydien', minorPent: 'pentatonique mineure' };
 const SCALE_STEPS = { minor: [0, 2, 3, 5, 7, 8, 10], major: [0, 2, 4, 5, 7, 9, 11], dorian: [0, 2, 3, 5, 7, 9, 10], phrygian: [0, 1, 3, 5, 7, 8, 10], mixolydian: [0, 2, 4, 5, 7, 9, 10], minorPent: [0, 3, 5, 7, 10] };
 const NOTES = S.NOTE_NAMES || ['Do', 'Do#', 'Ré', 'Ré#', 'Mi', 'Fa', 'Fa#', 'Sol', 'Sol#', 'La', 'La#', 'Si'];
-const LETTERS = 'ABCD';
+const LETTERS = Zik.song.LETTERS;
 const scaleSteps = () => {
   const s = S.SCALES && S.SCALES[P().scale];
   return Array.isArray(s) ? s : (s && (s.steps || s.intervals)) || SCALE_STEPS[P().scale] || SCALE_STEPS.minor;
@@ -214,23 +214,7 @@ function anchorSave(filename, blob) {
 /* Dans une page hébergée (window.claude), seul « downloads » peut enregistrer, et il refuse
    .wav, .mid, .musicxml et .zikpack : ces fichiers partent dans un .zip sans compression. */
 const HOSTED = !!(window.claude && window.claude.use);
-async function zipOne(name, blob) {
-  const data = new Uint8Array(await blob.arrayBuffer()), id = new TextEncoder().encode(name);
-  let crc = -1;
-  const table = new Uint32Array(256).map((_, i) => { for (let k = 0; k < 8; k++) i = i & 1 ? 0xEDB88320 ^ (i >>> 1) : i >>> 1; return i; });
-  for (let i = 0; i < data.length; i++) crc = table[(crc ^ data[i]) & 255] ^ (crc >>> 8);
-  crc = (crc ^ -1) >>> 0;
-  const record = (size, fields) => {
-    const v = new DataView(new ArrayBuffer(size));
-    for (const [at, n, x] of fields) v[n === 2 ? 'setUint16' : 'setUint32'](at, x, true);
-    return v.buffer;
-  };
-  // drapeau 0x800 : nom en UTF-8 ; date fixe au 1er janvier 1980
-  const local = record(30, [[0, 4, 0x04034b50], [4, 2, 20], [6, 2, 0x800], [12, 2, 33], [14, 4, crc], [18, 4, data.length], [22, 4, data.length], [26, 2, id.length]]);
-  const central = record(46, [[0, 4, 0x02014b50], [4, 2, 20], [6, 2, 20], [8, 2, 0x800], [14, 2, 33], [16, 4, crc], [20, 4, data.length], [24, 4, data.length], [28, 2, id.length]]);
-  const end = record(22, [[0, 4, 0x06054b50], [8, 2, 1], [10, 2, 1], [12, 4, 46 + id.length], [16, 4, 30 + id.length + data.length]]);
-  return new Blob([local, id, data, central, id, end], { type: 'application/zip' });
-}
+const zipOne = async (name, blob) => Zik.export.zip([{ name, data: new Uint8Array(await blob.arrayBuffer()) }]);
 /* Renvoie une phrase pour l'utilisateur, ou lève une erreur lisible. */
 async function save(filename, blob) {
   if (!HOSTED) { anchorSave(filename, blob); return 'Fichier prêt.'; }
@@ -368,12 +352,38 @@ async function setVoiceFile(voice, file) {
 
 /* ---------- Transport ---------- */
 const playing = () => !!(engine && engine.playing);
+/* métronome et décompte : réglages de l'appareil, pas du morceau */
+const metro = { on: false, vol: 0.6, countIn: false };
+try { Object.assign(metro, JSON.parse(store.get('zik.metro') || '{}')); } catch (e) { /* valeurs par défaut */ }
+function applyMetro() {
+  if (engine && engine.metronome) Object.assign(engine.metronome, { on: metro.on, vol: metro.vol });
+  pressed($('#metro'), metro.on);
+  $('#metrovol').value = metro.vol;
+  $('#countin').checked = metro.countIn;
+}
+function setMetro(change) { Object.assign(metro, change); store.set('zik.metro', JSON.stringify(metro)); applyMetro(); }
+const wantsCountIn = () => metro.countIn && (ui.rec || !!ui.padRec);
+/* vrai pendant le décompte, sauf dans le dernier demi-pas (un coup joué juste avant le 1 compte) */
+const tooEarly = () => !!(engine && engine.countingIn && engine.countingIn() > 30 / P().bpm / 4);
+function playFrom(bar) {
+  wantPlay = true;
+  if (ui.mode !== 'song') { ui.mode = 'song'; saveUi(); renderTransport(); }
+  ensureAudio().then(() => {
+    if (!wantPlay) return;
+    wantPlay = false;
+    applyMetro();
+    engine.play({ mode: 'song', slot: ui.slot, bar, countIn: wantsCountIn() });
+    lastPos = null;
+    startLoop(); renderTransport();
+  }).catch(() => { wantPlay = false; });
+}
 function play() {
   wantPlay = true;
   ensureAudio().then(() => {
     if (!wantPlay) return;
     wantPlay = false;
-    engine.play({ mode: ui.mode, slot: ui.slot });
+    applyMetro();
+    engine.play({ mode: ui.mode, slot: ui.slot, countIn: wantsCountIn() });
     startLoop(); renderTransport();
   }).catch(() => { wantPlay = false; });
 }
@@ -458,7 +468,7 @@ function paintHead() {
   $$('.ph', R.view).forEach(e => e.classList.remove('ph'));
   R.head.style.display = 'none';
   $$('.slot', R.view).forEach((b, i) => b.classList.toggle('playing', !!(lastPos && lastPos.slot === i)));
-  Array.from(R.chain.children).forEach((li, i) => li.classList.toggle('playing', !!(lastPos && ui.mode === 'song' && lastPos.chainIndex === i)));
+  R.arr.head(lastPos && ui.mode === 'song' ? lastPos : null);
   if (!lastPos || lastPos.slot !== ui.slot) return;
   const col = lastPos.step - ui.bar * 16;
   if (col < 0 || col > 15) return;
@@ -508,17 +518,19 @@ function buildGroovebox(root) {
       btn('Relancer', { class: 'btn again', 'aria-label': 'Relancer : ' + name, onclick: () => generate([id], false) }))),
     R.styleNote);
 
-  /* Motifs et morceau */
-  R.chain = h('ol', { class: 'chain', 'aria-label': 'Ordre des motifs du morceau' });
+  /* Motifs */
   R.barLbl = h('span', { class: 'mono', id: 'barlbl' });
   R.follow = h('input', { type: 'checkbox', id: 'follow', onchange: () => setFollow(R.follow.checked) });
   R.refollow = btn('Suivre la lecture à nouveau', { id: 'refollow', title: 'La grille ne défile plus avec la lecture', hidden: true, onclick: () => setFollow(true) });
   R.barNow = h('span', { class: 'mono', id: 'barnow' });
-  R.paste = btn('Coller', { id: 'paste', onclick: () => { if (!ui.clip) return; commit('Coller un motif', p => { p.patterns[ui.slot] = clone(ui.clip); }); } });
-  R.addChain = btn('', { id: 'addchain', onclick: () => commit('Ajouter au morceau', p => { p.chain.push(ui.slot); }) });
-  const pat = h('section', { class: 'panel row', 'aria-label': 'Motifs et morceau' },
-    h('h2', { text: 'Motif' }),
-    h('span', { class: 'seg' }, [0, 1, 2, 3].map(i => btn(LETTERS[i], { class: 'btn slot', onclick: () => setSlot(i) }))),
+  R.paste = btn('Coller', { id: 'paste', onclick: () => { if (!ui.clip) return; commit('Coller un motif', p => { const name = p.patterns[ui.slot].name; p.patterns[ui.slot] = clone(ui.clip); if (name) p.patterns[ui.slot].name = name; else delete p.patterns[ui.slot].name; }); } });
+  R.slots = h('span', { class: 'seg slots', role: 'group', 'aria-label': 'Motifs' });
+  R.patAdd = btn('Nouveau', { id: 'patadd', title: 'Ajoute un motif vide (16 au plus)', onclick: () => newPattern(null) });
+  R.patDup = btn('Dupliquer', { id: 'patdup', title: 'Ajoute une copie du motif affiché', onclick: () => newPattern(ui.slot) });
+  R.patName = btn('Nommer', { id: 'patname', onclick: namePattern });
+  R.patDel = btn('Supprimer', { id: 'patdel', onclick: deletePattern });
+  const pat = h('section', { class: 'panel row', 'aria-label': 'Motifs' },
+    h('h2', { text: 'Motif' }), R.slots, R.patAdd, R.patDup, R.patName, R.patDel,
     btn('Copier', { id: 'copy', onclick: () => { ui.clip = clone(P().patterns[ui.slot]); R.paste.disabled = false; toast('Motif ' + LETTERS[ui.slot] + ' copié.'); } }),
     R.paste,
     btn('Vider', { id: 'clear', onclick: clearPattern }),
@@ -528,10 +540,8 @@ function buildGroovebox(root) {
     h('span', { class: 'row' },
       btn('<', { id: 'barprev', 'aria-label': 'Mesure précédente', onclick: () => moveBar(-1) }), R.barLbl,
       btn('>', { id: 'barnext', 'aria-label': 'Mesure suivante', onclick: () => moveBar(1) })),
-    h('label', { class: 'check' }, R.follow, 'Suivre la lecture'),
-    h('span', { class: 'sep' }),
-    h('h2', { text: 'Morceau' }), R.chain, R.addChain);
-  chainEvents(R.chain);
+    h('label', { class: 'check' }, R.follow, 'Suivre la lecture'));
+  R.arr = Zik.arrange({ h, btn, opt, P, commit: (label, fn) => commit(label, fn), preview, toast, ui, setSlot, playFrom, store });
 
   /* Batterie */
   R.cells = {}; R.rows = {};
@@ -574,7 +584,7 @@ function buildGroovebox(root) {
   sliceEvents(sliceSteps);
   R.colCells = [R.ruler.children, ...VOICES.map(v => R.cells[v]), R.sliceCells];
 
-  root.append(gen, pat, grid, h('div', { class: 'melo-wrap' }, buildMelodic(), buildSoundPanel()), buildMixer(), h('div', { class: 'fx-wrap' }, buildPerf(), buildExport()));
+  root.append(gen, pat, R.arr.el, grid, h('div', { class: 'melo-wrap' }, buildMelodic(), buildSoundPanel()), buildMixer(), h('div', { class: 'fx-wrap' }, buildPerf(), buildExport()));
   R.built = true;
   setDetails(!!ui.detail);
 }
@@ -645,34 +655,48 @@ function moveBar(d) {
   render();
 }
 
-let chainDrag = null;
-function chainEvents(list) {
-  const move = (from, to) => { if (from !== to && to >= 0 && to < P().chain.length) commit('Réordonner le morceau', p => { p.chain.splice(to, 0, p.chain.splice(from, 1)[0]); }); };
-  list.addEventListener('click', e => {
-    const b = e.target.closest('button'); if (!b) return;
-    const i = +b.closest('li').dataset.i;
-    if (b.dataset.a === 'left') move(i, i - 1);
-    else if (b.dataset.a === 'right') move(i, i + 1);
-    else commit('Retirer du morceau', p => { p.chain.splice(i, 1); });
-  });
-  list.addEventListener('dragstart', e => { const li = e.target.closest('li'); if (!li) return; chainDrag = +li.dataset.i; e.dataTransfer.setData('text/plain', 'motif'); });
-  list.addEventListener('dragover', e => {
-    const li = e.target.closest('li'); if (chainDrag == null || !li) return;
-    e.preventDefault(); $$('.over', list).forEach(x => x.classList.remove('over')); li.classList.add('over');
-  });
-  list.addEventListener('drop', e => { const li = e.target.closest('li'); if (chainDrag == null || !li) return; e.preventDefault(); move(chainDrag, +li.dataset.i); });
-  list.addEventListener('dragend', () => { chainDrag = null; $$('.over', list).forEach(x => x.classList.remove('over')); });
+/* ---------- Motifs : A à P ---------- */
+function newPattern(from) {
+  if (P().patterns.length >= Zik.song.PAT_MAX) { toast('Seize motifs au plus.'); return; }
+  const i = P().patterns.length, bars = P().patterns[ui.slot].bars;
+  commit(from == null ? 'Nouveau motif' : 'Dupliquer un motif', p => { Zik.song.addPattern(p, from, bars); }, { raw: true });
+  setSlot(i);
+  toast(from == null ? 'Motif ' + LETTERS[i] + ' ajouté, vide.' : 'Motif ' + LETTERS[i] + ' : copie du motif ' + LETTERS[from] + '.');
 }
-function renderChain() {
-  const chain = P().chain, sig = chain.join('');
-  if (R.chain.dataset.sig === sig) return;
-  R.chain.dataset.sig = sig;
-  R.chain.textContent = '';
-  chain.forEach((s, i) => R.chain.append(h('li', { 'data-i': i, draggable: 'true' },
-    h('b', { text: LETTERS[s] }),
-    h('button', { type: 'button', 'data-a': 'left', text: '<', 'aria-label': 'Avancer le motif ' + LETTERS[s], disabled: i === 0 }),
-    h('button', { type: 'button', 'data-a': 'right', text: '>', 'aria-label': 'Reculer le motif ' + LETTERS[s], disabled: i === chain.length - 1 }),
-    h('button', { type: 'button', 'data-a': 'del', text: '×', 'aria-label': 'Retirer le motif ' + LETTERS[s], disabled: chain.length === 1 }))));
+function namePattern() {
+  const i = ui.slot;
+  dialog('Nom du motif ' + LETTERS[i], (body, d) => {
+    const input = h('input', { class: 'field', id: 'patnametext', maxlength: 24, value: P().patterns[i].name || '', placeholder: 'Couplet, refrain…', 'aria-label': 'Nom du motif' });
+    const ok = () => {
+      const name = input.value.trim().slice(0, 24);
+      d.close();
+      commit('Nommer un motif', p => { if (name) p.patterns[i].name = name; else delete p.patterns[i].name; }, { raw: true });
+    };
+    input.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); ok(); } });
+    body.append(input, h('div', { class: 'row' }, btn('Valider', { class: 'btn accent', id: 'patnameok', onclick: ok })));
+  });
+}
+async function deletePattern() {
+  const i = ui.slot, uses = Zik.song.patternUses(P(), i);
+  if (P().patterns.length <= Zik.song.PAT_MIN) { toast('Un morceau garde au moins quatre motifs.'); return; }
+  if (uses && !await confirmBox('Le motif ' + LETTERS[i] + ' est utilisé ' + uses + ' fois dans le morceau. Le supprimer retire aussi ces blocs.', 'Supprimer')) return;
+  commit('Supprimer un motif', p => { Zik.song.removePattern(p, i); }, { raw: true });
+  if (engine && engine.dropSlot) engine.dropSlot(i);
+  ui.slot = Math.min(i, P().patterns.length - 1); ui.bar = 0; ui.sel = null; saveUi();
+  render();
+  toast('Motif ' + LETTERS[i] + ' supprimé. Les motifs suivants changent de lettre. Annuler permet de le retrouver.');
+}
+function renderSlots() {
+  const pats = P().patterns;
+  while (R.slots.children.length > pats.length) R.slots.lastChild.remove();
+  while (R.slots.children.length < pats.length) { const i = R.slots.children.length; R.slots.append(btn(LETTERS[i], { class: 'btn slot', onclick: () => setSlot(i) })); }
+  Array.from(R.slots.children).forEach((b, i) => {
+    pressed(b, i === ui.slot);
+    b.title = pats[i].name || '';
+    b.setAttribute('aria-label', 'Motif ' + LETTERS[i] + (pats[i].name ? ', ' + pats[i].name : ''));
+  });
+  R.patAdd.disabled = R.patDup.disabled = pats.length >= Zik.song.PAT_MAX;
+  R.patDel.disabled = pats.length <= Zik.song.PAT_MIN;
 }
 
 /* ---------- Détails d'un pas : chance, roulement, une fois sur ---------- */
@@ -1304,7 +1328,7 @@ const held = new Map(); /* identifiant de geste ou de touche -> note tenue */
 const baseNote = () => 12 * (ui.oct[ui.track] + 1);
 function noteStart(id, midi, vel, track) {
   if (held.has(id)) return;
-  const t = track || ui.track, rec = ui.rec && playing();
+  const t = track || ui.track, rec = ui.rec && playing() && !tooEarly();
   const n = { t, midi, at: performance.now(), vel: vel || null };
   if (rec) n.step = nowStep();
   held.set(id, n);
@@ -1322,6 +1346,7 @@ function endHeldNotes() { for (const id of Array.from(held.keys())) noteEnd(id);
 const stepMs = () => 60000 / P().bpm / 4;
 function nowStep() {
   const pos = engine.position();
+  if (engine.countingIn && engine.countingIn() > 0) return { slot: pos.slot, step: 0 };
   const frac = pos.step % 1 || clamp((performance.now() - stepStamp) / stepMs(), 0, 0.99);
   return { slot: pos.slot, step: Math.floor(pos.step) + frac };
 }
@@ -1407,7 +1432,7 @@ function recordGrid(at, key, value) {
   });
 }
 function midiNoteOn(id, note, vel, ch) {
-  const to = midiTarget(ch), rec = ui.rec && playing(), v = Math.round(vel * 100) / 100;
+  const to = midiTarget(ch), rec = ui.rec && playing() && !tooEarly(), v = Math.round(vel * 100) / 100;
   if (to === 'drums') {
     const voice = GM_PADS[note];
     if (!voice) return;
@@ -1657,8 +1682,25 @@ function buildPerf() {
     h('p', { class: 'drop-note', text: 'Les quatre boutons agissent tant qu\u2019ils sont maintenus.' }));
 }
 function buildExport() {
-  const source = h('select', { class: 'select', id: 'expsource', onchange: () => { ui.expSource = source.value; loops.disabled = source.value === 'song'; } },
+  const source = h('select', { class: 'select', id: 'expsource', onchange: () => { ui.expSource = source.value; loops.disabled = exact.disabled = source.value === 'song'; } },
     opt('pattern', 'Motif affiché'), opt('song', 'Morceau entier'));
+  const exact = h('input', { type: 'checkbox', id: 'expexact' });
+  const byVoice = h('input', { type: 'checkbox', id: 'stemvoices' });
+  const stems = btn('Pistes séparées', { id: 'expstems', onclick: async () => {
+    stems.disabled = true; bar.hidden = false; bar.value = 0;
+    try {
+      await ensureAudio();
+      msg.textContent = 'Calcul des pistes';
+      const p = clone(P()), mode = ui.expSource;
+      const r = await Zik.export.stems(engine, p, { mode, slot: ui.slot, loops: ui.loops, voices: byVoice.checked, exact: exact.checked }, x => { bar.value = x; });
+      const files = [];
+      for (const s of r.stems) files.push({ name: s.name + '.wav', data: new Uint8Array(await (await Zik.export.wav(s.buffer, 24)).arrayBuffer()) });
+      const done = await save(fileName('zip').replace(/\.zip$/, '-pistes.zip'), Zik.export.zip(files));
+      msg.textContent = done + ' ' + files.length + ' piste(s)' + (r.gain < 1 ? ', toutes baissées de ' + (-20 * Math.log10(r.gain)).toFixed(1).replace('.', ',') + ' dB pour ne pas saturer.' : '.') +
+        (p.strudel ? ' Strudel n\u2019est pas inclus.' : '');
+    } catch (e) { console.warn(e); msg.textContent = 'Export impossible : ' + ((e && e.message) || 'erreur inconnue'); }
+    stems.disabled = false; bar.hidden = true;
+  } });
   const loops = h('input', { class: 'field num', id: 'loops', type: 'number', min: 1, max: 16, value: ui.loops, onchange: () => { ui.loops = clamp(Math.round(+loops.value) || 1, 1, 16); loops.value = ui.loops; saveUi(); } });
   const bar = h('progress', { max: 1, value: 0, hidden: true });
   const msg = h('p', { class: 'lbl', id: 'expmsg', role: 'status' });
@@ -1669,8 +1711,15 @@ function buildExport() {
       msg.textContent = 'Calcul du fichier audio';
       const mode = ui.expSource;
       const external = Zik.strudel ? Zik.strudel.exporter(engine) : null;
-      const buffer = await engine.render(clone(P()), { mode, slot: ui.slot, loops: mode === 'song' ? 1 : ui.loops, sampleRate: 44100, tail: 2, external },
+      const p = clone(P()), loop = exact.checked && mode !== 'song';
+      let buffer = await engine.render(p, { mode, slot: ui.slot, loops: mode === 'song' ? 1 : ui.loops, sampleRate: 44100, tail: loop ? 4 : 2, external },
         ratio => { bar.value = ratio; });
+      if (loop) {                       // longueur exacte, la queue revient au début
+        const chans = Zik.export.foldTail(buffer, Math.round(ui.loops * p.patterns[ui.slot].bars * 16 * (60 / p.bpm / 4) * 44100));
+        const peak = Zik.export.peakOf(chans);
+        if (peak > 0.99) for (const d of chans) for (let i = 0; i < d.length; i++) d[i] *= 0.99 / peak;
+        buffer = Zik.export.toBuffer(chans, 44100);
+      }
       const done = await save(fileName('wav'), await Zik.export.wav(buffer, 24));
       msg.textContent = done + (external ? ' Strudel est inclus dans le WAV.' : (P().strudel ? ' Strudel n\u2019est pas inclus : appliquez le code avant d\u2019exporter.' : ''));
     } catch (e) { console.warn(e); msg.textContent = 'Export impossible : ' + ((e && e.message) || 'erreur inconnue'); }
@@ -1683,8 +1732,10 @@ function buildExport() {
   return h('section', { class: 'panel', 'aria-label': 'Export' }, h('h2', { text: 'Exporter' }),
     h('div', { class: 'row' }, source, h('label', { class: 'lbl', for: 'loops', text: 'Boucles' }), loops),
     h('div', { class: 'row', style: 'margin-top:6px' }, wav, midi, btn('Projet (.json)', { id: 'expjson', onclick: exportJson })),
-    h('div', { class: 'row', style: 'margin-top:6px' }, btn('Réenregistrer la boucle', { id: 'resample', onclick: () => resampleDialog() })),
-    h('p', { class: 'lbl', text: 'Le WAV reprend Strudel s\u2019il est appliqué (onglet Code). Le MIDI ne contient que la groovebox.' }),
+    h('div', { class: 'row exp-line' }, h('label', { class: 'check' }, exact, 'Boucle exacte (motif : la fin revient au début)')),
+    h('div', { class: 'row exp-line' }, stems, h('label', { class: 'check' }, byVoice, 'Une piste par voix de batterie')),
+    h('div', { class: 'row exp-line' }, btn('Réenregistrer la boucle', { id: 'resample', onclick: () => resampleDialog() })),
+    h('p', { class: 'lbl', text: 'Le WAV reprend Strudel s\u2019il est appliqué (onglet Code). Les pistes séparées (un .zip, sans compresseur ni limiteur généraux) et le MIDI ne contiennent que la groovebox : Strudel n\u2019y est pas.' }),
     bar, msg);
 }
 /* ---------- Réenregistrer la boucle ---------- */
@@ -1710,15 +1761,9 @@ async function resample(o) {
   const sr = 44100, tail = o.wrap === false ? 0 : 4;
   const buf = await engine.render(p, { mode: 'pattern', slot, loops: 1, sampleRate: sr, tail }, o.onProgress);
   const n = Math.round(bars * 16 * (60 / p.bpm / 4) * sr);
-  const chans = [0, 1].map(c => {
-    const src = buf.getChannelData(c), d = new Float32Array(n);
-    d.set(src.subarray(0, Math.min(n, src.length)));
-    if (tail) for (let i = n; i < src.length; i++) d[(i - n) % n] += src[i];       // la fin revient au début
-    else for (let i = 0, f = Math.min(220, n); i < f; i++) d[n - 1 - i] *= i / f;
-    return d;
-  });
-  let peak = 0;
-  for (const d of chans) for (let i = 0; i < n; i++) peak = Math.max(peak, Math.abs(d[i]));
+  const chans = Zik.export.foldTail(buf, n);                 // avec queue : la fin revient au début
+  if (!tail) for (const d of chans) for (let i = 0, f = Math.min(220, n); i < f; i++) d[n - 1 - i] *= i / f;
+  const peak = Zik.export.peakOf(chans);
   if (peak > 0.99) for (const d of chans) for (let i = 0; i < n; i++) d[i] *= 0.99 / peak;
   const label = what === 'all' ? 'Boucle' : what === 'drums' ? 'Batterie' : TNAME[what];
   const name = (o.name || '').trim() || label + ' ' + LETTERS[slot] + ' de ' + (p.name || 'Zik') + ', ' + Math.round(p.bpm) + ' BPM';
@@ -1733,7 +1778,7 @@ function resampleDialog(slot) {
   if (slot == null) slot = ui.slot;
   dialog('Réenregistrer la boucle', (body, d) => {
     const what = h('select', { class: 'select', id: 'rs-what' }, opt('all', 'Tout'), opt('drums', 'Batterie'), TRACKS.map(t => opt(t, TNAME[t])), opt('slices', 'Tranches'));
-    const motif = h('select', { class: 'select', id: 'rs-slot' }, [0, 1, 2, 3].map(i => opt(i, 'Motif ' + LETTERS[i])));
+    const motif = h('select', { class: 'select', id: 'rs-slot' }, P().patterns.map((x, i) => opt(i, 'Motif ' + LETTERS[i] + (x.name ? ' ' + x.name : ''))));
     motif.value = slot;
     const fx = h('input', { type: 'checkbox', id: 'rs-fx', checked: true });
     const wrap = h('select', { class: 'select', id: 'rs-wrap' }, opt('wrap', 'Repliée au début (sans couture)'), opt('cut', 'Coupée net'));
@@ -1859,6 +1904,7 @@ async function importProject(text) {
 
 /* ---------- Rendu ---------- */
 function renderGroovebox() {
+  ui.slot = clamp(ui.slot, 0, P().patterns.length - 1);
   const p = P(), pat = p.patterns[ui.slot];
   ui.bar = Math.min(ui.bar, pat.bars - 1);
   renderStyle();
@@ -1868,15 +1914,14 @@ function renderGroovebox() {
     pressed(lock, locked); lock.textContent = locked ? 'Bloqué' : 'Bloquer';
     again.disabled = locked;
   }
-  $$('.slot', R.view).forEach((b, i) => pressed(b, i === ui.slot));
+  renderSlots();
   $$('[data-bars]', R.view).forEach(b => pressed(b, +b.dataset.bars === pat.bars));
   R.barLbl.textContent = R.barNow.textContent = 'Mesure ' + (ui.bar + 1) + ' sur ' + pat.bars;
   $('#barprev').disabled = ui.bar === 0;
   $('#barnext').disabled = ui.bar >= pat.bars - 1;
   renderFollow();
   R.paste.disabled = !ui.clip;
-  R.addChain.textContent = 'Ajouter ' + LETTERS[ui.slot];
-  renderChain(); renderGrid(); renderRoll(); renderKeyboard(); renderSoundPanel(); renderMixer();
+  R.arr.render(); renderGrid(); renderRoll(); renderKeyboard(); renderSoundPanel(); renderMixer();
   setVal(R.dj, p.master.dj);
   paintHead();
 }
@@ -2280,7 +2325,7 @@ function showIntro() {
   intro = h('section', { class: 'panel intro', id: 'intro', 'aria-label': 'Premiers pas' },
     h('div', null,
       h('p', null, h('strong', { text: 'Pour commencer : ' }), 'appuyez sur Lecture (ou Espace), puis cliquez les cases de la grille pour ajouter ou enlever des coups.'),
-      h('p', null, h('strong', { text: 'Motif' }), ' : une boucle de 1, 2 ou 4 mesures (A, B, C, D). ', h('strong', { text: 'Morceau' }), ' : les motifs mis bout à bout.'),
+      h('p', null, h('strong', { text: 'Motif' }), ' : une boucle de 1, 2 ou 4 mesures (A à P). ', h('strong', { text: 'Morceau' }), ' : les motifs mis bout à bout.'),
       h('p', null, h('strong', { text: 'Swing' }), ' : retarde un coup sur deux, pour balancer. ', h('strong', { text: 'Bloquer' }), ' : garde une partie telle quelle quand vous relancez.')),
     btn('Compris', { id: 'introclose', onclick: close }));
   $('#main').prepend(intro);
@@ -2307,6 +2352,14 @@ function conflictBanner() {
 /* ---------- Branchements ---------- */
 NOTES.forEach((n, i) => $('#root').append(opt(i, n)));
 for (const k in S.SCALES || SCALE_FR) $('#scale').append(opt(k, SCALE_FR[k] || k));
+$('#metro').addEventListener('click', () => setMetro({ on: !metro.on }));
+const metroBox = show => { $('#metrobox').hidden = !show; $('#metromore').setAttribute('aria-expanded', String(show)); };
+$('#metromore').addEventListener('click', () => metroBox($('#metrobox').hidden));
+document.addEventListener('pointerdown', e => { if (!e.target.closest('#metrobox,#metromore')) metroBox(false); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#metrobox').hidden) { metroBox(false); $('#metromore').focus(); } });
+$('#metrovol').addEventListener('input', e => setMetro({ vol: +e.target.value }));
+$('#countin').addEventListener('change', e => setMetro({ countIn: e.target.checked }));
+applyMetro();
 $('#play').addEventListener('click', togglePlay);
 $('#play2').addEventListener('click', togglePlay);
 $$('[data-mode]').forEach(b => b.addEventListener('click', () => setMode(b.dataset.mode)));
@@ -2390,6 +2443,7 @@ window.addEventListener('blur', () => { for (const id of Array.from(held.keys())
 
 history.on(() => {
   draft = null;
+  ui.slot = Math.min(ui.slot, P().patterns.length - 1);      // annuler peut retirer un motif
   push(P());
   render();
 });
@@ -2399,7 +2453,7 @@ small.addEventListener('change', () => { if (R.built) { renderRoll(true); render
 const top = $('#top');
 if (window.ResizeObserver) new ResizeObserver(() => document.documentElement.style.setProperty('--toph', top.offsetHeight + 'px')).observe(top);
 
-ui.slot = clamp(ui.slot | 0, 0, 3);
+ui.slot = clamp(ui.slot | 0, 0, P().patterns.length - 1);
 if (!TRACKS.includes(ui.track)) ui.track = 'bass';
 push(P());
 if (store.get('zik.help') !== 'vu') showIntro();
@@ -2409,5 +2463,5 @@ render();
 manifestReady.then(() => { render(); });
 refreshSounds();
 
-Zik.app = Object.assign(app, { ui, play, stop, setSlot, render, get manifest() { return manifest; } });
+Zik.app = Object.assign(app, { ui, play, stop, setSlot, render, countIn: wantsCountIn, get manifest() { return manifest; } });
 })();

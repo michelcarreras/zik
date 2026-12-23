@@ -6,7 +6,7 @@
   const S = () => Zik.score;
   const NS = 'http://www.w3.org/2000/svg';
   const VENDOR = 'vendor/vexflow/vexflow-bravura.js';
-  const LETTERS = 'ABCD';
+  const LETTERS = 'ABCDEFGHIJKLMNOP';
   const TOP = { treble: 38, bass: 26 };               // note écrite sur la ligne du haut (fa 5, la 3)
   // tessiture jouable (hauteurs entendues) : la même que le piano-roll et la validation du projet
   const DURS = [[16, 'ronde', '\uE1D2'], [8, 'blanche', '\uE1D3'], [4, 'noire', '\uE1D5'], [2, 'croche', '\uE1D7'], [1, 'double croche', '\uE1D9']];
@@ -52,8 +52,10 @@
   const shift = () => S().octaveOf(clef());           // la basse s'écrit une octave plus haut qu'elle ne sonne
   const range = () => Zik.state.RANGES[opt.track];
   const keyNow = () => S().keyInfo(project().root, project().scale);
-  const slot = () => clamp((app.ui && app.ui.slot) | 0, 0, 3);
-  const slots = () => opt.view === 'four' ? [0, 1, 2, 3] : [slot()];
+  const slot = () => clamp((app.ui && app.ui.slot) | 0, 0, project().patterns.length - 1);
+  /* « Quatre motifs » : la série de quatre qui contient le motif choisi (A à D, E à H…) */
+  const bank = () => { const a = slot() - slot() % 4; return [0, 1, 2, 3].map(i => a + i).filter(i => i < project().patterns.length); };
+  const slots = () => opt.view === 'four' ? bank() : [slot()];
   const patOf = i => project().patterns[i];
   const totalOf = i => patOf(i).bars * 16;
   const notesOf = i => S().events(patOf(i)[opt.track], totalOf(i));
@@ -409,7 +411,7 @@
     marks();
   }
   function advanceSlot() {
-    if (caret && opt.view === 'four' && caret.step >= totalOf(caret.slot) && caret.slot < 3) caret = { slot: caret.slot + 1, step: 0 };
+    if (caret && opt.view === 'four' && caret.step >= totalOf(caret.slot) && caret.slot < slots()[slots().length - 1]) caret = { slot: caret.slot + 1, step: 0 };
   }
   function remove() {
     if (!sel) return;
@@ -806,8 +808,9 @@
     const p = project();
     for (const [v, b] of R.views) press(b, opt.view === v);
     for (const [v, b] of R.tracks) press(b, opt.track === v);
-    R.slots.forEach((b, i) => press(b, i === slot()));
-    R.slotBox.hidden = opt.view === 'four';
+    R.slots.forEach((b, i) => { press(b, i === slot()); b.hidden = i >= p.patterns.length; });
+    // avec plus de quatre motifs, le choix reste visible pour changer de série
+    R.slotBox.hidden = opt.view === 'four' && p.patterns.length <= 4;
     for (const [n, b] of R.bars) press(b, p.patterns[slot()].bars === n);
     R.solo.textContent = opt.track === 'bass' ? 'Écouter la basse seule' : 'Écouter la mélodie seule';
     press(R.names, opt.names); press(R.entry, opt.entry);
@@ -849,7 +852,7 @@
     const seg = list => el('span', { class: 'seg' }, list);
     R.views = [['one', btn('Motif', { onclick: () => setView('one') })], ['four', btn('Quatre motifs', { onclick: () => setView('four') })]];
     R.tracks = [['lead', btn('Mélodie', { onclick: () => setTrack('lead') })], ['bass', btn('Basse', { onclick: () => setTrack('bass') })]];
-    R.slots = [0, 1, 2, 3].map(i => btn(LETTERS[i], { class: 'btn sc-slotbtn', 'aria-label': 'Motif ' + LETTERS[i], onclick: () => setSlot(i) }));
+    R.slots = Array.from(LETTERS, (x, i) => btn(LETTERS[i], { class: 'btn sc-slotbtn', 'aria-label': 'Motif ' + LETTERS[i], onclick: () => setSlot(i) }));
     R.bars = [1, 2, 4].map(n => [n, btn(String(n), { 'data-bars': n, 'aria-label': n + ' mesure(s)', onclick: () => setBars(n) })]);
     R.slotBox = el('span', { class: 'row' }, seg(R.slots), el('span', { class: 'sc-bars' }, el('span', { class: 'lbl', text: 'Mesures' }), seg(R.bars.map(x => x[1]))));
     R.sound = el('select', { class: 'select sc-sound', 'aria-label': 'Son de la piste', onchange: chooseSound });

@@ -1,0 +1,337 @@
+/* Zik.arrange : la frise du morceau (blocs, numéros de mesure, tête de lecture) et les courbes d'automation.
+   Monté par ui.js dans la Groovebox ; toute modification passe par commit (annulable). */
+(function () {
+'use strict';
+const Zik = (window.Zik = window.Zik || {});
+const NS = 'http://www.w3.org/2000/svg';
+const LANE_H = 56, PAD = 7;
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const fr = (x) => String(Math.round(x * 100) / 100).replace('.', ',');
+
+/* api : { h, btn, opt, P, commit(label, fn), preview(fn), toast, ui, setSlot(i), playFrom(mesure), store } */
+Zik.arrange = function (api) {
+  const { h, btn, opt, P, commit, toast, ui } = api;
+  const So = Zik.song, L = So.LETTERS;
+  let anchor = 0, focus = 0, ppb = 32, zoom = 1, barFocus = 0, sig = '', drag = null, head = null, pointFocus = null;
+  let open = api.store.get('zik.auto') === '1';
+  const shown = new Set();                    // courbes ouvertes sans point encore
+
+  const range = () => [Math.min(anchor, focus), Math.max(anchor, focus)];
+  const starts = () => So.barStarts(P());
+  const total = () => starts().pop();
+  const label = (pi) => { const p = P().patterns[pi]; return L[pi] + (p.name ? ' ' + p.name : ''); };
+  const svg = (tag, at, parent) => { const e = document.createElementNS(NS, tag); for (const k in at) e.setAttribute(k, at[k]); if (parent) parent.append(e); return e; };
+
+  /* ---------- Actions sur les blocs ---------- */
+  function setChain(name, chain, sel) {
+    if (chain.length > So.CHAIN_MAX) { toast('Le morceau est limité à ' + So.CHAIN_MAX + ' blocs.'); return false; }
+    if (sel) { anchor = sel[0]; focus = sel[1]; }
+    commit(name, (p) => { p.chain = chain; });
+    render();
+    return true;
+  }
+  const chain = () => P().chain.slice();
+  function append() { const c = chain(); c.push(ui.slot); setChain('Ajouter au morceau', c, [c.length - 1, c.length - 1]); }
+  function insert() { const c = chain(), [a] = range(); c.splice(a, 0, ui.slot); setChain('Insérer un bloc', c, [a, a]); }
+  function repeat(times) {
+    const c = chain(), [a, b] = range(), part = c.slice(a, b + 1), more = [];
+    for (let i = 1; i < times; i++) more.push(...part);
+    c.splice(b + 1, 0, ...more);
+    return setChain(times === 2 ? 'Dupliquer' : 'Répéter', c, [b + 1, b + more.length]);
+  }
+  function remove() {
+    const c = chain(), [a, b] = range();
+    if (b - a + 1 >= c.length) { toast('Le morceau garde au moins un bloc.'); return; }
+    c.splice(a, b - a + 1);
+    const i = Math.min(a, c.length - 1);
+    setChain('Retirer du morceau', c, [i, i]);
+  }
+  /* déplace la sélection pour qu'elle commence à la position « to » (dans la liste sans elle) */
+  function moveTo(to) {
+    const c = chain(), [a, b] = range(), part = c.splice(a, b - a + 1);
+    to = clamp(to, 0, c.length);
+    if (to === a) return;
+    c.splice(to, 0, ...part);
+    setChain('Réordonner le morceau', c, [to, to + part.length - 1]);
+  }
+  function clearSong() {
+    anchor = focus = 0; shown.clear();
+    commit('Vider le morceau', (p) => { p.chain = [ui.slot]; p.auto = {}; });
+    render();
+    toast('Morceau vidé : il reste un bloc ' + L[ui.slot] + '. Annuler permet de tout retrouver.');
+  }
+
+  /* ---------- Structure ---------- */
+  const R = {};
+  R.info = h('span', { class: 'lbl mono', id: 'arrinfo' });
+  R.add = btn('', { id: 'addchain', onclick: append });
+  R.insert = btn('', { id: 'arrinsert', title: 'Place le motif choisi avant le bloc sélectionné', onclick: insert });
+  R.dup = btn('Dupliquer', { id: 'arrdup', title: 'Copie la sélection juste après (Ctrl+D)', onclick: () => repeat(2) });
+  R.times = h('input', { class: 'field num', id: 'arrtimes', type: 'number', min: 2, max: 64, value: 4, 'aria-label': 'Nombre de fois' });
+  R.rep = btn('Répéter', { id: 'arrrep', title: 'La sélection est jouée ce nombre de fois de suite', onclick: () => repeat(clamp(Math.round(+R.times.value) || 2, 2, 64)) });
+  R.del = btn('Retirer', { id: 'arrdel', title: 'Retire les blocs sélectionnés (Suppr)', onclick: remove });
+  R.clear = btn('Vider le morceau', { id: 'arrclear', onclick: clearSong });
+  R.toggle = btn('Automation', { id: 'autotoggle', onclick: () => { open = !open; api.store.set('zik.auto', open ? '1' : '0'); render(); } });
+  R.zoomOut = btn('−', { class: 'btn arr-zoom', 'aria-label': 'Réduire la frise', onclick: () => { zoom = Math.max(0.25, zoom / 1.5); render(); } });
+  R.zoomIn = btn('+', { class: 'btn arr-zoom', 'aria-label': 'Agrandir la frise', onclick: () => { zoom = Math.min(6, zoom * 1.5); render(); } });
+
+  R.pick = h('select', { class: 'select', id: 'autopick', 'aria-label': 'Ajouter une courbe', onchange: () => { if (R.pick.value) shown.add(R.pick.value); R.pick.value = ''; render(); } });
+  R.pick.append(opt('', 'Ajouter une courbe…'), ...Object.entries(So.TARGETS).map(([k, t]) => opt(k, t.name)));
+  const helper = (name, key, fn) => () => {
+    const s = starts(), [a, b] = range();
+    shown.add(key);
+    commit(name, (p) => fn(p, s[a], s[b + 1]));
+    render();
+    toast(name + ' : mesures ' + (s[a] + 1) + ' à ' + s[b + 1] + '. La courbe se règle à la main.');
+  };
+  R.tools = h('div', { class: 'row arr-tools' }, R.pick,
+    btn('Montée de filtre', { id: 'riser', title: 'Sur les blocs sélectionnés : le filtre monte puis s’ouvre', onclick: helper('Montée de filtre', 'dj', So.riser) }),
+    btn('Fondu de sortie', { id: 'fadeout', title: 'Sur les blocs sélectionnés : le volume descend jusqu’au silence', onclick: helper('Fondu de sortie', 'vol', So.fadeOut) }),
+    h('span', { class: 'drop-note', text: 'Les courbes suivent les numéros de mesure : déplacer un bloc ne les déplace pas. Elles jouent en mode Morceau.' }));
+
+  R.names = h('div', { class: 'arr-names' });
+  R.ruler = h('div', { class: 'arr-ruler', role: 'group', 'aria-label': 'Mesures : cliquez pour lire à partir de là' });
+  R.blocks = h('div', { class: 'arr-blocks', role: 'listbox', 'aria-label': 'Blocs du morceau', 'aria-multiselectable': 'true' });
+  R.lanes = h('div', { class: 'arr-lanes' });
+  R.head = h('div', { class: 'arr-head', hidden: true, 'aria-hidden': 'true' });
+  R.content = h('div', { class: 'arr-content' }, R.ruler, R.blocks, R.lanes, R.head);
+  R.scroll = h('div', { class: 'arr-scroll' }, R.content);
+  const el = h('section', { class: 'panel arr', 'aria-label': 'Morceau' },
+    h('div', { class: 'row arr-bar' }, h('h2', { text: 'Morceau' }), R.info, R.add, R.insert, R.dup,
+      h('span', { class: 'row arr-rep' }, R.rep, R.times), R.del, R.clear, h('span', { class: 'grow' }), R.toggle, h('span', { class: 'seg' }, R.zoomOut, R.zoomIn)),
+    R.tools, h('div', { class: 'arr-body' }, R.names, R.scroll));
+  el.addEventListener('focusin', () => { ui.zone = 'arr'; });
+  el.addEventListener('pointerdown', () => { ui.zone = 'arr'; }, true);
+
+  /* ---------- Blocs : souris, glisser, clavier ---------- */
+  function select(i, extend, show) {
+    focus = i; if (!extend) anchor = i;
+    if (show && ui.slot !== P().chain[i]) api.setSlot(P().chain[i]);
+    render();
+    const b = R.blocks.children[i];
+    if (b) { b.focus({ preventScroll: true }); reveal(b.offsetLeft, b.offsetWidth); }
+  }
+  const blockAt = (e) => e.target.closest('.arr-block');
+  R.blocks.addEventListener('click', (e) => { const b = blockAt(e); if (b) select(+b.dataset.i, e.shiftKey, !e.shiftKey); });
+  R.blocks.addEventListener('keydown', (e) => {
+    const b = blockAt(e); if (!b) return;
+    const i = +b.dataset.i, n = P().chain.length, [a, z] = range(), mod = e.ctrlKey || e.metaKey;
+    const go = { ArrowLeft: i - 1, ArrowRight: i + 1, Home: 0, End: n - 1 }[e.key];
+    if (go !== undefined) {
+      if (e.altKey) { moveTo(a + (e.key === 'ArrowLeft' ? -1 : 1)); const f = R.blocks.children[focus]; if (f) f.focus(); }
+      else select(clamp(go, 0, n - 1), e.shiftKey, false);
+    } else if (e.key === 'Delete' || e.key === 'Backspace') { remove(); const f = R.blocks.children[focus]; if (f) f.focus(); }
+    else if (mod && e.key.toLowerCase() === 'd') { repeat(2); const f = R.blocks.children[focus]; if (f) f.focus(); }
+    else if (e.key === 'Insert') { insert(); const f = R.blocks.children[focus]; if (f) f.focus(); }
+    else if (e.key === 'Enter') { api.setSlot(P().chain[i]); select(i, false, false); }
+    else return;
+    e.preventDefault(); e.stopPropagation();
+  });
+  const unmark = () => { for (const x of R.blocks.querySelectorAll('.before,.after')) x.classList.remove('before', 'after'); };
+  R.blocks.addEventListener('dragstart', (e) => {
+    const b = blockAt(e); if (!b) return;
+    const i = +b.dataset.i, [a, z] = range();
+    if (i < a || i > z) { anchor = focus = i; }
+    drag = i;
+    e.dataTransfer.setData('text/plain', 'bloc'); e.dataTransfer.effectAllowed = 'move';
+  });
+  const dropIndex = (b, e) => { const r = b.getBoundingClientRect(); return +b.dataset.i + (e.clientX > r.left + r.width / 2 ? 1 : 0); };
+  R.blocks.addEventListener('dragover', (e) => {
+    const b = blockAt(e); if (drag == null || !b) return;
+    e.preventDefault(); unmark();
+    b.classList.add(dropIndex(b, e) > +b.dataset.i ? 'after' : 'before');
+  });
+  R.blocks.addEventListener('drop', (e) => {
+    const b = blockAt(e); if (drag == null || !b) return;
+    e.preventDefault();
+    const to = dropIndex(b, e), [a, z] = range();
+    drag = null; unmark();
+    if (to >= a && to <= z + 1) return;
+    moveTo(to > z ? to - (z - a + 1) : to);
+  });
+  R.blocks.addEventListener('dragend', () => { drag = null; unmark(); });
+
+  /* ---------- Numéros de mesure ---------- */
+  R.ruler.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { barFocus = +b.dataset.bar; api.playFrom(barFocus); } });
+  R.ruler.addEventListener('keydown', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    const d = { ArrowLeft: -1, ArrowRight: 1, PageUp: -4, PageDown: 4 }[e.key];
+    if (!d) return;
+    e.preventDefault(); e.stopPropagation();
+    const next = R.ruler.children[clamp(+b.dataset.bar + d, 0, total() - 1)];
+    b.tabIndex = -1; next.tabIndex = 0; barFocus = +next.dataset.bar; next.focus();
+  });
+
+  /* ---------- Courbes ---------- */
+  const lanes = () => Object.keys(So.TARGETS).filter((k) => (P().auto || {})[k] || shown.has(k));
+  const valueText = (key, v) => key === 'dj'
+    ? (Math.abs(v) < 0.02 ? 'ouvert' : (v < 0 ? 'passe-bas ' : 'passe-haut ') + Math.round(Math.abs(v) * 100) + ' %')
+    : Math.round(v * 100) + ' %';
+  const yOf = (t, v) => PAD + (1 - (v - t.min) / (t.max - t.min)) * (LANE_H - 2 * PAD);
+  const vOf = (t, y) => clamp(t.min + (1 - (y - PAD) / (LANE_H - 2 * PAD)) * (t.max - t.min), t.min, t.max);
+
+  function drawLane(box, key, points) {
+    const t = So.TARGETS[key], w = total() * ppb;
+    box.textContent = '';
+    const s = svg('svg', { width: w, height: LANE_H, class: 'arr-svg' }, box);
+    for (let b = 0; b <= total(); b++) svg('line', { x1: b * ppb, x2: b * ppb, y1: 0, y2: LANE_H, class: b % 4 ? 'g' : 'g g4' }, s);
+    const mixer = yOf(t, t.mixer(P()));
+    svg('line', { x1: 0, x2: w, y1: mixer, y2: mixer, class: 'mixer' }, s);
+    if (!points.length) return;
+    const line = [[0, points[0][1]], ...points, [Math.max(total(), points[points.length - 1][0]), points[points.length - 1][1]]];
+    svg('polyline', { points: line.map(([x, v]) => x * ppb + ',' + yOf(t, v)).join(' '), class: 'curve' }, s);
+    points.forEach(([x, v], i) => {
+      const c = svg('circle', { cx: x * ppb, cy: yOf(t, v), r: 5, class: 'pt', tabindex: 0, role: 'slider', 'data-i': i,
+        'aria-label': t.name + ', point ' + (i + 1), 'aria-valuemin': t.min, 'aria-valuemax': t.max, 'aria-valuenow': v,
+        'aria-valuetext': 'mesure ' + fr(x + 1) + ', ' + valueText(key, v) }, s);
+      svg('title', {}, c).textContent = 'Mesure ' + fr(x + 1) + ' : ' + valueText(key, v);
+    });
+  }
+  const pointsOf = (key) => ((P().auto || {})[key] || []).map((x) => x.slice());
+  function commitLane(name, key, points) {
+    shown.add(key);
+    commit(name, (p) => So.setLane(p, key, points));
+    render();
+  }
+  const focusPoint = (key, i) => { const c = R.lanes.querySelector('[data-key="' + key + '"] .pt[data-i="' + i + '"]'); if (c) c.focus({ preventScroll: true }); };
+  function removePoint(key, i) {
+    const pts = pointsOf(key); pts.splice(i, 1);
+    commitLane('Retirer un point', key, pts);
+    if (pts.length) focusPoint(key, Math.min(i, pts.length - 1));
+  }
+  let lastDown = null;
+  R.lanes.addEventListener('pointerdown', (e) => {
+    const box = e.target.closest('.arr-lane'); if (!box || e.button !== 0) return;
+    e.preventDefault();
+    const key = box.dataset.key, t = So.TARGETS[key], left = box.getBoundingClientRect().left, top = box.getBoundingClientRect().top;
+    const snap = (x, fine) => { const q = fine ? 64 : 4; return clamp(Math.round(x / ppb * q) / q, 0, total()); };
+    const pts = pointsOf(key);
+    let i, added = false;
+    if (e.target.classList.contains('pt')) {
+      i = +e.target.dataset.i;
+      // second appui rapproché sur le même point : il disparaît
+      if (lastDown && lastDown.key === key && lastDown.i === i && e.timeStamp - lastDown.t < 400) { lastDown = null; removePoint(key, i); return; }
+      lastDown = { key, i, t: e.timeStamp };
+    } else {
+      const x = snap(e.clientX - left, e.shiftKey), v = Math.round(vOf(t, e.clientY - top) * 100) / 100;
+      i = pts.findIndex((q) => q[0] > x); if (i < 0) i = pts.length;
+      pts.splice(i, 0, [x, v]); added = true; lastDown = null;
+      drawLane(box, key, pts);
+    }
+    let moved = false;
+    const x0 = e.clientX, y0 = e.clientY;
+    const move = (ev) => {
+      if (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 3) return;
+      moved = true; lastDown = null;
+      const lo = i > 0 ? pts[i - 1][0] : 0, hi = i < pts.length - 1 ? pts[i + 1][0] : total();
+      let v = Math.round(vOf(t, ev.clientY - top) * 100) / 100;
+      if (key === 'dj' && Math.abs(v) < 0.05) v = 0;
+      pts[i] = [clamp(snap(ev.clientX - left, ev.shiftKey), lo, Math.max(lo, hi)), v];
+      drawLane(box, key, pts);
+      api.preview((p) => So.setLane(p, key, pts));
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up);
+      if (added || moved) commitLane(added ? 'Ajouter un point' : 'Déplacer un point', key, pts);
+      focusPoint(key, i);
+    };
+    window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
+  });
+  R.lanes.addEventListener('keydown', (e) => {
+    const c = e.target.closest('.pt'); if (!c) return;
+    const key = c.closest('.arr-lane').dataset.key, t = So.TARGETS[key], i = +c.dataset.i, pts = pointsOf(key);
+    if (e.key === 'Delete' || e.key === 'Backspace') removePoint(key, i);
+    else {
+      const dx = { ArrowLeft: -1, ArrowRight: 1 }[e.key], dy = { ArrowUp: 1, ArrowDown: -1 }[e.key];
+      if (!dx && !dy) return;
+      const lo = i > 0 ? pts[i - 1][0] : 0, hi = i < pts.length - 1 ? pts[i + 1][0] : total();
+      if (dx) pts[i][0] = clamp(pts[i][0] + dx / (e.shiftKey ? 16 : 4), lo, Math.max(lo, hi));
+      else pts[i][1] = clamp(pts[i][1] + dy * (t.max - t.min) * (e.shiftKey ? 0.01 : 0.05), t.min, t.max);
+      commitLane('Régler un point', key, pts);
+      focusPoint(key, i);
+    }
+    e.preventDefault(); e.stopPropagation();
+  });
+  /* au clavier : un point au début du bloc sélectionné, à la valeur du moment */
+  function addPoint(key) {
+    const t = So.TARGETS[key], pts = pointsOf(key), x = starts()[range()[0]];
+    const v = pts.length ? So.valueAt(pts, x) : t.mixer(P());
+    let i = pts.findIndex((q) => q[0] > x); if (i < 0) i = pts.length;
+    pts.splice(i, 0, [x, v]);
+    commitLane('Ajouter un point', key, pts);
+    focusPoint(key, i);
+  }
+
+  /* ---------- Affichage ---------- */
+  function reveal(x, w) {
+    const s = R.scroll;
+    if (x < s.scrollLeft || x + w > s.scrollLeft + s.clientWidth) s.scrollLeft = Math.max(0, x - 40);
+  }
+  function render() {
+    const p = P(), n = p.chain.length, s = starts(), bars = s[n];
+    anchor = clamp(anchor, 0, n - 1); focus = clamp(focus, 0, n - 1);
+    const [a, z] = range(), letter = L[ui.slot];
+    const sec = bars * 4 * 60 / p.bpm;
+    R.info.textContent = bars + (bars > 1 ? ' mesures, ' : ' mesure, ') + Math.floor(sec / 60) + ':' + String(Math.round(sec % 60)).padStart(2, '0');
+    R.add.textContent = 'Ajouter ' + letter + ' à la fin';
+    R.insert.textContent = 'Insérer ' + letter + ' avant';
+    R.del.disabled = z - a + 1 >= n;
+    R.toggle.setAttribute('aria-expanded', String(open));
+    R.toggle.classList.toggle('on', open);
+    R.tools.hidden = !open;
+    R.lanes.hidden = !open;
+    const list = open ? lanes() : [];
+    const room = R.scroll.clientWidth || 900;
+    ppb = Math.round(clamp(room / Math.max(bars, 16), 22, 72) * zoom);
+    ppb = Math.max(6, ppb);
+    const next = JSON.stringify([p.chain, p.patterns.map((x) => [x.bars, x.name]), open ? p.auto : 0, list, ppb, a, z, focus,
+      list.map((k) => So.TARGETS[k].mixer(p))]);
+    if (next === sig) return;
+    sig = next;
+    const scrollLeft = R.scroll.scrollLeft, hadFocus = R.blocks.contains(document.activeElement);
+    R.content.style.width = bars * ppb + 'px';
+    R.ruler.textContent = '';
+    barFocus = Math.min(barFocus, bars - 1);
+    const every = ppb >= 20 ? 1 : ppb >= 10 ? 4 : 8;
+    for (let i = 0; i < bars; i++) R.ruler.append(h('button', { type: 'button', 'data-bar': i, tabindex: i === barFocus ? '0' : '-1', style: 'width:' + ppb + 'px',
+      class: i % 4 ? '' : 'b4', text: i % every ? '' : String(i + 1), 'aria-label': 'Lire à partir de la mesure ' + (i + 1), title: 'Lire à partir de la mesure ' + (i + 1) }));
+    R.blocks.textContent = '';
+    p.chain.forEach((pi, i) => {
+      const w = p.patterns[pi].bars;
+      R.blocks.append(h('button', { type: 'button', role: 'option', class: 'arr-block', draggable: 'true', 'data-i': i, 'data-p': pi,
+        'aria-selected': String(i >= a && i <= z), tabindex: i === focus ? '0' : '-1', style: 'width:' + w * ppb + 'px',
+        'aria-label': 'Bloc ' + (i + 1) + ' sur ' + n + ', motif ' + label(pi) + ', ' + w + ' mesure(s), à la mesure ' + (s[i] + 1),
+        title: 'Motif ' + label(pi) + ', ' + w + ' mesure(s)' }, h('b', { text: L[pi] }), p.patterns[pi].name ? h('span', { text: p.patterns[pi].name }) : null));
+    });
+    R.names.textContent = '';
+    R.names.append(h('div', { class: 'arr-n-ruler lbl', text: 'Mesure' }), h('div', { class: 'arr-n-blocks lbl', text: 'Blocs' }));
+    R.lanes.textContent = '';
+    for (const key of list) {
+      const t = So.TARGETS[key];
+      R.names.append(h('div', { class: 'arr-n-lane', 'data-name': key }, h('span', { text: t.name }),
+        h('span', { class: 'row' }, btn('+ point', { class: 'btn arr-mini', 'aria-label': 'Ajouter un point : ' + t.name, onclick: () => addPoint(key) }),
+          btn('Effacer', { class: 'btn arr-mini', 'aria-label': 'Effacer la courbe : ' + t.name, onclick: () => { shown.delete(key); if ((P().auto || {})[key]) commit('Effacer une courbe', (q) => So.setLane(q, key, [])); render(); } }))));
+      const box = h('div', { class: 'arr-lane', 'data-key': key, role: 'group', 'aria-label': 'Courbe ' + t.name });
+      R.lanes.append(box);
+      drawLane(box, key, pointsOf(key));
+    }
+    R.scroll.scrollLeft = scrollLeft;
+    if (hadFocus && R.blocks.children[focus]) R.blocks.children[focus].focus({ preventScroll: true });
+    paintHead();
+  }
+  function paintHead() {
+    for (const x of R.blocks.querySelectorAll('.playing')) x.classList.remove('playing');
+    R.head.hidden = !head;
+    if (!head) return;
+    const s = starts(), i = head.chainIndex;
+    if (i >= s.length - 1) return;
+    const x = (s[i] + head.step / 16) * ppb;
+    R.head.style.transform = 'translateX(' + x + 'px)';
+    if (R.blocks.children[i]) R.blocks.children[i].classList.add('playing');
+    if (ui.follow && drag == null) reveal(x, ppb);
+  }
+  if (window.ResizeObserver) new ResizeObserver(() => { if (R.scroll.clientWidth) render(); }).observe(R.scroll);
+
+  return { el, render, head(pos) { head = pos; paintHead(); } };
+};
+})();

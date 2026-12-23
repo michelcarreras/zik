@@ -843,6 +843,7 @@
   function fillPattern(p, style, seed, slot, parts, explicitKick) {
     const def = DEFS[style];
     const pat = p.patterns[slot];
+    const part = slot % 4;            // rôle du motif : E à H reprennent ceux de A à D
     const bars = pat.bars;
     const sub = name => makeRng(seed + '|' + style + '|' + name);
     const hname = harmonyScale(p.scale);
@@ -857,7 +858,7 @@
     let harmony = [];
     for (let b = 0; b < bars; b++) harmony.push(prog[b % 4], prog[b % 4]);
     // pont : on tourne la grille pour créer une attente
-    if (slot === 2 && style !== 'techno') {
+    if (part === 2 && style !== 'techno') {
       const alt = prog.slice(2).concat(prog.slice(0, 2));
       harmony = harmony.map((_, i) => alt[(i >> 1) % 4]);
     }
@@ -865,31 +866,31 @@
     if (kept.length) harmony = analyzeHarmony(ctx, pat, kept, harmony) || harmony;
 
     if (parts.includes('kick') || parts.includes('tops')) {
-      const role = slot === 2 && explicitKick ? 0 : slot;
-      const d = makeDrums(style, slot, bars, sub('drums'), sub('drums' + slot));
-      if (parts.includes('kick')) pat.drums.kick = role === slot ? d.kick : makeDrums(style, role, bars, sub('drums'), sub('drums' + role)).kick;
+      const role = part === 2 && explicitKick ? 0 : part;
+      const d = makeDrums(style, part, bars, sub('drums'), sub('drums' + slot));
+      if (parts.includes('kick')) pat.drums.kick = role === part ? d.kick : makeDrums(style, role, bars, sub('drums'), sub('drums' + role)).kick;
       if (parts.includes('tops')) for (const v of Zik.state.VOICES) if (v !== 'kick') pat.drums[v] = d[v];
     }
     /* une partie régénérée perd ses détails de pas */
     const redone = [...(parts.includes('kick') ? ['kick'] : []), ...(parts.includes('tops') ? Zik.state.VOICES.filter(v => v !== 'kick') : []),
       ...['bass', 'chords', 'lead'].filter(k => parts.includes(k))];
     if (pat.mods) for (const k of redone) delete pat.mods[k];
-    if (parts.includes('tops')) drumMods(pat, style, slot, bars, redone, sub('mods' + slot));
+    if (parts.includes('tops')) drumMods(pat, style, part, bars, redone, sub('mods' + slot));
     const cut = arr => arr.map((e, i) => {
       if (!e || i >= bars * 16) return null;
       e.len = Math.min(e.len, bars * 16 - i);
       return e;
     });
-    if (parts.includes('chords')) pat.chords = cut(makeChords(ctx, style, slot, bars, harmony, sub('chords'), size));
-    if (parts.includes('bass')) pat.bass = cut(makeBass(ctx, style, slot, bars, harmony, pat.drums.kick, sub('bass'), sub('bass' + slot)));
-    if (parts.includes('lead')) pat.lead = cut(makeLead(ctx, style, slot, bars, harmony, sub('lead'), sub('lead' + slot)));
+    if (parts.includes('chords')) pat.chords = cut(makeChords(ctx, style, part, bars, harmony, sub('chords'), size));
+    if (parts.includes('bass')) pat.bass = cut(makeBass(ctx, style, part, bars, harmony, pat.drums.kick, sub('bass'), sub('bass' + slot)));
+    if (parts.includes('lead')) pat.lead = cut(makeLead(ctx, style, part, bars, harmony, sub('lead'), sub('lead' + slot)));
   }
 
   function generate(project, opts = {}) {
     const p = Zik.state.normalize(project);
     const style = DEFS[opts.style] ? opts.style : DEFS[p.style] ? p.style : 'house';
     const seed = String(opts.seed === undefined ? 1 : opts.seed);
-    const slot = opts.slot >= 0 && opts.slot <= 3 ? opts.slot | 0 : 0;
+    const slot = opts.slot >= 0 && opts.slot < p.patterns.length ? opts.slot | 0 : 0;
     const asked = Array.isArray(opts.parts) && opts.parts.length ? PARTS.filter(k => opts.parts.includes(k)) : PARTS;
     const partial = asked.length < PARTS.length;
     const parts = asked.filter(k => !p.locks[k]);

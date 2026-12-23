@@ -236,6 +236,17 @@ Ordre : synth-model, synth-views avant tab-modular. Essai : tests/G-views.js.
 Analyseur maison (RIFF, phdr à shdr), tout est borné. Repris : notes et forces par zone, note d'origine, accord, atténuation, boucle, enveloppe
 (attaque, maintien, décroissance, relâchement), paires stéréo. Ignorés : filtres, modulateurs, LFO, couches superposées, échantillons 24 bits.
 
+## Morceau long (révision 5)
+- `patterns` : 4 à 16 (A à P), `patterns[i].name` facultatif. `chain` : 256 blocs au plus. Aides pures dans `Zik.song` (state.js) : `addPattern`, `removePattern` (recale les indices), `barStarts`, `valueAt`, `setLane`, `riser`, `fadeOut`, `TARGETS`.
+- `auto = { cible: [[mesure, valeur], …] }`, cibles `dj`, `vol`, `<piste>.cut`, `<piste>.vol` ; 512 points au plus, mesure depuis le début du morceau, interpolation linéaire, avant le premier point = sa valeur, deux points à la même mesure = saut. Courbe absente = console. Lecture du morceau seulement. Les anciens fichiers (4 motifs, sans `auto`) se chargent et sonnent comme avant.
+- Moteur : `Graph.setAuto` et `Graph.autoStep` programment les mêmes rampes en direct et hors ligne (4 par double croche). Le volume général passe par le paramètre audio `level` de `zik-master` (-1 = console).
+- `engine.play({mode, slot, bar, countIn})`, `engine.countingIn()`, `engine.metronome = {on, vol}` (clics en direct seulement, branchés après le limiteur), `engine.dropSlot(i)`.
+- `engine.render(p, {stem:{track?, voice?}})` : sans `zik-master` ni saturation générale ; `track` isole une piste (les autres restent calculées pour la pompe et les tirages), `voice` une voix de batterie.
+- `Zik.export.stems(engine, p, {mode, slot, loops, voices, exact, tail})` -> `{stems:[{name, buffer}], gain}` (gain commun : ni piste ni somme au-dessus de -1 dBFS) ; `foldTail(buffer, n)` (boucle exacte) ; `zip([{name, data}])`.
+- Interface : `app/js/arrange.js` (`Zik.arrange`, frise et courbes), `app/arrange.css` ; métronome et décompte : `localStorage` `zik.metro`.
+- Limites : la somme des pistes par voix diffère du mixage (compression et saturation du bus batterie, non linéaires) ; la saturation générale, la compression et le limiteur ne sont pas dans les pistes ; Strudel non plus.
+- Essai : `tests/R-song.js` (référence du son d'un projet d'avant : `tests/fixtures/`).
+
 ## Thèmes (`app/themes.css`)
 `data-skin` (acier par défaut, sans attribut ; nuit, sable, foret, craie), `data-shade` = light ou dark réellement affiché, `data-theme` si le choix est explicite.
 Uniquement des variables CSS ; contraste d'au moins 4,5 vérifié par `tests/Q-themes.js`. Choix : `localStorage` `zik.theme`, `zik.skin`.

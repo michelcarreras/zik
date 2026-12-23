@@ -60,10 +60,13 @@ function wavFile() {
   await page.click('#addchain');
   check(await P('p.chain.length') === n0 + 1, 'ajout au morceau');
   const before = await P('p.chain.join()');
-  await page.locator('.chain li').last().locator('[data-a="left"]').click();
+  await page.locator('.arr-block').last().click();
+  await page.locator('.arr-block').last().press('Alt+ArrowLeft');
   check(await P('p.chain.join()') !== before || before.endsWith('0,0'), 'réordonner le morceau');
-  await page.locator('.chain li').last().locator('[data-a="del"]').click();
+  await page.locator('.arr-block').last().click();
+  await page.click('#arrdel');
   check(await P('p.chain.length') === n0, 'retirer du morceau');
+  await page.click('.slot >> nth=0');
   await page.click('[data-bars="1"]'); await page.click('[data-bars="2"]');
   check(await P('p.patterns[0].bars') === 2, 'longueur du motif');
   await page.click('#barnext');
@@ -214,7 +217,7 @@ function wavFile() {
 
   /* mode morceau, piste tranches, relance de l'audio */
   await page.click('[data-mode="song"]'); await page.click('#play'); await page.waitForTimeout(1500);
-  check(await page.locator('.chain li.playing').count() === 1, 'mode morceau : motif en cours signalé');
+  check(await page.locator('.arr-block.playing').count() === 1, 'mode morceau : motif en cours signalé');
   await page.click('#play'); await page.click('[data-mode="pattern"]');
   await page.evaluate(async () => { const s = (await Zik.library.list())[0]; Zik.app.history.commit('tranches', p => { p.slicer.sample = 'user:' + s.id; p.slicer.points = [0, 0.02, 0.05]; }); });
   await page.click('.slot >> nth=0');

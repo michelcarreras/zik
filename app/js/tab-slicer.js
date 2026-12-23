@@ -230,7 +230,7 @@
   ];
   var VOICES = ['kick', 'snare', 'clap', 'chh', 'ohh', 'tom', 'perc', 'ride'];
   var VOICE_NAMES = { kick: 'Grosse caisse', snare: 'Caisse claire', clap: 'Clap', chh: 'Charley fermé', ohh: 'Charley ouvert', tom: 'Tom', perc: 'Percussion', ride: 'Ride' };
-  var SLOTS = ['A', 'B', 'C', 'D'];
+  var SLOTS = 'ABCDEFGHIJKLMNOP'.split('');
 
   var app, root, els = {}, visible = false, raf = 0, readyEngine = null, actions = 0;
   var S = {
@@ -782,7 +782,7 @@
     audio().then(function () {
       // le transport de l'en-tête reste à jour ; en mode Morceau, on boucle quand même le motif choisi
       if (app.play && app.ui && app.ui.mode !== 'song') app.play();
-      else app.engine.play({ mode: 'pattern', slot: S.slot });
+      else app.engine.play({ mode: 'pattern', slot: S.slot, countIn: !!(app.countIn && app.countIn()) });
       refresh();
     }).catch(fail);
   }
@@ -792,8 +792,10 @@
     if (!S.rec || !app.engine.playing) return;
     var pos = app.engine.position(), slot = pos.slot, pat = project().patterns[slot];
     var total = (pat.bars || 1) * 16, stepDur = stepSeconds();
+    var wait = app.engine.countingIn ? app.engine.countingIn() : 0;
+    if (wait > stepDur / 2) return;                       // pendant le décompte, rien ne s'écrit
     if (pos.step !== S.stepSeen) { S.stepSeen = pos.step; S.stepAt = performance.now(); }
-    var step = (pos.step + ((performance.now() - S.stepAt) / 1000 > stepDur / 2 ? 1 : 0)) % total;
+    var step = wait > 0 ? 0 : (pos.step + ((performance.now() - S.stepAt) / 1000 > stepDur / 2 ? 1 : 0)) % total;
     var len = lenSteps(i, stepDur);
     commit('Enregistrer une tranche', function (p) { p.patterns[slot].slices[step] = { s: i, v: Math.round(vel * 100) / 100, len: len }; });
   }
@@ -1237,6 +1239,7 @@
     els.play = btn('Lecture', togglePlay);
     els.recBtn = btn('Enregistrer les pads', function () {
       S.rec = !S.rec;
+      if (app.ui) app.ui.padRec = S.rec;
       if (S.rec && !app.engine.playing) togglePlay();
       refresh();
     }, { 'aria-pressed': 'false' });
@@ -1346,7 +1349,8 @@
     if (S.bank && pts.length <= 16) S.bank = 0;
     refreshSelection();
     // séquence
-    els.slots.forEach(function (b, k) { b.classList.toggle('on', k === S.slot); b.setAttribute('aria-pressed', String(k === S.slot)); });
+    if (S.slot >= project().patterns.length) S.slot = 0;
+    els.slots.forEach(function (b, k) { b.hidden = k >= project().patterns.length; b.classList.toggle('on', k === S.slot); b.setAttribute('aria-pressed', String(k === S.slot)); });
     if (S.bar >= bars) S.bar = 0;
     els.bars.textContent = '';
     if (bars > 1) for (i = 0; i < bars; i++) (function (i) {
@@ -1477,6 +1481,7 @@
     hide: function () {
       visible = false;
       S.rec = false;
+      if (app.ui) app.ui.padRec = false;
       closeMic();
     }
   });
