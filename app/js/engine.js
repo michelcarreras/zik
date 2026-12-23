@@ -406,6 +406,10 @@ class Graph {
 
 /* ------------------------------------------------------- lecteur de notes */
 /* Programme les évènements sur un graphe (direct ou hors ligne). */
+/* un son d'un kit ou d'un instrument : fichier livré, ou son de la bibliothèque */
+const refOf = (f) => (f.startsWith('user:') || f.startsWith('file:') ? f : 'file:' + f);
+Zik.refOf = refOf;
+
 class Player {
   constructor(engine, graph) {
     this.engine = engine; this.g = graph; this.ctx = graph.ctx;
@@ -417,10 +421,11 @@ class Player {
   /* source + enveloppe + coupure ; tous les fondus sont sans clic */
   spawn(o) {
     const ctx = this.ctx, t = o.t, rate = o.rate || 1, offset = o.offset || 0;
-    let dur = (o.buffer.duration - offset) / rate;
+    let dur = o.loop ? 120 : (o.buffer.duration - offset) / rate;       // une boucle tient tant que la note dure
     if (o.length != null) dur = Math.min(dur, o.length);
     if (!(dur > 0.001)) return null;
     const src = ctx.createBufferSource(); src.buffer = o.buffer; src.playbackRate.value = rate;
+    if (o.loop) { src.loop = true; src.loopStart = o.loop.start; src.loopEnd = o.loop.end; }
     const env = ctx.createGain(), choke = ctx.createGain();
     src.connect(env); env.connect(choke); choke.connect(o.dest);
     const fin = Math.min(o.fadeIn == null ? 0.0004 : o.fadeIn, dur / 3);
@@ -432,7 +437,10 @@ class Player {
       env.gain.setTargetAtTime(0, t + Math.max(fin, hold), tau);
       end = Math.min(end, t + Math.max(fin, hold) + tau * 7);
     }
+    /* descente vers le maintien d'une enveloppe de SoundFont */
+    if (o.sus) env.gain.setTargetAtTime(o.gain * o.sus.level, t + Math.max(fin, o.sus.at), o.sus.tau);
     const v = { src, env, choke, start: t, end, choked: Infinity };
+    if (o.sus) v.attack = fin;
     this.endFade(v, end);
     src.start(t, offset); src.stop(end + 0.002);
     this.active.add(v);
@@ -456,7 +464,8 @@ class Player {
   }
   release(v, t, rel) {
     if (!v || t >= v.end) return;
-    t = Math.max(t, v.start + 0.004);
+    t = Math.max(t, v.start + 0.004, v.start + (v.attack || 0) + 0.001);
+    if (v.attack != null) v.env.gain.cancelScheduledValues(t);
     v.env.gain.setTargetAtTime(0, t, rel / 4);
     const end = Math.min(v.end, t + rel * 1.6);
     v.choke.gain.cancelScheduledValues(t);
@@ -496,7 +505,7 @@ class Player {
         let li = kv.layers.findIndex((l) => vel <= l.vmax + 1e-6);
         if (li < 0) li = kv.layers.length - 1;
         const file = this.pick(kv.layers[li].files, kitId + voice + li);
-        buf = E.cached('file:' + file, this.ctx.sampleRate);
+        buf = E.cached(refOf(file), this.ctx.sampleRate);
         gain = num(kv.gain, 1) * num(kit.gain, 1);
       }
     }
@@ -516,17 +525,19 @@ class Player {
   /* note d'un instrument échantillonné ou d'un son utilisateur ; off = null : tenue */
   sampleNote(track, sound, midi, vel, t, off) {
     const E = this.engine, sr = this.ctx.sampleRate;
-    let buf, rate, gain, rel = 0.15, key;
+    let buf, rate, gain, rel = 0.15, key, play = null;
     if (sound.startsWith('smp:')) {
       const inst = E.instrument(sound.slice(4));
       if (!inst || !inst.zones || !inst.zones.length) return null;
-      let z = inst.zones.find((q) => midi >= q.lo && midi <= q.hi);
+      const keys = (q) => midi >= q.lo && midi <= q.hi, v127 = Math.max(1, Math.round(vel * 127));
+      let z = inst.zones.find((q) => keys(q) && (q.vlo == null || (v127 >= q.vlo && v127 <= q.vhi))) || inst.zones.find(keys);
       if (!z) z = inst.zones.reduce((a, b) => (Math.abs(b.root - midi) < Math.abs(a.root - midi) ? b : a));
       let li = z.layers.findIndex((l) => vel <= l.vmax + 1e-6);
       if (li < 0) li = z.layers.length - 1;
-      buf = E.cached('file:' + this.pick(z.layers[li].files, sound + z.root + ':' + li), sr);
-      rate = Math.pow(2, (midi - z.root) / 12);
-      gain = num(inst.gain, 1); rel = num(inst.release, 0.25); key = sound;
+      buf = E.cached(refOf(this.pick(z.layers[li].files, sound + z.root + ':' + li)), sr);
+      play = z.play || null;
+      rate = Math.pow(2, (midi - z.root) / 12 + (play ? play.tune / 1200 : 0));
+      gain = num(inst.gain, 1) * (play ? play.gain : 1); rel = play ? play.r : num(inst.release, 0.25); key = sound;
     } else {
       buf = E.cached(sound, sr);
       const meta = E.meta.get(sound);
@@ -536,7 +547,13 @@ class Player {
     if (!buf) return null;
     const amp = gain * LEVEL.sample * Math.pow(vel, 1.5) * Math.pow(10, (this.rand() - 0.5) * 0.03);
     rate *= Math.pow(2, (this.rand() - 0.5) * 0.04 / 12);
-    const v = this.add(key, this.spawn({ buffer: buf, t, rate, offset: buf._onset || 0, gain: amp, fadeIn: 0.002, dest: this.g.strip[track].input }), POLY_SMP);
+    const o = { buffer: buf, t, rate, offset: play ? 0 : buf._onset || 0, gain: amp, fadeIn: 0.002, dest: this.g.strip[track].input };
+    if (play) {
+      o.fadeIn = clamp(play.a, 0.002, 2);
+      if (play.ls != null && play.le <= buf.duration + 0.001 && play.le > play.ls) o.loop = { start: play.ls, end: Math.min(play.le, buf.duration) };
+      if (play.s < 0.999) o.sus = { at: o.fadeIn + play.h, tau: Math.max(0.005, play.d / 4), level: play.s };
+    }
+    const v = this.add(key, this.spawn(o), POLY_SMP);
     if (v && off != null) this.release(v, off, rel);
     if (v) v.rel = rel;
     return v;
@@ -736,7 +753,8 @@ class Engine {
   _watchLibrary() {
     if (this._libWatched || !(Zik.library && Zik.library.on)) return;
     this._libWatched = true;
-    Zik.library.on(() => {
+    Zik.library.on(async () => {
+      await this._userDefs(this.manifest);
       for (const k of [...this._raw.keys()]) if (k.startsWith('user:')) this._raw.delete(k);
       for (const k of [...this._buf.keys()]) if (k.includes('|user:')) { this._buf.delete(k); this._dec.delete(k); }
       for (const m of [this._stretch, this._stretchLast]) for (const k of [...m.keys()]) if (k.includes('|user:')) m.delete(k);
@@ -797,12 +815,16 @@ class Engine {
             for (const k of Object.keys(m)) if (Array.isArray(j[k])) m[k].push(...j[k]);
           } catch (e) { console.warn('Manifeste illisible : ' + f, e); }
         }
+        await this._userDefs(m);
         this.manifest = m;
         return m;
       })();
     }
     return this._manifest;
   }
+
+  /* kits et instruments créés par l'utilisateur (banks.js) */
+  async _userDefs(m) { if (Zik.banks) await Zik.banks.merge(m); }
 
   kit(id) { return this.manifest.kits.find((k) => k.id === id) || null; }
   instrument(id) { return this.manifest.instruments.find((k) => k.id === id) || null; }
@@ -966,14 +988,14 @@ class Engine {
     for (const v of VOICES) {
       const s = p.voices && p.voices[v] && p.voices[v].sample;
       if (s) refs.add(s);
-      else if (kit && kit.voices && kit.voices[v]) for (const l of kit.voices[v].layers) for (const f of l.files) refs.add('file:' + f);
+      else if (kit && kit.voices && kit.voices[v]) for (const l of kit.voices[v].layers) for (const f of l.files) refs.add(refOf(f));
     }
     for (const tr of MELODIC) {
       const s = String((p.sound && p.sound[tr]) || '');
       if (s.startsWith('smp:')) {
         const inst = this.instrument(s.slice(4));
         if (!inst) missing.push(s);
-        else for (const z of inst.zones) for (const l of z.layers) for (const f of l.files) refs.add('file:' + f);
+        else for (const z of inst.zones) for (const l of z.layers) for (const f of l.files) refs.add(refOf(f));
       } else if (s.startsWith('user:')) refs.add(s);
       else if (s.startsWith('mod:') && !(Zik.modular && (p.patches || []).some((q) => 'mod:' + q.id === s))) missing.push(s);
     }
@@ -984,6 +1006,7 @@ class Engine {
 
   async _loadSounds(p, sr, onProgress) {
     await this.loadManifest();
+    await this._userDefs(this.manifest);
     const need = this._needed(p), list = need.ir ? need.refs.concat(need.ir) : need.refs;
     let done = 0, i = 0;
     const lost = need.missing.slice();
@@ -1281,7 +1304,7 @@ class Engine {
     await this.init();
     const kit = this.kit(kitId), kv = kit && kit.voices && kit.voices[voice];
     if (!kv) return;
-    await Promise.all(kv.layers.flatMap((l) => l.files).map((f) => this._decode('file:' + f, this.ctx.sampleRate)));
+    await Promise.all(kv.layers.flatMap((l) => l.files).map((f) => this._decode(refOf(f), this.ctx.sampleRate)));
     this.player.drum(this.project || {}, voice, vel, this.ctx.currentTime + 0.005, { kit: kitId, dest: this.graph.aud });
   }
 

@@ -191,7 +191,7 @@ récursions. Aucun son distant (`fetch` est neutralisé dans le paquet). Limite 
 
 # Révision 3 : détails des pas, clavier MIDI, calage sans changer la hauteur, réenregistrement
 
-Ordre de chargement actuel (index.html) : state, library, generator, code, modular, stretch, engine, export, tab-slicer, tab-modular, strudel-run, strudel-examples, strudel-play, tab-strudel, tab-code, score, tab-score, midi, ui.
+Ordre de chargement actuel (index.html) : state, library, banks, sf2, import-ui, generator, code, modular, stretch, engine, export, tab-slicer, tab-modular, strudel-run, strudel-examples, strudel-play, tab-strudel, tab-code, score, tab-score, midi, ui.
 
 ## Détails d'un pas
 `patterns[i].mods = { kick:{"12":{p:0.5, r:3, ra:-0.5, c:"2:4"}}, bass:{…}, slices:{…} }`, creux, clé = indice de pas.
@@ -218,3 +218,24 @@ Cinq vues sur le même patch : Façade (défaut), Courbes, Chaîne, Carré, Câb
 Le carré de sons est un patch ordinaire : quatre patchs préfixés `c1-`..`c4-`, mélangés par le module `carre` (ses réglages `x`, `y`, `coin1..4`,
 `nom1..4`, `vol1..4` gardent l'état du carré). Il se joue, s'enregistre et s'exporte donc comme les autres.
 Ordre : synth-model, synth-views avant tab-modular. Essai : tests/G-views.js.
+
+# Révision 4 : banques de sons, SoundFont, thèmes
+
+## Banques et kits (`app/js/banks.js`, `import-ui.js`, `library.js`)
+- Sons : champs facultatifs `bank`, `cat` (sous-dossier), `hidden` (échantillons d'un instrument). IndexedDB `zik-sons` version 2, magasin `defs`.
+- Import : dossier (choix ou dépôt), `.zip` (lecteur maison, stockage et deflate par `DecompressionStream`, tailles vérifiées), fichiers, `.zikpack`, `.sf2`.
+  Limites : `Zik.banks.LIMITS`. Les noms de fichiers ne servent que d'étiquettes.
+- Kit : `{id:'uk-…', type:'kit', name, fill:'<kit livré>'|null, voices:{kick:[{vmax, refs:['user:…']}]}}`. Couches de force et variantes lues dans les noms (`v1`, `soft`, `rr2`).
+- Instrument : `{id:'ui-…', type:'inst', name, gain, zones:[{ref, lo, hi, vlo, vhi, root, tune (cents), gain, a, h, d, s, r, ls, le}]}`.
+- `Zik.banks.merge(manifest)` ajoute les uns et les autres au manifeste (`user:true`) : le projet les désigne par `kit:'uk-…'` et `smp:ui-…`.
+  Dans un manifeste, un fichier peut être `user:…` : passer par `Zik.refOf`.
+- Projet `.json` : `defs` accompagne `sounds` (8 Mo par son, 24 Mo et 200 sons au plus) ; un kit trop gros est laissé entier de côté, avec un message.
+  Le paquet `.zikpack` ne contient que des sons, pas les définitions.
+
+## SoundFont (`app/js/sf2.js`)
+Analyseur maison (RIFF, phdr à shdr), tout est borné. Repris : notes et forces par zone, note d'origine, accord, atténuation, boucle, enveloppe
+(attaque, maintien, décroissance, relâchement), paires stéréo. Ignorés : filtres, modulateurs, LFO, couches superposées, échantillons 24 bits.
+
+## Thèmes (`app/themes.css`)
+`data-skin` (acier par défaut, sans attribut ; nuit, sable, foret, craie), `data-shade` = light ou dark réellement affiché, `data-theme` si le choix est explicite.
+Uniquement des variables CSS ; contraste d'au moins 4,5 vérifié par `tests/Q-themes.js`. Choix : `localStorage` `zik.theme`, `zik.skin`.

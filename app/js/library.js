@@ -10,7 +10,7 @@
   var MAGIC = 'ZIKPACK1';
   var KINDS = ['hit', 'loop', 'tone'];
   var listeners = [];
-  var mem = { meta: new Map(), data: new Map() };
+  var mem = { meta: new Map(), data: new Map(), defs: new Map() };
   var dbPromise = null;
 
   /* ---------- Stockage ---------- */
@@ -26,12 +26,14 @@
         resolve(db);
       }
       try {
-        var req = window.indexedDB.open('zik-sons', 1);
+        var req = window.indexedDB.open('zik-sons', 2);
         req.onupgradeneeded = function () {
-          req.result.createObjectStore('meta', { keyPath: 'id' });
-          req.result.createObjectStore('data');
+          var names = req.result.objectStoreNames;
+          if (!names.contains('meta')) req.result.createObjectStore('meta', { keyPath: 'id' });
+          if (!names.contains('data')) req.result.createObjectStore('data');
+          if (!names.contains('defs')) req.result.createObjectStore('defs', { keyPath: 'id' });
         };
-        req.onsuccess = function () { finish(req.result); };
+        req.onsuccess = function () { req.result.onversionchange = function () { req.result.close(); }; finish(req.result); };
         req.onerror = function (e) { if (e && e.preventDefault) e.preventDefault(); finish(null); };
         setTimeout(function () { finish(null); }, 3000);
       } catch (e) { finish(null); }
@@ -75,6 +77,25 @@
       if (!db) { var b = mem.data.get(id); return b && b.slice(0); }
       return tx(db, 'readonly', function (m, d) { return d.get(id); });
     });
+  }
+
+  // définitions des kits et instruments créés par l'utilisateur
+  function defsTx(mode, run) {
+    return openDb().then(function (db) {
+      if (!db) return run(null);
+      return new Promise(function (resolve, reject) {
+        var t = db.transaction(['defs'], mode), out = run(t.objectStore('defs'));
+        t.oncomplete = function () { resolve(out && out.result); };
+        t.onabort = t.onerror = function () { reject(new Error('Le navigateur n\'a pas pu enregistrer le kit.')); };
+      });
+    });
+  }
+
+  function extra(m, o) {
+    if (typeof o.bank === 'string' && o.bank) m.bank = o.bank.slice(0, 80);
+    if (typeof o.cat === 'string' && o.cat) m.cat = o.cat.slice(0, 120);
+    if (o.hidden === true) m.hidden = true;
+    return m;
   }
 
   function emit() {
@@ -202,6 +223,7 @@
         type: String(type || '').slice(0, 60), size: data.byteLength, added: Date.now()
       };
       if (Number.isFinite(opts.bpm)) meta.bpm = opts.bpm;
+      extra(meta, opts);
       return { meta: meta, data: data };
     });
   }
@@ -242,6 +264,7 @@
       if (off + s.size > ab.byteLength) throw bad('fichier incomplet');
       var rec = { id: s.id, name: s.name, kind: s.kind, root: s.root, type: typeof s.type === 'string' ? s.type : '', data: ab.slice(off, off + s.size) };
       if (Number.isFinite(s.bpm)) rec.bpm = s.bpm;
+      extra(rec, s);
       off += s.size;
       return rec;
     });
@@ -274,6 +297,55 @@
         return writeMany([rec]).then(function () { emit(); return copyMeta(rec.meta); });
       });
     },
+
+    // items : [{file, name, bank, cat, hidden, kind, root}] ; un seul avertissement à la fin
+    addMany: function (items, onProgress) {
+      var records = [], failed = [];
+      return items.reduce(function (chain, it, i) {
+        return chain.then(function () {
+          if (onProgress) onProgress(i, items.length);
+          if (!it.file || !it.file.size || it.file.size > MAX_BYTES) { failed.push(it.name); return; }
+          return readBlob(it.file).then(function (data) {
+            var o = Object.assign({}, it);
+            delete o.id; delete o.file;
+            return buildRecord(data, o, it.file.type);
+          }).then(function (rec) { records.push(rec); }, function () { failed.push(it.name); });
+        });
+      }, Promise.resolve()).then(function () {
+        return records.length ? writeMany(records).then(emit) : null;
+      }).then(function () { return { metas: records.map(function (r) { return copyMeta(r.meta); }), failed: failed }; });
+    },
+
+    removeMany: function (ids) {
+      return openDb().then(function (db) {
+        if (!db) { ids.forEach(function (id) { mem.meta.delete(id); mem.data.delete(id); }); return; }
+        return tx(db, 'readwrite', function (m, d) { ids.forEach(function (id) { m.delete(id); d.delete(id); }); });
+      }).then(emit);
+    },
+
+    renameBank: function (bank, name) {
+      name = cleanName(name);
+      return api.list().then(function (all) {
+        var mine = all.filter(function (m) { return m.bank === bank; });
+        mine.forEach(function (m) { m.bank = name; });
+        return openDb().then(function (db) {
+          if (!db) { mine.forEach(function (m) { mem.meta.set(m.id, m); }); return; }
+          return tx(db, 'readwrite', function (st) { mine.forEach(function (m) { st.put(m); }); });
+        });
+      }).then(emit).then(function () { return name; });
+    },
+
+    defs: function () {
+      return defsTx('readonly', function (st) { return st ? st.getAll() : Array.from(mem.defs.values()); })
+        .then(function (l) { return (l || []).slice(); });
+    },
+    putDef: function (def) {
+      return defsTx('readwrite', function (st) { if (st) st.put(def); else mem.defs.set(def.id, def); }).then(emit);
+    },
+    removeDef: function (id) {
+      return defsTx('readwrite', function (st) { if (st) st.delete(id); else mem.defs.delete(id); }).then(emit);
+    },
+    newId: newId,
 
     list: function () {
       return openDb().then(function (db) {
@@ -332,7 +404,7 @@
         var head = {
           v: 1, sounds: items.map(function (it) {
             var m = it.meta;
-            return { id: m.id, name: m.name, kind: m.kind, root: m.root, dur: m.dur, bpm: m.bpm, type: m.type, size: it.arrayBuffer.byteLength };
+            return { id: m.id, name: m.name, kind: m.kind, root: m.root, dur: m.dur, bpm: m.bpm, type: m.type, bank: m.bank, cat: m.cat, hidden: m.hidden, size: it.arrayBuffer.byteLength };
           })
         };
         var hb = new TextEncoder().encode(JSON.stringify(head)), pre = new Uint8Array(12);
@@ -353,7 +425,7 @@
             return Promise.all([readMeta(it.id), readData(it.id)]).then(function (r) {
               if (r[0] && r[1] && sameBytes(r[1], it.data)) { metas.push(copyMeta(r[0])); return; }
               // on garde l'identifiant du paquet quand il est libre : les projets restent reliés
-              var opts = { id: r[0] ? newId() : it.id, name: it.name, kind: it.kind, root: it.root, bpm: it.bpm };
+              var opts = extra({ id: r[0] ? newId() : it.id, name: it.name, kind: it.kind, root: it.root, bpm: it.bpm }, it);
               return buildRecord(it.data, opts, it.type).then(function (rec) { records.push(rec); metas.push(copyMeta(rec.meta)); });
             });
           });

@@ -323,17 +323,25 @@ const kitFile = (kit, voice) => {
   return v && v.layers && v.layers.length ? v.layers[v.layers.length - 1].files[0] : null;
 };
 
-let userSounds = [];
+let userSounds = [], soundsRev = 0;
+/* sons personnels groupés par banque, les isolés d'abord */
+function soundGroups(list) {
+  const map = new Map([['', []]]);
+  for (const s of list) { const b = s.bank || ''; if (!map.has(b)) map.set(b, []); map.get(b).push(s); }
+  return [...map].filter(([, l]) => l.length);
+}
 async function refreshSounds() {
   if (!Zik.library) return;
-  try { userSounds = await Zik.library.list(); } catch (e) { console.warn(e); userSounds = []; }
+  try { userSounds = (await Zik.library.list()).filter(s => !s.hidden); } catch (e) { console.warn(e); userSounds = []; }
+  if (Zik.banks) { await manifestReady; await Zik.banks.merge(manifest); }
+  soundsRev++;
   renderSoundPanel(true);
   if (ui.tab === 'sons') renderSons();
 }
 const refName = ref => {
   if (!ref) return 'Son du kit';
   if (ref.startsWith('user:')) { const s = userSounds.find(x => 'user:' + x.id === ref); return s ? s.name : 'Son personnel introuvable'; }
-  for (const k of manifest.kits) for (const v of VOICES) if ('file:' + kitFile(k, v) === ref) return k.name + ', ' + VNAME[v];
+  for (const k of manifest.kits) for (const v of VOICES) { const f = kitFile(k, v); if (f && !k.user && Zik.refOf(f) === ref) return k.name + ', ' + VNAME[v]; }
   return ref.split('/').pop();
 };
 const guessKind = f => /loop|boucle/i.test(f.name) ? 'loop' : 'hit';
@@ -957,11 +965,14 @@ function voicePanel(v) {
       for (const k of manifest.kits) {
         const f = kitFile(k, v); if (!f) continue;
         const isCur = k.id === P().kit;
-        kits.append(line(k.name + (isCur ? ' (kit actuel)' : ''), isCur ? null : 'file:' + f,
-          isCur ? () => withAudio(() => engine.playKit(k.id, v, 0.85)) : () => auditionRef('file:' + f)));
+        kits.append(line(k.name + (isCur ? ' (kit actuel)' : ''), isCur ? null : Zik.refOf(f),
+          isCur ? () => withAudio(() => engine.playKit(k.id, v, 0.85)) : () => auditionRef(Zik.refOf(f))));
       }
       if (!kits.children.length) kits.append(h('li', { text: 'La liste des kits n\u2019est pas disponible.' }));
-      for (const s of userSounds) own.append(line(s.name, 'user:' + s.id, () => auditionRef('user:' + s.id)));
+      for (const [bank, list] of soundGroups(userSounds)) {
+        if (bank) own.append(h('li', { class: 'bank-head' }, h('strong', { text: bank })));
+        for (const s of list) own.append(line(s.name, 'user:' + s.id, () => auditionRef('user:' + s.id)));
+      }
       if (!own.children.length) own.append(h('li', { text: 'Aucun son personnel pour le moment.' }));
     };
     const refresh = () => {
@@ -974,7 +985,7 @@ function voicePanel(v) {
       h('section', null, current, knobs, h('div', { class: 'row' },
         btn('Écouter', { onclick: () => hit(v) }),
         btn('Revenir au son du kit', { id: 'backkit', onclick: () => choose(null, VNAME[v] + ' : son du kit rétabli.') }),
-        btn('Importer un fichier', { class: 'btn on', onclick: () => file.click() }), file)),
+        btn('Importer un fichier', { class: 'btn on', onclick: () => file.click() }), btn('Importer\u2026', { class: 'btn imp', onclick: () => { d.close(); Zik.importUI.open(); } }), file)),
       h('section', null, h('h3', { text: 'Sons des kits' }), kits),
       h('section', null, h('h3', { text: 'Mes sons' }), own));
     fill(); refresh();
@@ -1482,6 +1493,7 @@ function buildSoundPanel() {
 }
 function choosePreset(value) {
   const t = ui.track;
+  if (value === 'import') { R.preset.value = P().sound[t]; Zik.importUI.open(); return; }
   commit('Choisir un son', p => {
     if (value.startsWith('modpreset:')) {
       const m = Zik.modular.PRESETS[+value.slice(10)];
@@ -1502,7 +1514,7 @@ function renderSoundPanel(force) {
   const p = P(), t = ui.track, cur = p.sound[t];
   const patches = p.patches || [];
   const mods = (Zik.modular && Zik.modular.PRESETS) || [];
-  const sig = [t, cur, ui.allKnobs, manifest.instruments.length, userSounds.map(s => s.id + s.name).join(), patches.map(x => x.id + x.name).join()].join('|');
+  const sig = [t, cur, ui.allKnobs, manifest.instruments.length, soundsRev, patches.map(x => x.id + x.name).join()].join('|');
   if (force || R.preset.dataset.sig !== sig) {
     R.preset.dataset.sig = sig;
     R.soundTitle.textContent = 'Son : ' + TNAME[t];
@@ -1510,9 +1522,10 @@ function renderSoundPanel(force) {
     const group = (label, items) => { if (items.length) R.preset.append(h('optgroup', { label }, items.map(([v, n]) => opt(v, n)))); };
     group('Synthé', S.SYNTH_PRESETS.filter(x => x.role === t).map(x => [x.id, x.name]));
     group('Instruments', manifest.instruments.map(x => ['smp:' + x.id, x.name]));
-    group('Mes sons', userSounds.map(x => ['user:' + x.id, x.name]));
+    for (const [bank, list] of soundGroups(userSounds)) group(bank ? 'Banque : ' + bank : 'Mes sons', list.map(x => ['user:' + x.id, x.name]));
     group('Patchs du synthé', [...patches.map(x => ['mod:' + x.id, x.name]),
       ...mods.map((m, i) => ({ m, i })).filter(({ m, i }) => !patches.some(x => x.id === (m.id || 'preset-' + i))).map(({ m, i }) => ['modpreset:' + i, m.name])]);
+    R.preset.append(opt('import', 'Importer\u2026'));
     if (!Array.from(R.preset.options).some(o => o.value === cur)) R.preset.prepend(opt(cur, cur.startsWith('smp:') ? 'Instrument ' + cur.slice(4) : 'Son actuel'));
     const synth = !/^(smp|user|mod):/.test(cur);
     R.soundKnobs.textContent = ''; R.soundExtra.textContent = '';
@@ -1771,21 +1784,35 @@ function toBase64(buffer) {
 async function projectFile() {
   const p = P(), text = S.serialize(p), left = [];
   const wanted = new Set(Array.from(text.matchAll(USER_REF), m => m[1]));
-  const sounds = [];
+  const sounds = [], defs = [];
   if (Zik.library) {
+    let total = 0;
+    const take = async id => {
+      if (sounds.some(x => x.id === id)) return true;
+      const got = await Zik.library.get(id);
+      if (!got) return true;
+      const size = got.arrayBuffer.byteLength, m = got.meta;
+      if (size > SOUND_MAX || total + size > SOUNDS_MAX || sounds.length >= 200) return false;
+      total += size;
+      sounds.push({ id, name: m.name, kind: m.kind, root: m.root, bpm: m.bpm, type: m.type, bank: m.bank, cat: m.cat, hidden: m.hidden, data: toBase64(got.arrayBuffer) });
+      return true;
+    };
+    /* kit et instruments créés par l'utilisateur : la définition et tous ses sons, ou rien */
+    const used = new Set([p.kit, ...TRACKS.map(t => String(p.sound[t]).replace(/^smp:/, ''))]);
+    for (const def of (await Zik.library.defs()).filter(d => used.has(d.id))) {
+      const before = sounds.length, was = total;
+      let ok = true;
+      for (const ref of new Set(Zik.banks.refsOfDef(def))) if (!(ok = await take(ref.slice(5)))) break;
+      if (ok) defs.push(def);
+      else { sounds.length = before; total = was; left.push((def.type === 'kit' ? 'kit ' : 'instrument ') + def.name + ' (plus de 24 Mo de sons, ou un son de plus de 8 Mo)'); }
+    }
     /* Strudel désigne les sons personnels par leur nom */
     if (p.strudel) for (const s of await Zik.library.list()) if (new RegExp('(^|[^a-z0-9])' + slug(s.name) + '([^a-z0-9]|$)').test(p.strudel)) wanted.add(s.id);
-    let total = 0;
     for (const id of wanted) {
-      const got = await Zik.library.get(id);
-      if (!got) continue;
-      const size = got.arrayBuffer.byteLength, m = got.meta;
-      if (size > SOUND_MAX || total + size > SOUNDS_MAX || sounds.length >= 64) { left.push(m.name); continue; }
-      total += size;
-      sounds.push({ id, name: m.name, kind: m.kind, root: m.root, bpm: m.bpm, type: m.type, data: toBase64(got.arrayBuffer) });
+      if (!await take(id)) left.push((await Zik.library.get(id)).meta.name);
     }
   }
-  const data = sounds.length ? JSON.stringify(Object.assign({}, p, { sounds })) : text;
+  const data = sounds.length || defs.length ? JSON.stringify(Object.assign({}, p, { sounds, defs })) : text;
   return { blob: new Blob([data], { type: 'application/json' }), count: sounds.length, left };
 }
 async function exportJson() {
@@ -1799,18 +1826,35 @@ async function exportJson() {
 }
 /* Range les sons joints dans la bibliothèque ; un identifiant déjà pris par un autre son est remplacé. */
 async function importProject(text) {
-  const { project, sounds } = S.parseFile(text);
-  if (!sounds.length) return project;
+  const { project, sounds, defs } = S.parseFile(text);
+  if (!sounds.length && !defs.length) return project;
   if (!Zik.library) throw new Error('La bibliothèque de sons est indisponible.');
-  const data = sounds.map(s => Uint8Array.from(atob(s.data), c => c.charCodeAt(0)));
-  const head = new TextEncoder().encode(JSON.stringify({ v: 1, sounds: sounds.map(s => ({ id: s.id, name: s.name, kind: s.kind, root: s.root, bpm: s.bpm, type: s.type, size: s.size })) }));
-  const pre = new Uint8Array(12);
-  pre.set(new TextEncoder().encode('ZIKPACK1'));
-  new DataView(pre.buffer).setUint32(8, head.length, true);
-  const metas = await Zik.library.importPack(new Blob([pre, head, ...data]));
-  await refreshSounds();
+  let metas = [];
+  if (sounds.length) {
+    const data = sounds.map(s => Uint8Array.from(atob(s.data), c => c.charCodeAt(0)));
+    const head = new TextEncoder().encode(JSON.stringify({ v: 1, sounds: sounds.map(s => Object.assign({}, s, { data: undefined, size: s.size })) }));
+    const pre = new Uint8Array(12);
+    pre.set(new TextEncoder().encode('ZIKPACK1'));
+    new DataView(pre.buffer).setUint32(8, head.length, true);
+    if (sounds.length > 200) throw new Error('Ce projet joint trop de sons.');
+    metas = await Zik.library.importPack(new Blob([pre, head, ...data]));
+  }
   const ids = new Map(sounds.map((s, i) => [s.id, metas[i].id]));
-  return S.normalize(JSON.parse(S.serialize(project).replace(USER_REF, (all, id) => 'user:' + (ids.get(id) || id))));
+  const remap = o => JSON.parse(JSON.stringify(o).replace(USER_REF, (all, id) => 'user:' + (ids.get(id) || id)));
+  /* un identifiant de kit déjà pris par un kit différent est remplacé */
+  let out = JSON.stringify(remap(project));
+  const have = await Zik.library.defs();
+  for (const def of defs.map(remap)) {
+    const old = have.find(d => d.id === def.id);
+    if (old && JSON.stringify(Zik.banks.checkDef(old)) !== JSON.stringify(def)) {
+      const id = def.id.slice(0, 3) + Zik.library.newId();
+      out = out.split(def.id).join(id);
+      def.id = id;
+    }
+    await Zik.library.putDef(def);
+  }
+  await refreshSounds();
+  return S.normalize(JSON.parse(out));
 }
 
 /* ---------- Rendu ---------- */
@@ -1870,13 +1914,18 @@ function padButton(label, aria, play) {
   return b;
 }
 function playInstrument(inst, midi) {
+  if (inst.user) {
+    const z = inst.zones.find(q => midi >= q.lo && midi <= q.hi) || inst.zones[0];
+    auditionRef(Zik.refOf(z.layers[0].files[0]), { tune: midi - z.root + z.play.tune / 100, dur: 1.2 });
+    return;
+  }
   const zone = inst.zones.find(z => midi >= z.lo && midi <= z.hi) || inst.zones.reduce((a, z) => Math.abs(z.root - midi) < Math.abs(a.root - midi) ? z : a);
   auditionRef('file:' + zone.layers[zone.layers.length - 1].files[0], { tune: midi - zone.root, dur: 1.2 });
 }
 function renderSons(force) {
   if (!sonsEl) return;
   const p = P();
-  const sig = [manifest.kits.length, manifest.instruments.length, p.kit, auditionKit, p.sound.bass, p.sound.chords, p.sound.lead, userSounds.map(s => [s.id, s.name, s.kind, s.root].join()).join(';')].join('|');
+  const sig = [manifest.kits.length, manifest.instruments.length, p.kit, auditionKit, p.sound.bass, p.sound.chords, p.sound.lead, soundsRev].join('|');
   if (!force && sonsEl.dataset.sig === sig) return;
   sonsEl.dataset.sig = sig;
   const kits = R.sonsKits, insts = R.sonsInst, own = R.sonsOwn;
@@ -1891,7 +1940,8 @@ function renderSons(force) {
           auditionKit = null;
           commit('Changer de kit', d => { d.kit = k.id; VOICES.forEach(v => { d.voices[v].sample = null; }); });
           loadSounds(P()); toast('Kit ' + k.name + ' choisi pour les huit voix.');
-        } })),
+        } }),
+        k.user && btn('Supprimer', { onclick: () => removeDef(k, 'Supprimer le kit « ' + k.name + ' » ? Ses sons restent dans vos sons.') })),
       h('div', { class: 'pads' }, VOICES.filter(v => k.voices[v]).map(v => padButton(VNAME[v], k.name + ', ' + VNAME[v], vel => withAudio(() => engine.playKit(k.id, v, vel)))))));
   }
   if (!manifest.instruments.length) insts.append(h('p', { class: 'panel', text: 'Les instruments ne sont pas encore disponibles.' }));
@@ -1910,13 +1960,75 @@ function renderSons(force) {
     const key = 'inst:' + inst.id;
     insts.append(h('section', { class: 'panel kit', 'data-inst': inst.id },
       h('div', { class: 'row' }, h('h3', { class: 'grow', text: inst.name }),
-        btn(auditionKit === key ? 'Arrêter' : 'Écouter une boucle', { class: 'btn' + (auditionKit === key ? ' accent' : ''), onclick: () => auditionLoop(key, d => { d.sound.lead = 'smp:' + inst.id; }) })),
+        btn(auditionKit === key ? 'Arrêter' : 'Écouter une boucle', { class: 'btn' + (auditionKit === key ? ' accent' : ''), onclick: () => auditionLoop(key, d => { d.sound.lead = 'smp:' + inst.id; }) }),
+        inst.user && btn('Supprimer', { onclick: () => removeDef(inst, 'Supprimer l\u2019instrument « ' + inst.name + ' » ? Les pistes qui l\u2019utilisent deviendront muettes.') })),
       keys,
       h('div', { class: 'row' }, h('span', { class: 'lbl', text: 'Utiliser pour' }), TRACKS.map(t => btn(TNAME[t], {
         class: 'btn' + (p.sound[t] === 'smp:' + inst.id ? ' on' : ''), onclick: () => { auditionKit = null; commit('Changer de son', d => { d.sound[t] = 'smp:' + inst.id; }); loadSounds(P()); } })))));
   }
   if (!userSounds.length) own.append(h('li', { text: 'Aucun son pour le moment. Importez vos fichiers : ils restent sur cet appareil.' }));
-  for (const s of userSounds) own.append(soundRow(s));
+  for (const s of userSounds) if (!s.bank && matches(s)) own.append(soundRow(s));
+  renderBanks();
+}
+const openBanks = new Set();
+let soundQuery = '';
+const plainText = t => String(t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+const matches = s => !soundQuery || plainText(s.name + ' ' + (s.cat || '') + ' ' + (s.bank || '')).includes(plainText(soundQuery));
+/* les lignes d'une banque ne sont construites qu'à son ouverture */
+function renderBanks() {
+  R.sonsBanks.textContent = '';
+  for (const [bank, all] of soundGroups(userSounds)) {
+    if (!bank) continue;
+    const list = all.filter(matches);
+    if (!list.length) continue;
+    const content = h('div', { class: 'bank-body' });
+    const fill = () => {
+      content.textContent = '';
+      content.append(h('div', { class: 'row' },
+        btn('Créer un kit', { class: 'btn on mkkit', onclick: () => Zik.importUI.kitDialog(bank) }),
+        btn('Renommer', { onclick: () => renameBank(bank) }),
+        btn('Supprimer la banque', { onclick: () => removeBank(bank, all) })));
+      const cats = new Map();
+      for (const s of list) { const c = s.cat || ''; if (!cats.has(c)) cats.set(c, []); cats.get(c).push(s); }
+      for (const [cat, sounds] of [...cats].sort((a, b) => a[0].localeCompare(b[0]))) {
+        if (cat) content.append(h('h4', { text: cat }));
+        content.append(h('ul', { class: 'sounds' }, sounds.map(soundRow)));
+      }
+    };
+    const box = h('details', { class: 'bank', 'data-bank': bank }, h('summary', null, h('strong', { text: bank }), h('span', { class: 'lbl', text: ' ' + list.length + ' son(s)' })), content);
+    if (soundQuery || openBanks.has(bank)) { box.open = true; fill(); }
+    box.addEventListener('toggle', () => {
+      if (box.open) { openBanks.add(bank); if (!content.firstChild) fill(); } else openBanks.delete(bank);
+    });
+    R.sonsBanks.append(box);
+  }
+}
+function renameBank(bank) {
+  dialog('Renommer la banque', (body, d) => {
+    const name = h('input', { class: 'field grow', id: 'bankname', value: bank, maxlength: 76, 'aria-label': 'Nom de la banque' });
+    const go = async () => {
+      let n = name.value.trim();
+      if (!n || n === bank) return d.close();
+      if (userSounds.some(s => s.bank === n)) return toast('Une banque porte déjà ce nom.');
+      openBanks.add(n); d.close();
+      try { await Zik.library.renameBank(bank, n); await refreshSounds(); } catch (e) { toast(e.message || 'Modification impossible.'); }
+    };
+    body.append(h('form', { class: 'row', onsubmit: e => { e.preventDefault(); go(); } }, name, h('button', { class: 'btn on', type: 'submit', text: 'Renommer' })));
+  });
+}
+async function removeBank(bank, list) {
+  if (!await confirmBox('Supprimer la banque « ' + bank + ' » (' + list.length + ' sons) ? Les pistes et les kits qui utilisent ces sons les perdront.', 'Supprimer')) return;
+  const refs = new Set(list.map(s => 'user:' + s.id));
+  try {
+    await Zik.library.removeMany(list.map(s => s.id));
+    if (VOICES.some(v => refs.has(P().voices[v].sample))) commit('Retirer des sons', p => { VOICES.forEach(v => { if (refs.has(p.voices[v].sample)) p.voices[v].sample = null; }); });
+    await refreshSounds();
+  } catch (e) { toast('Suppression impossible.'); }
+}
+async function removeDef(x, question) {
+  if (!await confirmBox(question, 'Supprimer')) return;
+  try { await Zik.banks.removeDef(x.id); await refreshSounds(); loadSounds(P()); }
+  catch (e) { toast('Suppression impossible.'); }
 }
 function soundRow(s) {
   const update = meta => Zik.library.update(s.id, meta).then(refreshSounds).catch(e => toast(e.message || 'Modification impossible.'));
@@ -1963,15 +2075,26 @@ function buildSons(root) {
   R.sonsKits = h('div', { class: 'view' });
   R.sonsInst = h('div', { class: 'inst-grid' });
   R.sonsOwn = h('ul', { class: 'sounds' });
+  R.sonsBanks = h('div', { id: 'banks' });
+  const search = h('input', { class: 'field', type: 'search', id: 'soundsearch', placeholder: 'Chercher dans mes sons', 'aria-label': 'Chercher dans mes sons',
+    oninput: () => { soundQuery = search.value.trim(); renderSons(true); } });
   const file = h('input', { type: 'file', id: 'soundfiles', multiple: true, accept: 'audio/*', hidden: true, onchange: () => { importSounds(Array.from(file.files)); file.value = ''; } });
   const pack = h('input', { type: 'file', accept: '.zikpack', hidden: true, onchange: () => { importSounds(Array.from(pack.files)); pack.value = ''; } });
-  const zone = h('div', { class: 'dropzone' }, h('p', { text: 'Déposez ici vos fichiers audio (30 Mo au plus par fichier).' }),
+  const zone = h('div', { class: 'dropzone' }, h('p', { text: 'Déposez ici vos fichiers audio, un dossier, un .zip ou une SoundFont .sf2 (30 Mo au plus par son).' }),
     btn('Choisir des fichiers', { class: 'btn on', onclick: () => file.click() }), file);
-  dropTarget(zone, importSounds, 'all');
-  root.append(h('h2', { text: 'Kits de batterie' }), h('p', { class: 'lbl', text: 'Frappez plus haut sur un pad pour jouer plus fort.' }), R.sonsKits,
+  zone.addEventListener('dragover', e => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); zone.classList.add('drop'); } });
+  zone.addEventListener('dragleave', e => { if (!zone.contains(e.relatedTarget)) zone.classList.remove('drop'); });
+  zone.addEventListener('drop', e => {
+    if (!e.dataTransfer.types.includes('Files')) return;
+    e.preventDefault(); zone.classList.remove('drop');
+    Zik.banks.fromDrop(e.dataTransfer).then(list => Zik.importUI.receive(list)).catch(err => toast(err.message || 'Dossier illisible.'));
+  });
+  root.append(h('div', { class: 'row' }, btn('Importer des sons', { class: 'btn on', id: 'sonsimport', onclick: () => Zik.importUI.open() }),
+      h('span', { class: 'lbl', text: 'Fichiers, dossier, .zip, SoundFont .sf2 ou paquet.' })),
+    h('h2', { text: 'Kits de batterie' }), h('p', { class: 'lbl', text: 'Frappez plus haut sur un pad pour jouer plus fort.' }), R.sonsKits,
     h('h2', { text: 'Instruments' }), R.sonsInst,
     h('section', { class: 'panel view', id: 'mysounds' }, h('h2', { text: 'Mes sons' }),
-      Zik.library ? [zone, R.sonsOwn, h('div', { class: 'row' },
+      Zik.library ? [zone, search, R.sonsOwn, R.sonsBanks, h('div', { class: 'row' },
         btn('Exporter un paquet', { onclick: async () => {
           if (!userSounds.length) return toast('Aucun son à exporter.');
           try { toast(await save('mes-sons.zikpack', await Zik.library.exportPack(userSounds.map(s => s.id)))); } catch (e) { toast(e.message || 'Export impossible.'); }
@@ -1983,8 +2106,13 @@ function buildSons(root) {
 /* ---------- Onglets ---------- */
 const app = {
   get engine() { return engine; }, history, ensureAudio, toast, confirm: confirmBox, goTo, save,
-  resample: slot => resampleDialog(slot), renderLoop: resample
+  resample: slot => resampleDialog(slot), renderLoop: resample, importSounds: () => Zik.importUI.open()
 };
+Zik.importUI.setup({
+  h, btn, opt, dialog, toast, refresh: refreshSounds, kits: () => manifest.kits, currentKit: () => P().kit, voiceName: v => VNAME[v], audition: auditionRef,
+  useKit: id => { commit('Changer de kit', d => { d.kit = id; VOICES.forEach(v => { d.voices[v].sample = null; }); }); loadSounds(P()); }
+});
+$('#importbtn').addEventListener('click', () => Zik.importUI.open());
 const tabs = [
   { id: 'groovebox', name: 'Groovebox', mount: el => buildGroovebox(el), show() { renderGroovebox(); scrollRoll(); } },
   { id: 'sons', name: 'Sons', mount: el => buildSons(el), show() { manifestReady.then(() => renderSons()); refreshSounds(); renderSons(); },
@@ -2018,10 +2146,18 @@ function goTo(id) {
 }
 
 /* ---------- Réglages, projets, remarque, aide ---------- */
-function applyTheme(t) {
-  if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme;
+const SKINS = [['acier', 'Acier'], ['nuit', 'Nuit bleue'], ['sable', 'Sable'], ['foret', 'Forêt'], ['craie', 'Craie, contraste fort']];
+const darkQuery = matchMedia('(prefers-color-scheme: dark)');
+/* les dessins sur canevas relisent les variables CSS après chaque changement */
+function applyTheme() {
+  const root = document.documentElement, t = store.get('zik.theme'), s = store.get('zik.skin');
+  if (t === 'light' || t === 'dark') root.dataset.theme = t; else delete root.dataset.theme;
+  if (s !== 'acier' && SKINS.some(x => x[0] === s)) root.dataset.skin = s; else delete root.dataset.skin;
+  root.dataset.shade = t === 'light' || t === 'dark' ? t : darkQuery.matches ? 'dark' : 'light';
+  if (engine && audioReady) drawMeter();
 }
-applyTheme(store.get('zik.theme'));
+applyTheme();
+darkQuery.addEventListener('change', applyTheme);
 function replaceProject(p, label) {
   stop();
   ui.slot = 0; ui.bar = 0; ui.sel = null; ui.solo = null; ui.style = null;
@@ -2030,9 +2166,16 @@ function replaceProject(p, label) {
 }
 function settingsPanel() {
   dialog('Réglages', (body, d) => {
-    const theme = h('select', { class: 'select', id: 'theme', onchange: () => { store.set('zik.theme', theme.value); applyTheme(theme.value); } },
+    const theme = h('select', { class: 'select', id: 'theme', onchange: () => { store.set('zik.theme', theme.value); applyTheme(); } },
       opt('auto', 'Comme l\u2019appareil'), opt('light', 'Clair'), opt('dark', 'Sombre'));
     theme.value = store.get('zik.theme') || 'auto';
+    const skins = h('div', { class: 'skins', role: 'group', 'aria-label': 'Thème de couleur' });
+    const current = () => document.documentElement.dataset.skin || 'acier';
+    const mark = () => $$('.skin', skins).forEach(b => pressed(b, b.dataset.skinChoice === current()));
+    for (const [id, name] of SKINS) skins.append(h('button', { type: 'button', class: 'btn skin', 'data-skin-choice': id,
+      onclick: () => { store.set('zik.skin', id); applyTheme(); mark(); } },
+    h('span', { class: 'swatch', 'data-skin': id, 'aria-hidden': 'true' }, h('i'), h('i'), h('i')), name));
+    mark();
     const ctx = engine && (engine.ctx || engine.context);
     const latency = ctx && audioReady ? 'Latence annoncée par le navigateur : ' + Math.round(((ctx.baseLatency || 0) + (ctx.outputLatency || 0)) * 1000) + ' ms, à ' + (ctx.sampleRate / 1000) + ' kHz.'
       : 'La latence s\u2019affiche après le premier son. Un casque Bluetooth ajoute souvent un retard sensible.';
@@ -2084,7 +2227,8 @@ function settingsPanel() {
         } }), btn('Exporter en .json', { onclick: exportJson }), btn('Importer un .json', { onclick: () => imp.click() }), imp),
         h('div', { class: 'row' }, pname, btn('Enregistrer sous', { id: 'dosave', onclick: saveAs })), list),
       Zik.midi && Zik.midi.panel(() => d.close()),
-      h('section', null, h('h3', { text: 'Affichage' }), h('div', { class: 'row' }, h('label', { class: 'lbl', for: 'theme', text: 'Thème' }), theme)),
+      h('section', { id: 'appearance' }, h('h3', { text: 'Apparence' }), h('div', { class: 'row' }, h('label', { class: 'lbl', for: 'theme', text: 'Clair ou sombre' }), theme),
+        h('span', { class: 'lbl', text: 'Couleurs' }), skins),
       h('section', null, h('h3', { text: 'Audio' }), h('p', { text: latency }),
         h('div', { class: 'row' }, btn('Relancer l\u2019audio', { onclick: () => { d.close(); resetAudio(); } }), btn('Raccourcis clavier', { onclick: () => { d.close(); helpPanel(); } }), btn('Premiers pas', { onclick: () => { d.close(); showIntro(); } }))),
       h('section', null, h('h3', { text: 'Crédits des sons' }), credits),

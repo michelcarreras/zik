@@ -715,18 +715,21 @@
     });
     const synths = Zik.state.SYNTH_PRESETS.filter(x => x.role === opt.track);
     const cur = project().sound[opt.track];
-    const groups = [['Instruments', inst.map(x => ['smp:' + x.id, x.name])], ['Synthés', synths.map(x => [x.id, x.name])]];
+    const mine = man && man.instruments.some(x => x.user) ? [] : (Zik.banks ? Zik.banks.userInstruments() : []);
+    const groups = [['Instruments', [...inst, ...mine].map(x => ['smp:' + x.id, x.name])], ['Synthés', synths.map(x => [x.id, x.name])]];
     if (!groups.some(g => g[1].some(o => o[0] === cur))) groups.unshift(['Actuel', [[cur, 'Son choisi ailleurs']]]);
     const mark = JSON.stringify(groups);
     if (R.sound.dataset.sig !== mark) {
       R.sound.dataset.sig = mark;
       R.sound.textContent = '';
       for (const [label, list] of groups) if (list.length) R.sound.append(el('optgroup', { label }, list.map(([value, text]) => el('option', { value, text }))));
+      R.sound.append(el('option', { value: 'import', text: 'Importer\u2026' }));
     }
     R.sound.value = cur;
   }
   function chooseSound() {
     const value = R.sound.value, track = opt.track;
+    if (value === 'import') { R.sound.value = project().sound[track]; app.importSounds(); return; }
     commit('Choisir un son', p => {
       p.sound[track] = value;
       const pre = Zik.state.SYNTH_PRESETS.find(x => x.id === value);

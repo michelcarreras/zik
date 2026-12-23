@@ -1292,7 +1292,7 @@
     Zik.library.list().then(function (list) {
       els.lib.textContent = '';
       els.lib.append(h('option', { value: '', text: list.length ? 'Bibliothèque…' : 'Bibliothèque vide' }));
-      list.forEach(function (m) { els.lib.append(h('option', { value: 'user:' + m.id, text: m.name })); });
+      list.filter(function (m) { return !m.hidden; }).forEach(function (m) { els.lib.append(h('option', { value: 'user:' + m.id, text: m.name })); });
       els.lib.value = '';
       if (Zik.library.persistent === false) els.lib.title = 'Les sons ajoutés seront perdus à la fermeture de la page.';
     }).catch(fail);
@@ -1410,7 +1410,7 @@
       else head = S.head.rev ? S.head.to - t : S.head.from + t;
     }
     els.steps.forEach(function (el, k) { el.classList.toggle('sl-now', k === step); });
-    var theme = document.documentElement.getAttribute('data-theme') + String(window.matchMedia('(prefers-color-scheme: dark)').matches);
+    var theme = document.documentElement.getAttribute('data-shade') + document.documentElement.getAttribute('data-skin');
     var w = els.canvas.clientWidth;
     if (S.dirty || head !== S.headTime || theme !== S.theme || w !== S.width) {
       S.headTime = head; S.theme = theme; S.width = w; S.dirty = false; draw();

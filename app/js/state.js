@@ -355,7 +355,7 @@
   const serialize = p => JSON.stringify(p);
 
   /* Sons personnels joints à un fichier .json : limites en octets (avant base64) */
-  const SOUND_MAX = 8 * 1024 * 1024, SOUNDS_MAX = 24 * 1024 * 1024, SOUNDS_COUNT = 64;
+  const SOUND_MAX = 8 * 1024 * 1024, SOUNDS_MAX = 24 * 1024 * 1024, SOUNDS_COUNT = 256;
   const PROJECT_MAX = 4e6, FILE_MAX = 40e6;
 
   function read(text) {
@@ -390,13 +390,21 @@
       if (size > SOUND_MAX || total > SOUNDS_MAX) throw bad();
       const out = { id: x.id, name: x.name, kind: x.kind, root: x.root, size, data: x.data, type: typeof x.type === 'string' ? x.type.slice(0, 60) : '' };
       if (Number.isFinite(x.bpm)) out.bpm = x.bpm;
+      if (typeof x.bank === 'string') out.bank = x.bank.slice(0, 80);
+      if (typeof x.cat === 'string') out.cat = x.cat.slice(0, 120);
+      if (x.hidden === true) out.hidden = true;
       return out;
     });
   }
   /* Projet d'un fichier importé, avec les sons qui l'accompagnent */
   function parseFile(text) {
     const data = read(text);
-    return { project: normalize(data), sounds: sounds(data.sounds) };
+    const list = data.defs === undefined ? [] : data.defs;
+    const banks = globalThis.Zik && globalThis.Zik.banks;
+    if (!Array.isArray(list) || list.length > 8) throw new Error('Fichier refusé : un kit ou instrument joint est abîmé.');
+    const defs = banks ? list.map(banks.checkDef) : [];
+    if (defs.includes(null)) throw new Error('Fichier refusé : un kit ou instrument joint est abîmé.');
+    return { project: normalize(data), sounds: sounds(data.sounds), defs };
   }
 
   /* ---------- Sauvegarde locale ----------

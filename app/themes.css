@@ -1,0 +1,20 @@
+/* Thèmes de couleur : uniquement des variables. data-skin choisit le thème, data-shade (posé par ui.js) la version claire ou sombre.
+   Acier, le thème par défaut, est celui de style.css ; il n'est redéfini ici que pour sa pastille. */
+.swatch[data-skin="acier"]{--bg:#c3cbd2;--panel:#d5dbe0;--panel2:#ffffff;--line:#111111;--ink:#111111;--ink2:#3d454c;--hair:#7d868e;--cell:#eef1f3;--cell-beat:#c9d0d6;--tone:#e3e7ea;--ok:#17603a;--accent:#d92118;--accent-ink:#ffffff;--on:#111111;color-scheme:light}
+:root[data-shade="dark"] .swatch[data-skin="acier"]{--bg:#0f1113;--panel:#16191c;--panel2:#22272c;--line:#6b757e;--ink:#eef1f3;--ink2:#adb6be;--hair:#4a525a;--cell:#262b31;--cell-beat:#343a41;--tone:#1d2125;--ok:#6fcf97;--accent:#d92118;--accent-ink:#ffffff;--on:#eef1f3;color-scheme:dark}
+:root[data-skin="nuit"],.swatch[data-skin="nuit"]{--bg:#c1cade;--panel:#d5dcec;--panel2:#ffffff;--line:#0e1530;--ink:#0e1530;--ink2:#36425f;--hair:#707d9e;--cell:#eef1f9;--cell-beat:#c7d0e6;--tone:#e1e6f3;--ok:#155c38;--accent:#d92118;--accent-ink:#ffffff;--on:#0e1530;color-scheme:light}
+:root[data-skin="nuit"][data-shade="dark"],:root[data-shade="dark"] .swatch[data-skin="nuit"]{--bg:#090e1b;--panel:#101729;--panel2:#1b2641;--line:#6877a0;--ink:#e9eefc;--ink2:#a7b5d6;--hair:#45527a;--cell:#202c49;--cell-beat:#2e3b5e;--tone:#161f38;--ok:#6fcf97;--accent:#d92118;--accent-ink:#ffffff;--on:#e9eefc;color-scheme:dark}
+:root[data-skin="sable"],.swatch[data-skin="sable"]{--bg:#d3c8b3;--panel:#e5dbc8;--panel2:#fffdf8;--line:#231c10;--ink:#231c10;--ink2:#4d422f;--hair:#8d8063;--cell:#f4efe3;--cell-beat:#d6ccb5;--tone:#ece5d5;--ok:#1d5a32;--accent:#c9220f;--accent-ink:#ffffff;--on:#231c10;color-scheme:light}
+:root[data-skin="sable"][data-shade="dark"],:root[data-shade="dark"] .swatch[data-skin="sable"]{--bg:#16120c;--panel:#201b13;--panel2:#2d261b;--line:#8a7c60;--ink:#f3ecdc;--ink2:#c3b89f;--hair:#564b37;--cell:#322a1e;--cell-beat:#423828;--tone:#282218;--ok:#82cf8f;--accent:#d92118;--accent-ink:#ffffff;--on:#f3ecdc;color-scheme:dark}
+:root[data-skin="foret"],.swatch[data-skin="foret"]{--bg:#bdccbf;--panel:#d2ded3;--panel2:#fbfdfb;--line:#0f1d14;--ink:#0f1d14;--ink2:#30463a;--hair:#6f8575;--cell:#edf3ed;--cell-beat:#c3d3c5;--tone:#e0e9e1;--ok:#125a33;--accent:#c9200f;--accent-ink:#ffffff;--on:#0f1d14;color-scheme:light}
+:root[data-skin="foret"][data-shade="dark"],:root[data-shade="dark"] .swatch[data-skin="foret"]{--bg:#0a130e;--panel:#111c15;--panel2:#1d2c22;--line:#648570;--ink:#e8f3eb;--ink2:#a6bfae;--hair:#3f5a48;--cell:#213227;--cell-beat:#2e4335;--tone:#19271e;--ok:#7bd8a0;--accent:#d92118;--accent-ink:#ffffff;--on:#e8f3eb;color-scheme:dark}
+:root[data-skin="craie"],.swatch[data-skin="craie"]{--bg:#ffffff;--panel:#ffffff;--panel2:#ffffff;--line:#000000;--ink:#000000;--ink2:#1f1f1f;--hair:#4d4d4d;--cell:#ffffff;--cell-beat:#dcdcdc;--tone:#eeeeee;--ok:#004d26;--accent:#b8140c;--accent-ink:#ffffff;--on:#000000;color-scheme:light}
+:root[data-skin="craie"][data-shade="dark"],:root[data-shade="dark"] .swatch[data-skin="craie"]{--bg:#000000;--panel:#000000;--panel2:#000000;--line:#ffffff;--ink:#ffffff;--ink2:#e6e6e6;--hair:#b4b4b4;--cell:#000000;--cell-beat:#333333;--tone:#171717;--ok:#8ff0b4;--accent:#c4180f;--accent-ink:#ffffff;--on:#ffffff;color-scheme:dark}
+
+/* choix du thème dans les réglages */
+.skins{display:flex;flex-wrap:wrap;gap:6px}
+.skin{min-height:44px;gap:8px}
+.swatch{display:inline-flex;border:1px solid var(--line);background:var(--panel)}
+.swatch i{width:10px;height:18px;background:var(--panel2)}
+.swatch i:nth-child(2){background:var(--ink)}
+.swatch i:nth-child(3){background:var(--accent)}

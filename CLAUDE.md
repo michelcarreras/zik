@@ -17,7 +17,8 @@ Studio de musique dans le navigateur. **N'ouvre que les fichiers concernés** : 
 - `engine.js` : moteur audio, séquenceur, rendu hors ligne.
 - `worklets.js` : synthé `zik-synth`, compresseur, limiteur.
 - `export.js` : fichiers WAV et MIDI.
-- `library.js` : sons de l'utilisateur (IndexedDB, `.zikpack`).
+- `library.js` : sons de l'utilisateur (IndexedDB, `.zikpack`), banques et définitions des kits et instruments.
+- `banks.js` (dossiers, `.zip`, reconnaissance des voix, kits), `sf2.js` (lecture des SoundFont), `import-ui.js` (fenêtres d'importation).
 - `tab-slicer.js` : onglet Découpe.
 - `stretch.js` : calage de durée sans changer la hauteur.
 - `modular.js` / `tab-modular.js` : son du synthé modulaire / onglet Synthé.
@@ -27,7 +28,7 @@ Studio de musique dans le navigateur. **N'ouvre que les fichiers concernés** : 
 - `score.js` / `tab-score.js` : logique de la partition / onglet Partition.
 - `midi.js` : clavier MIDI.
 
-Ailleurs : `app/style.css` et `app/tab-*.css` (apparence), `app/samples/` (sons et `manifest-*.json`), `app/vendor/` (Strudel, VexFlow, ne pas modifier à la main), `tools/` (fabrication des sons, de Strudel, `pack.py`), `deploy/` (envoi), `dist/` (généré, ne pas modifier).
+Ailleurs : `app/style.css`, `app/themes.css` (thèmes de couleur, variables seulement) et `app/tab-*.css` (apparence), `app/samples/` (sons et `manifest-*.json`), `app/vendor/` (Strudel, VexFlow, ne pas modifier à la main), `tools/` (fabrication des sons, de Strudel, `pack.py`), `deploy/` (envoi), `dist/` (généré, ne pas modifier).
 
 ## Où travailler
 - Raccourci, bouton, grille, dialogue, aide : `ui.js` (+ `style.css`).
@@ -42,7 +43,8 @@ Ailleurs : `app/style.css` et `app/tab-*.css` (apparence), `app/samples/` (sons 
 - Projet et générateur : `D-test.mjs`, `M-steps.mjs`. Étirement : `M-stretch.mjs`.
 - Moteur : `C-run.js` (filtre possible), `C-bench.js`. Niveaux et stéréo : `O-mix.js`.
 - Découpe et bibliothèque : `F-app.js`, `F-ui.js`, `F-library.js`, `F-onsets.js`.
-- Synthé : `G-audio.js`, `G-ui.js`. Code : `H-code.js`, `H-ui.js`. Strudel : `L-strudel.js` (`--node` : interprète seul).
+- Banques, `.zip`, kits, SoundFont : `P-banks.js`. Thèmes et contraste : `Q-themes.js`.
+- Synthé : `G-audio.js`, `G-ui.js`, `G-views.js`. Code : `H-code.js`, `H-ui.js`. Strudel : `L-strudel.js` (`--node` : interprète seul).
 - Partition : `K-score.mjs`, `K-ui.js`.
 - Sons : `A-check.py` (acoustiques), `B-check.py` (électroniques), `J-packs.py` (après `tools/pack.py`). Hébergement en iframe et CSP : `I-sandbox.js`.
 

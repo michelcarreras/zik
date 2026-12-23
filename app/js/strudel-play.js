@@ -148,7 +148,7 @@ function drumSound(kitId, name) {
   const refsOf = () => {
     const f = find();
     if (f.own) return [f.own];
-    return f.kv ? f.kv.layers.flatMap((l) => l.files).map((x) => 'file:' + x) : [];
+    return f.kv ? f.kv.layers.flatMap((l) => l.files).map(Zik.refOf) : [];
   };
   const trigger = async (t, value, onended) => {
     const f = find();
@@ -159,7 +159,7 @@ function drumSound(kitId, name) {
       // tour de rôle calé sur le temps : l'export donne le même résultat que l'écoute
       const k = li + ':' + f.kit.id, n = round.get(k) || 0;
       round.set(k, n + 1);
-      ref = 'file:' + files[n % files.length];
+      ref = Zik.refOf(files[n % files.length]);
       gain = (f.kv.gain || 1) * (f.kit.gain || 1);
     }
     const buf = await buffer(ref);
@@ -173,7 +173,7 @@ function drumSound(kitId, name) {
 function instrumentSound(id) {
   const refsOf = () => {
     const inst = engine.instrument(id);
-    return inst ? inst.zones.flatMap((z) => z.layers.flatMap((l) => l.files)).map((x) => 'file:' + x) : [];
+    return inst ? inst.zones.flatMap((z) => z.layers.flatMap((l) => l.files)).map(Zik.refOf) : [];
   };
   const trigger = async (t, value, onended) => {
     const inst = engine.instrument(id);
@@ -182,7 +182,7 @@ function instrumentSound(id) {
     let z = inst.zones.find((q) => midi >= q.lo && midi <= q.hi);
     if (!z) z = inst.zones.reduce((a, b) => (Math.abs(b.root - midi) < Math.abs(a.root - midi) ? b : a));
     const files = z.layers[layerOf(z.layers, value)].files;
-    const buf = await buffer('file:' + files[0]);
+    const buf = await buffer(Zik.refOf(files[0]));
     return voice(t, value, onended, { buf, gain: (inst.gain || 1) * LEVEL.sample, rate: Math.pow(2, (midi - z.root) / 12),
       attack: 0.002, release: inst.release || 0.25, held: true });
   };
@@ -212,6 +212,7 @@ async function registerUserSounds() {
   let list = [];
   try { list = await Zik.library.list(); } catch (e) { console.warn(e); }
   for (const s of list) {
+    if (s.hidden) continue;
     let name = slug(s.name), i = 2;
     if (lib.sd.soundMap.get()[name]) name += '_moi';
     while (lib.sd.soundMap.get()[name]) name = slug(s.name) + '_' + i++;

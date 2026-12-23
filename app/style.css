@@ -1,7 +1,7 @@
 /* Zik : façade de machine. Aplats, filets fins, rouge réservé à ce qui joue ou est actif. */
 :root{
   --bg:#c3cbd2; --panel:#d5dbe0; --panel2:#fff; --line:#111; --ink:#111; --ink2:#3d454c;
-  --accent:#e8251a; --accent-ink:#fff; --ok:#17603a;
+  --accent:#d92118; --accent-ink:#fff; --ok:#17603a;
   --hair:#7d868e; --cell:#eef1f3; --cell-beat:#c9d0d6; --on:#111; --tone:#e3e7ea;
   --font-title:'Inter Tight','Inter',system-ui,sans-serif; --font:'Inter',system-ui,sans-serif;
   color-scheme:light;
@@ -92,6 +92,7 @@ progress{height:6px;width:100%;accent-color:var(--ink)}
 .tab{font:600 12px var(--font-title);color:var(--ink);background:transparent;border:0;border-bottom:1px solid var(--line);min-height:52px;padding:4px;cursor:pointer}
 .tab[aria-selected="true"]{background:var(--ink);color:var(--panel2)}
 .play-m{display:none}
+#importbtn{position:sticky;top:calc(var(--toph,49px) + 320px);margin:8px 4px;min-height:44px;white-space:normal;text-align:center;line-height:1.2;padding:4px}
 .sign{margin-top:auto;padding:8px;font-size:11px;color:var(--ink2);text-align:center;position:sticky;bottom:0}
 main{grid-area:main;padding:8px;min-width:0}
 .view{display:flex;flex-direction:column;gap:8px;min-width:0}
@@ -289,6 +290,7 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
   .tabs{position:fixed;left:0;right:0;bottom:0;z-index:30;flex-direction:row;border-right:0;border-top:1px solid var(--line);height:56px}
   #tablist{position:static;flex-direction:row;flex:1;min-width:0}
   .tab{flex:1 1 0;min-width:0;border-bottom:0;border-right:1px solid var(--line);height:55px;padding:0;font-size:11px}
+  #importbtn{display:none}
   .play-m{display:inline-flex;min-width:54px;width:54px;height:55px;border-width:0;border-radius:0}
   .sign{position:fixed;bottom:58px;right:4px;padding:0 3px;background:var(--bg);font-size:10px;pointer-events:none}
   main{padding:6px 6px 22px}
@@ -324,3 +326,18 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
   .chain button{min-width:32px;height:40px}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
+
+/* Banques de sons, fenêtres d'importation et de kit */
+.imp-picks{justify-content:center}
+.bank{border-top:1px solid var(--hair);padding:4px 0}
+.bank summary{cursor:pointer;min-height:32px;display:flex;align-items:center;gap:8px}
+.bank summary::before{content:"+";width:12px;font-weight:600}
+.bank[open] summary::before{content:"-"}
+.bank-body{display:flex;flex-direction:column;gap:6px;padding:4px 0 4px 20px}
+.bank-body h4{margin:4px 0 0;font-size:12px}
+#banks:empty{display:none}
+#soundsearch{display:block;width:min(320px,100%);margin:8px 0}
+#importdlg,#kitdlg{width:min(760px,calc(100vw - 16px))}
+.kit-map .select{min-width:130px}
+.sf-list li>label{flex:1 1 200px}
+.list li.bank-head{padding-top:8px}

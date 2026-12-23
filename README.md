@@ -4,7 +4,8 @@ Un studio de création musicale dans le navigateur, surtout pour l'électro, mai
 
 - **Groovebox** : batterie, basse, accords et mélodie sur une grille de pas, avec un générateur qui relance ce qu'on n'a pas verrouillé.
 - **Partition** : la mélodie sur une vraie portée, en clé de sol.
-- **Sons** : 8 kits de batterie, 6 instruments, et tes propres fichiers.
+- **Sons** : 8 kits de batterie, 6 instruments, et tes propres fichiers, dossiers, archives .zip ou SoundFont .sf2 (kits personnels compris).
+- **Apparence** : clair ou sombre, cinq thèmes de couleur (dans Réglages).
 - **Découpe** : couper un son en tranches et les rejouer.
 - **Synthé** : fabriquer un son, au choix sur une façade à potentiomètres, en tirant des courbes, en enchaînant des
   effets, en mélangeant quatre sons dans un carré ou en branchant des câbles.

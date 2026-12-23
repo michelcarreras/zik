@@ -9,6 +9,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600&family=Inter:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="themes.css">
 <link rel="stylesheet" href="tab-slicer.css">
 <link rel="stylesheet" href="tab-modular.css">
 <link rel="stylesheet" href="synth-views.css">
@@ -60,6 +61,7 @@
 </header>
 <nav id="tabs" class="tabs" aria-label="Outils">
   <div id="tablist" role="tablist"></div>
+  <button id="importbtn" class="btn on" type="button">Importer des sons</button>
   <button id="play2" class="btn play play-m" type="button" aria-label="Lecture ou arrêt">
     <svg class="i-play" viewBox="0 0 12 12" width="14" height="14" aria-hidden="true"><path d="M2 1l9 5-9 5z"/></svg>
     <svg class="i-stop" viewBox="0 0 12 12" width="14" height="14" aria-hidden="true"><path d="M2 2h8v8H2z"/></svg>
@@ -70,6 +72,9 @@
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 <script src="js/state.js"></script>
 <script src="js/library.js"></script>
+<script src="js/banks.js"></script>
+<script src="js/sf2.js"></script>
+<script src="js/import-ui.js"></script>
 <script src="js/generator.js"></script>
 <script src="js/code.js"></script>
 <script src="js/modular.js"></script>
