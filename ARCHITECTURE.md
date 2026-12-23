@@ -1,0 +1,161 @@
+# Zik : architecture (étape 1 : son + groovebox + générateur)
+
+Site statique, sans build ni bibliothèque. Scripts classiques (PAS de modules ES), chacun une IIFE qui ajoute à `window.Zik`.
+Interface en français. Code lisible, non minifié, commentaires brefs en français. Jamais de tiret long dans les textes.
+Étapes suivantes (ne pas coder, mais ne pas bloquer) : découpeur de samples, synthé visuel modulaire, live coding. Tous passeront par le même moteur.
+
+## Arborescence et propriétaires
+```
+tools/build_acoustic.py      lot A   -> app/samples/acoustic/**, app/samples/instruments/**, app/samples/manifest-acoustic.json
+tools/render_electronic.py   lot B   -> app/samples/electronic/**, app/samples/ir/**, app/samples/manifest-electronic.json
+app/js/worklets.js           lot C   (zik-synth, zik-master)
+app/js/engine.js             lot C
+app/js/export.js             lot C   (WAV 24 bits, MIDI)
+app/js/state.js              lot D   (modèle, presets, sauvegarde, annuler/rétablir)
+app/js/generator.js          lot D
+app/index.html, app/style.css, app/js/ui.js   lot E
+tests/                       chaque lot : tests/<lot>-*.{py,js}
+```
+Ordre de chargement : state.js, generator.js, engine.js, export.js, ui.js. Personne ne modifie le fichier d'un autre lot.
+
+## Voix de batterie (ordre fixe)
+`kick snare clap chh ohh tom perc ride`. chh étouffe ohh.
+
+## Manifestes (même schéma pour les deux, fusionnés par le moteur)
+```json
+{"kits":[{"id":"neuf","name":"Neuf","desc":"une phrase","source":"texte crédit","license":"CC0",
+  "voices":{"kick":{"gain":1,"layers":[{"vmax":0.5,"files":["electronic/neuf/kick-1.wav"]},{"vmax":1,"files":["…rr1.wav","…rr2.wav"]}]}}}],
+ "instruments":[{"id":"rhodes","name":"Rhodes","source":"…","license":"CC BY 4.0","gain":1,"release":0.25,
+  "zones":[{"root":60,"lo":58,"hi":61,"layers":[{"vmax":0.6,"files":["…"]},{"vmax":1,"files":["…"]}]}]}],
+ "irs":[{"id":"plaque","name":"Plaque","file":"ir/plaque.wav"}]}
+```
+Chemins relatifs à `samples/`. `files` = round robin. vmax croissant, dernier = 1. Batteries en WAV 44,1 kHz 16 bits avec dither, stéréo sauf si réellement mono. Instruments en MP3 (le moteur cale le début à l'attaque). Coups calés : attaque à moins de 1 ms du début, fondu de fin propre, pas de composante continue.
+Niveaux : chaque kit doit sonner équilibré avec toutes les voix à vélocité 0,8 et gain du manifeste. Crête des fichiers environ -1 dBFS pour la couche forte ; l'équilibre se règle par `gain`. Les couches douces gardent leur timbre mais restent à niveau proche de la forte (écart max 9 dB), car le moteur applique déjà la vélocité.
+
+## État (Zik.state)
+```js
+project = { v:1, name, style, bpm:60..180, swing:0..0.6, root:0..11, scale:'minor'|'major'|'dorian'|'phrygian'|'mixolydian'|'minorPent',
+  kit:'neuf',
+  patterns:[4 x { bars:1|2|4,
+     drums:{kick:Array(64) de 0..1, …8 voix},
+     bass :Array(64) de null|{n:midi, v:0..1, len:pas, slide:bool},
+     chords:Array(64) de null|{n:[midi…], v, len},
+     lead :Array(64) de null|{n:midi, v, len} }],
+  chain:[0,0,1,…],                 // ordre du morceau, indices de patterns
+  sound:{ bass:'id', chords:'id', lead:'id' },   // preset synthé OU 'smp:<instrument id>'
+  params:{ bass:{…}, chords:{…}, lead:{…} },     // paramètres de synthé, copiés du preset puis modifiés
+  mix:{ drums|bass|chords|lead:{vol:0..1, pan:-1..1, mute, solo, rev:0..1, dly:0..1, duck:0..1, cut:0..1 (1=ouvert), drive:0..1} },
+  voices:{ kick|…:{vol:0..1.5, tune:-12..12, decay:0.05..1, mute} },
+  fx:{ ir:'plaque', revTime:0..1, dlyTime:'1/8'|'1/8d'|'1/4'|'1/16', dlyFb:0..0.9 },
+  master:{ vol:0..1, drive:0..1, glue:0..1, dj:-1..1 },   // dj<0 passe-bas, dj>0 passe-haut
+  locks:{ kick:false, tops:false, bass:false, chords:false, lead:false } }
+```
+vol 0..1 : gain = (vol/0.8)^2, donc 0.8 = 0 dB.
+
+Paramètres de synthé (tous plats, numériques sauf mention) :
+`osc1:'saw'|'pulse'|'tri'|'sine', osc2 idem, pw:0.05..0.95, mix2:0..1, oct2:-2..2, det2 (cents), sub:0..1, noise:0..1, uni:1..7, spread (cents 0..50), width:0..1, cut (Hz 20..18000), res:0..1, fenv (octaves -2..7), fa fd fs fr, aa ad as ar (secondes ; fs/as 0..1), key:0..1 (suivi clavier filtre), vcut (octaves ajoutées par la vélocité), drive:0..1, glide (s), mono:bool, lfoRate (Hz), lfoCut (octaves), lfoPitch (cents), drift:0..1, fm:0..1 (osc2 module osc1), gain (dB)`
+
+API lot D :
+```js
+Zik.state.create()               // projet par défaut, issu du générateur, qui sonne bien
+Zik.state.SYNTH_PRESETS          // [{id,name,role:'bass'|'chords'|'lead',p:{…}}], au moins 6 par rôle
+Zik.state.SCALES, NOTE_NAMES, VOICES
+Zik.state.history(project)       // {get(), commit(label, fn) , undo(), redo(), canUndo, canRedo, on(fn)}
+Zik.state.save(p), load(), serialize(p), parse(text) -> projet validé ou erreur claire
+Zik.generator.STYLES             // [{id,name,desc,bpm:[min,max],…}]
+Zik.generator.generate(project, {style, seed, parts?:['kick','tops','bass','chords','lead'], newStyle:bool, slot:0..3}) -> nouveau projet (pur)
+```
+
+API lot C :
+```js
+engine = new Zik.Engine()
+await engine.init()                         // dans un geste utilisateur ; charge worklets et manifestes
+engine.manifest                             // fusionné
+await engine.loadFor(project, onProgress)   // kit + instruments + IR nécessaires, cache
+engine.setProject(project)                  // appliqué à chaud, lissé, sans clic ; diff interne
+engine.play({mode:'pattern'|'song', slot}), engine.stop(), engine.playing
+engine.queueSlot(i)                         // changement en fin de motif
+engine.trigger(voice, vel), engine.noteOn(track, midi, vel), engine.noteOff(track, midi), engine.preview(track, notes, vel, dur)
+engine.playKit(kitId, voice, vel)           // écoute d'un kit non sélectionné
+engine.setRoll(null|2|4)                    // roulement : répète les 1/8 ou 1/16 en cours
+engine.throwFx('rev'|'dly', on)             // envoi maximal temporaire
+engine.position()                           // {slot, step (0..63), chainIndex, playing} calé sur l'audio, pour rAF
+engine.meter()                              // {l,r,peak,gr} ; engine.scope(Float32Array)
+await engine.render(project,{mode,loops,sampleRate:44100,tail}, onProgress) -> AudioBuffer   // même graphe hors ligne
+Zik.export.wav(buffer, 24) -> Blob ; Zik.export.midi(project, mode) -> Blob
+```
+
+## Moteur : exigences sonores
+Le projet précédent de l'utilisateur a déçu par le son. C'est LA priorité.
+- `zik-synth` (AudioWorklet, un nœud par piste, sortie stéréo) : oscillateurs PolyBLEP/polyBLAMP, unisson stéréo, filtre ladder 4 pôles TPT/ZDF avec saturation tanh dans la boucle, suréchantillonné x2, compensation des graves quand la résonance monte, enveloppes exponentielles, dérive analogique lente par voix, glide exponentiel, vol de voix avec fondu de 3 ms. 8 voix poly. Lissage de tous les paramètres. Zéro allocation dans process().
+- Évènements horodatés à l'échantillon, envoyés par port en temps réel. HORS LIGNE : passés par `processorOptions.events` et `processorOptions.params` (les messages de port ne sont pas garantis dans un OfflineAudioContext).
+- `zik-master` : compresseur de bus doux (glue), passe-haut 25 Hz, grave mono sous 120 Hz, limiteur à anticipation 3 ms, plafond -1 dBFS (vérifier inter-échantillons x4). Renvoie la réduction de gain et les crêtes.
+- Bus batterie : saturation parallèle (WaveShaper oversample 4x) et compression. Piste : drive, passe-bas `cut`, pan, volume, `duck` programmé sur les kicks (attaque 2 ms, retour environ 180 ms adapté au tempo), départs réverbe/délai. Réverbe : ConvolverNode avec IR, pré-délai 15 ms, passe-haut 220 Hz sur le départ. Délai ping-pong synchronisé, filtré et légèrement saturé dans la boucle.
+- Lecture des samples : AudioBufferSourceNode + gain, choix de couche par vélocité, round robin sans répétition, micro-variation (±0,4 dB, ±3 cents), decay = enveloppe exponentielle, tune = playbackRate. Fondus de 3 ms, jamais de clic.
+- Ordonnanceur à anticipation (tick 25 ms, horizon 120 ms ; 600 ms si l'onglet est caché). Swing sur les doubles croches impaires : décalage = swing * durée du pas * 0.66.
+- `latencyHint:'interactive'`. Pads et clavier : moins de 10 ms ajoutés.
+- addModule doit marcher dans une iframe sandbox d'origine opaque sous CSP : essayer l'URL directe, puis fetch du texte vers Blob URL, puis data: URL. Échec : erreur française claire.
+- Cible de sortie en lecture normale : -12 à -9 LUFS intégrés, crête -1 dBFS, sans pompage.
+
+## Interface
+Sobre, comme une vraie machine : aplat gris acier clair #d5dbe0, noir #111, blanc, un seul accent rouge #e8251a. Inter Tight 600 pour les titres et Inter pour le texte (Google Fonts, avec repli). Pas de dégradés, pas de cartes arrondies, pas d'icônes décoratives, pas de texte marketing, pas de capitales espacées. Rayons 2 px max. Thème sombre #16191c selon prefers-color-scheme et `data-theme` sur la racine.
+Onglets en colonne à gauche sur ordinateur, en bas sur téléphone. Réglages en haut à droite. Bouton « Une remarque ? ». Signature « byMdS » discrète.
+Onglets de l'étape 1 : « Groovebox » et « Écoute des sons ». Rien pour les étapes non codées.
+
+# Révision 2 : les cinq outils dans la même version (prime sur ce qui précède en cas d'écart)
+
+Consigne de l'utilisateur : tout livrer maintenant ; les sons doivent pouvoir être remplacés ou ajoutés directement dans le site.
+
+## Lots supplémentaires
+```
+app/js/library.js, app/js/tab-slicer.js, app/tab-slicer.css    lot F
+app/js/modular.js, app/js/tab-modular.js, app/tab-modular.css  lot G
+app/js/code.js, app/js/tab-code.js, app/tab-code.css           lot H
+```
+Ordre de chargement final : state, library, generator, code, modular, engine, export, tab-slicer, tab-modular, tab-code, ui.
+Onglets : « Groovebox », « Sons », « Découpe », « Synthé », « Code ».
+
+## Contrat des onglets
+Chaque tab-*.js fait `(Zik.tabs = Zik.tabs || []).push({id, name, mount(el, app), show(), hide()})`. Le lot E les monte (mount une seule fois, à la première ouverture) dans l'ordre ci-dessus.
+```js
+app = { engine, history,                    // history.get() = projet courant ; toute modif passe par history.commit(label, p => {…mutation d'un clone…})
+        ensureAudio(),                      // promesse ; à appeler dans le geste utilisateur, démarre l'audio et charge les sons
+        toast(texte), confirm(texte) -> Promise<bool>, goTo(tabId),
+        save(filename, blob) -> Promise }   // téléchargement : capacité claude « downloads » si présente, sinon <a download>
+```
+Ni alert, ni confirm, ni prompt natifs. Couleurs et polices uniquement par les variables CSS de style.css : `--bg --panel --panel2 --line --ink --ink2 --accent --accent-ink --ok --font-title --font`. Classes partagées fournies par style.css : `.btn .btn.on .btn.accent .field .select .knob .panel .row .lbl .mono`. Préfixer ses propres classes (`sl- mo- co-`). Cibles tactiles 44 px, focus visible, clavier utilisable, rien ne déborde à 360 px, `prefers-reduced-motion` respecté. Dessin par rAF seulement quand l'onglet est visible.
+Potentiomètre partagé (lot E, défini dans ui.js, appelé seulement au mount) : `Zik.knob({label,min,max,value,step,curve:'lin'|'log',unit,format,def,onInput(v),onCommit(v)}) -> HTMLElement avec .set(v)`.
+
+## Sons remplaçables (lot F : Zik.library)
+IndexedDB (repli mémoire si indisponible), sons décodables par le navigateur.
+```js
+await Zik.library.add(fileOrBlob, {name, kind:'hit'|'loop'|'tone', root}) -> {id,name,dur,kind,root}   // max 30 Mo, erreur française claire
+await Zik.library.list(), get(id) -> {meta, arrayBuffer}, remove(id), update(id, meta), on(fn)
+await Zik.library.exportPack(ids), importPack(file)      // sauvegarde dans un seul fichier .zikpack
+```
+Référence de son = chaîne : `'user:<id>'`, ou `'file:<chemin relatif à samples/>'`.
+Ajouts au projet :
+- `voices[v].sample : null | référence` : remplace le son du kit pour cette voix.
+- `sound.<piste>` accepte aussi `'user:<id>'` (échantillonneur chromatique depuis `root` de la bibliothèque) et `'mod:<id de patch>'`.
+- `patches: [{id,name,patch}]` (synthé visuel).
+- Piste supplémentaire `slices` : `patterns[i].slices : Array(64) de null|{s:indice, v, len}`, `mix.slices` comme les autres, `locks.slices` inutile. `slicer:{ sample:null|référence, points:[secondes], gate:bool, tune:-12..12, decay:0..1, rev:[indices], stretch:null|bpm d'origine }`.
+- `code: string` (texte de l'onglet Code).
+Moteur (lot C) : charge ces références dans loadFor (ne casse jamais si un son manque : piste muette et `engine.missing` listé), joue la piste slices, `engine.playRef(ref, {vel, tune, offset, dur})` pour l'écoute, `engine.buffer(ref) -> AudioBuffer`, `engine.playSlice(i, vel)`, entrée `engine.trackInput('lead')` si besoin, et délègue aux patchs modulaires ci-dessous, y compris hors ligne. `engine.setProject` précharge en arrière-plan ce qui manque puis applique.
+
+## Synthé visuel (lot G : Zik.modular)
+```js
+Zik.modular.MODULES, Zik.modular.PRESETS (au moins 8 patchs qui sonnent), Zik.modular.defaultPatch()
+await Zik.modular.prepare(ctx)                       // worklets propres (mo-vco, mo-ladder…), même stratégie addModule à trois essais
+inst = Zik.modular.create(ctx, patch, destination)   // BaseAudioContext, temps réel ou hors ligne
+inst.noteOn(midi, vel, time) ; inst.noteOff(time) ; inst.setParam(moduleId, param, value, time) ; inst.update(patch) ; inst.dispose()
+```
+Monophonique. Hauteur et gate portés par ConstantSourceNode/AudioParam planifiables, donc rendu hors ligne identique. patch = {modules:[{id,type,x,y,params}], cables:[{from:[id,'sortie'], to:[id,'entrée']}]}. Boucles de rétroaction : autorisées avec DelayNode implicite et saturation douce, jamais d'explosion de niveau (limiteur de sécurité en sortie).
+
+## Code (lot H : Zik.code)
+Petit langage français, sans eval (la CSP l'interdit). Compile vers le projet, donc même moteur et mêmes sons.
+```js
+Zik.code.compile(text, project, slot) -> {project, errors:[{line,col,msg}], marks:[{line, from, to, step, track}]}   // pur
+Zik.code.fromProject(project, slot) -> texte     // la groovebox écrite en code
+Zik.code.EXAMPLES (au moins 6)
+```
+Erreur : la dernière version valide continue de jouer. Application à la prochaine mesure.

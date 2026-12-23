@@ -1,0 +1,424 @@
+/* Zik : modèle de projet, préréglages, validation, historique, sauvegarde (lot D) */
+(function () {
+  'use strict';
+  const Zik = (globalThis.Zik = globalThis.Zik || {});
+
+  const VOICES = ['kick', 'snare', 'clap', 'chh', 'ohh', 'tom', 'perc', 'ride'];
+  const TRACKS = ['bass', 'chords', 'lead'];
+  const MIX_TRACKS = ['drums', 'bass', 'chords', 'lead', 'slices'];
+  const NOTE_NAMES = ['Do', 'Do#', 'Ré', 'Ré#', 'Mi', 'Fa', 'Fa#', 'Sol', 'Sol#', 'La', 'La#', 'Si'];
+  const SCALES = {
+    minor: [0, 2, 3, 5, 7, 8, 10],
+    major: [0, 2, 4, 5, 7, 9, 11],
+    dorian: [0, 2, 3, 5, 7, 9, 10],
+    phrygian: [0, 1, 3, 5, 7, 8, 10],
+    mixolydian: [0, 2, 4, 5, 7, 9, 10],
+    minorPent: [0, 3, 5, 7, 10]
+  };
+  const DLY_TIMES = ['1/8', '1/8d', '1/4', '1/16'];
+  const WAVES = ['saw', 'pulse', 'tri', 'sine'];
+
+  /* ---------- Paramètres de synthé : [min, max, défaut] ---------- */
+  const PARAM_DEFS = {
+    pw: [0.05, 0.95, 0.5], mix2: [0, 1, 0], oct2: [-2, 2, 0], det2: [-100, 100, 0],
+    sub: [0, 1, 0], noise: [0, 1, 0], uni: [1, 7, 1], spread: [0, 50, 10], width: [0, 1, 0.5],
+    cut: [18, 20000, 4000], res: [0, 1, 0.15], fenv: [-2, 7, 0],
+    fa: [0, 10, 0.003], fd: [0, 10, 0.25], fs: [0, 1, 0.3], fr: [0, 10, 0.2],
+    aa: [0, 10, 0.004], ad: [0, 10, 0.3], as: [0, 1, 0.8], ar: [0, 10, 0.15],
+    key: [0, 1, 0.3], vcut: [0, 4, 0.5], drive: [0, 1, 0.1], glide: [0, 2, 0],
+    lfoRate: [0, 40, 4], lfoCut: [0, 4, 0], lfoPitch: [0, 1200, 0],
+    drift: [0, 1, 0.15], fm: [0, 1, 0], gain: [-36, 12, -8]
+  };
+
+  function fullParams(o) {
+    const p = { osc1: 'saw', osc2: 'saw', mono: false };
+    for (const k in PARAM_DEFS) p[k] = PARAM_DEFS[k][2];
+    return Object.assign(p, o);
+  }
+  const preset = (role, id, name, o) => ({ id, name, role, p: fullParams(o) });
+
+  const SYNTH_PRESETS = [
+    /* Basses (mono) */
+    preset('bass', 'sub-rond', 'Sub rond', { osc1: 'sine', osc2: 'tri', mix2: 0.18, cut: 900, res: 0.05, fenv: 0.6, fd: 0.2, fs: 0.2, aa: 0.004, ad: 0.3, as: 0.9, ar: 0.09, mono: true, drive: 0.18, drift: 0.04, vcut: 0.2, gain: -9 }),
+    preset('bass', 'acide', 'Acide', { osc1: 'saw', cut: 340, res: 0.8, fenv: 3.4, fa: 0.002, fd: 0.19, fs: 0.04, fr: 0.1, aa: 0.002, ad: 0.25, as: 0.7, ar: 0.05, mono: true, glide: 0.06, vcut: 1.4, drive: 0.5, key: 0.4, gain: -7.5 }),
+    preset('bass', 'reese', 'Reese large', { osc1: 'saw', osc2: 'saw', mix2: 0.5, det2: 18, sub: 0.5, uni: 3, spread: 22, width: 0.6, cut: 620, res: 0.2, fenv: 0.4, fd: 0.8, fs: 0.6, aa: 0.012, ad: 0.6, as: 0.95, ar: 0.14, mono: true, glide: 0.07, lfoRate: 0.35, lfoCut: 0.7, drive: 0.35, gain: -10 }),
+    preset('bass', 'fm-house', 'FM house', { osc1: 'sine', osc2: 'sine', mix2: 0, oct2: 1, fm: 0.34, sub: 0.3, cut: 2400, res: 0.05, fenv: 1.2, fd: 0.14, fs: 0.1, aa: 0.002, ad: 0.28, as: 0.45, ar: 0.07, mono: true, vcut: 0.8, drive: 0.12, gain: -8 }),
+    preset('bass', 'pluck-deep', 'Pluck deep', { osc1: 'saw', osc2: 'pulse', mix2: 0.35, pw: 0.35, oct2: -1, sub: 0.45, cut: 280, res: 0.22, fenv: 2.6, fd: 0.17, fs: 0.05, aa: 0.002, ad: 0.35, as: 0.4, ar: 0.09, mono: true, vcut: 0.9, drive: 0.2, gain: -3 }),
+    preset('bass', 'carre-electro', 'Carré électro', { osc1: 'pulse', osc2: 'pulse', pw: 0.45, mix2: 0.4, oct2: -1, det2: 4, cut: 760, res: 0.35, fenv: 1.9, fd: 0.16, fs: 0.2, aa: 0.002, ad: 0.2, as: 0.7, ar: 0.05, mono: true, drive: 0.3, gain: -9 }),
+    preset('bass', 'huit-cent-huit', '808 glissé', { osc1: 'sine', osc2: 'sine', mix2: 0, cut: 1800, res: 0, fenv: 0.8, fd: 0.07, fs: 0, aa: 0.002, ad: 1.6, as: 0.45, ar: 0.18, mono: true, glide: 0.09, drive: 0.42, drift: 0, vcut: 0.2, gain: -10.5 }),
+    preset('bass', 'moteur', 'Moteur analogique', { osc1: 'saw', osc2: 'pulse', mix2: 0.45, pw: 0.3, det2: 7, sub: 0.35, cut: 520, res: 0.25, fenv: 2.2, fd: 0.22, fs: 0.25, aa: 0.003, ad: 0.25, as: 0.75, ar: 0.07, mono: true, vcut: 0.7, drive: 0.25, gain: -7 }),
+    preset('bass', 'velours-grave', 'Basse velours', { osc1: 'tri', osc2: 'sine', mix2: 0.4, oct2: -1, cut: 650, res: 0.08, fenv: 1, fd: 0.3, fs: 0.15, aa: 0.008, ad: 0.6, as: 0.6, ar: 0.12, mono: true, drive: 0.14, drift: 0.2, gain: -6 }),
+
+    /* Accords */
+    preset('chords', 'nappe-chaude', 'Nappe chaude', { osc1: 'saw', osc2: 'pulse', mix2: 0.4, det2: 6, uni: 3, spread: 12, width: 0.85, cut: 1500, res: 0.1, fenv: 0.8, fa: 0.6, fd: 1.6, fs: 0.6, aa: 0.45, ad: 1.2, as: 0.85, ar: 1.1, lfoRate: 0.25, lfoCut: 0.25, drift: 0.3, gain: -15 }),
+    preset('chords', 'stab-techno', 'Stab techno', { osc1: 'saw', osc2: 'saw', mix2: 0.5, det2: 9, uni: 2, spread: 10, width: 0.5, cut: 700, res: 0.35, fenv: 2.6, fd: 0.14, fs: 0.02, aa: 0.002, ad: 0.22, as: 0.1, ar: 0.12, vcut: 1, drive: 0.3, gain: -3 }),
+    preset('chords', 'supersaw', 'Supersaw', { osc1: 'saw', osc2: 'saw', mix2: 0.5, oct2: 1, det2: 8, uni: 7, spread: 24, width: 1, cut: 5200, res: 0.08, fenv: 0.8, fd: 0.5, fs: 0.5, aa: 0.012, ad: 0.7, as: 0.75, ar: 0.35, gain: -15 }),
+    preset('chords', 'orgue-house', 'Orgue house', { osc1: 'sine', osc2: 'sine', mix2: 0.45, oct2: 1, sub: 0.25, fm: 0.08, cut: 5000, res: 0, aa: 0.003, ad: 0.3, as: 0.6, ar: 0.07, drive: 0.2, vcut: 0.3, gain: -14.5 }),
+    preset('chords', 'cordes-analo', 'Cordes analogiques', { osc1: 'saw', osc2: 'saw', mix2: 0.45, oct2: 1, det2: 5, uni: 4, spread: 14, width: 0.9, cut: 3200, res: 0.05, fenv: 0.3, fa: 0.4, aa: 0.28, ad: 0.8, as: 0.9, ar: 0.7, lfoRate: 5, lfoPitch: 5, drift: 0.35, gain: -15 }),
+    preset('chords', 'pluck-court', 'Pluck court', { osc1: 'saw', osc2: 'pulse', mix2: 0.4, pw: 0.3, det2: 6, uni: 2, spread: 9, width: 0.7, cut: 900, res: 0.2, fenv: 2.8, fd: 0.16, fs: 0, aa: 0.002, ad: 0.3, as: 0, ar: 0.2, vcut: 0.8, gain: -3 }),
+    preset('chords', 'clavier-doux', 'Clavier doux', { osc1: 'tri', osc2: 'sine', mix2: 0.3, oct2: 1, fm: 0.1, cut: 2600, res: 0.04, fenv: 1, fd: 0.7, fs: 0.2, aa: 0.004, ad: 1.4, as: 0.4, ar: 0.35, lfoRate: 4.5, lfoPitch: 4, drift: 0.3, gain: -11 }),
+    preset('chords', 'clav-funk', 'Clav funk', { osc1: 'pulse', osc2: 'pulse', pw: 0.18, mix2: 0.35, oct2: 1, cut: 1300, res: 0.3, fenv: 2.2, fd: 0.11, fs: 0.15, aa: 0.001, ad: 0.18, as: 0.25, ar: 0.05, vcut: 1.2, drive: 0.25, gain: -8.5 }),
+    preset('chords', 'brume', 'Brume', { osc1: 'tri', osc2: 'saw', mix2: 0.25, det2: 9, noise: 0.03, uni: 3, spread: 16, width: 1, cut: 1100, res: 0.12, fenv: 1.2, fa: 2, fd: 3, fs: 0.5, aa: 1.2, ad: 2, as: 0.85, ar: 2.5, lfoRate: 0.12, lfoCut: 0.5, drift: 0.45, gain: -12 }),
+
+    /* Mélodies */
+    preset('lead', 'lead-glide', 'Lead mono glissé', { osc1: 'saw', osc2: 'pulse', mix2: 0.35, det2: 8, cut: 2400, res: 0.2, fenv: 1.2, fd: 0.35, fs: 0.4, aa: 0.006, ad: 0.3, as: 0.8, ar: 0.16, mono: true, glide: 0.08, lfoRate: 5.2, lfoPitch: 8, drive: 0.2, gain: -11 }),
+    preset('lead', 'cloche-fm', 'Cloche FM', { osc1: 'sine', osc2: 'sine', mix2: 0, oct2: 2, det2: 3, fm: 0.28, cut: 9000, res: 0, aa: 0.002, ad: 1.1, as: 0, ar: 0.8, vcut: 0.6, drift: 0.05, gain: -11 }),
+    preset('lead', 'pluck-trance', 'Pluck trance', { osc1: 'saw', osc2: 'saw', mix2: 0.5, oct2: 1, det2: 10, uni: 5, spread: 18, width: 0.9, cut: 1100, res: 0.2, fenv: 3, fd: 0.18, fs: 0.05, aa: 0.002, ad: 0.35, as: 0.1, ar: 0.25, vcut: 0.8, gain: -4.5 }),
+    preset('lead', 'sifflet', 'Sifflet', { osc1: 'sine', osc2: 'tri', mix2: 0.15, noise: 0.02, cut: 6000, res: 0.1, aa: 0.04, ad: 0.3, as: 0.85, ar: 0.14, mono: true, glide: 0.06, lfoRate: 5.5, lfoPitch: 14, gain: -10 }),
+    preset('lead', 'lead-acide', 'Lead acide', { osc1: 'pulse', osc2: 'saw', pw: 0.4, mix2: 0.3, cut: 800, res: 0.75, fenv: 3, fd: 0.22, fs: 0.15, aa: 0.002, ad: 0.3, as: 0.6, ar: 0.09, mono: true, glide: 0.05, vcut: 1.2, drive: 0.45, gain: -10 }),
+    preset('lead', 'carre-doux', 'Carré doux', { osc1: 'pulse', osc2: 'tri', pw: 0.5, mix2: 0.35, oct2: -1, cut: 2200, res: 0.08, fenv: 0.6, fd: 0.4, fs: 0.4, aa: 0.012, ad: 0.5, as: 0.65, ar: 0.22, mono: true, lfoRate: 4.8, lfoPitch: 7, drift: 0.25, gain: -11.5 }),
+    preset('lead', 'flute-douce', 'Flûte analogique', { osc1: 'tri', osc2: 'sine', mix2: 0.3, noise: 0.05, cut: 3000, res: 0.05, fenv: 0.5, fa: 0.08, aa: 0.07, ad: 0.4, as: 0.8, ar: 0.25, mono: true, glide: 0.04, lfoRate: 5, lfoPitch: 10, drift: 0.3, gain: -9.5 }),
+    preset('lead', 'brillant-80', 'Brillant 80', { osc1: 'saw', osc2: 'pulse', mix2: 0.45, oct2: 1, pw: 0.25, det2: 7, uni: 3, spread: 14, width: 0.8, cut: 3800, res: 0.15, fenv: 1.4, fd: 0.4, fs: 0.45, aa: 0.006, ad: 0.5, as: 0.7, ar: 0.3, lfoRate: 5, lfoPitch: 6, gain: -13 }),
+    preset('lead', 'goutte', 'Goutte', { osc1: 'tri', osc2: 'sine', mix2: 0.35, oct2: 2, fm: 0.12, cut: 1500, res: 0.35, fenv: 2.4, fd: 0.1, fs: 0, aa: 0.002, ad: 0.4, as: 0, ar: 0.3, vcut: 0.7, gain: -5 })
+  ];
+
+  const presetById = id => SYNTH_PRESETS.find(p => p.id === id) || null;
+  const DEFAULT_SOUND = { bass: 'pluck-deep', chords: 'nappe-chaude', lead: 'lead-glide' };
+
+  /* ---------- Projet vide ---------- */
+  function emptyPattern(bars = 4) {
+    const drums = {};
+    for (const v of VOICES) drums[v] = new Array(64).fill(0);
+    return { bars, drums, bass: new Array(64).fill(null), chords: new Array(64).fill(null), lead: new Array(64).fill(null), slices: new Array(64).fill(null) };
+  }
+  const defaultMix = () => ({ vol: 0.8, pan: 0, mute: false, solo: false, rev: 0, dly: 0, duck: 0, cut: 1, drive: 0 });
+
+  function blank() {
+    const voices = {}, mix = {}, params = {};
+    for (const v of VOICES) voices[v] = { vol: 1, tune: 0, decay: 1, mute: false, sample: null };
+    for (const t of MIX_TRACKS) mix[t] = defaultMix();
+    for (const t of TRACKS) params[t] = Object.assign({}, presetById(DEFAULT_SOUND[t]).p);
+    return {
+      v: 1, name: 'Nouveau morceau', style: 'house', bpm: 122, swing: 0.1, root: 9, scale: 'minor', kit: 'neuf',
+      patterns: [emptyPattern(), emptyPattern(), emptyPattern(), emptyPattern()],
+      chain: [0],
+      sound: Object.assign({}, DEFAULT_SOUND),
+      params, mix, voices,
+      fx: { ir: 'plaque', revTime: 0.45, dlyTime: '1/8d', dlyFb: 0.35 },
+      master: { vol: 0.8, drive: 0.12, glue: 0.35, dj: 0 },
+      locks: { kick: false, tops: false, bass: false, chords: false, lead: false },
+      patches: [],
+      slicer: { sample: null, points: [], gate: true, tune: 0, decay: 1, rev: [], stretch: null },
+      code: ''
+    };
+  }
+
+  /* ---------- Validation (fichiers non fiables) ---------- */
+  const isObj = o => o !== null && typeof o === 'object' && !Array.isArray(o);
+  const obj = o => (isObj(o) ? o : {});
+  const arr = a => (Array.isArray(a) ? a : []);
+  const own = (o, k) => (Object.prototype.hasOwnProperty.call(o, k) ? o[k] : undefined);
+  function num(x, min, max, def) {
+    return typeof x === 'number' && Number.isFinite(x) ? Math.min(max, Math.max(min, x)) : def;
+  }
+  const int = (x, min, max, def) => Math.round(num(x, min, max, def));
+  const bool = (x, def) => (typeof x === 'boolean' ? x : def);
+  const oneOf = (x, list, def) => (list.includes(x) ? x : def);
+  const str = (x, max, def) => (typeof x === 'string' ? x.slice(0, max) : def);
+  const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+  const BAD_KEYS = ['__proto__', 'constructor', 'prototype'];
+  const id = (x, def) => (typeof x === 'string' && ID_RE.test(x) && !BAD_KEYS.includes(x) ? x : def);
+
+  function ref(x) {
+    if (typeof x !== 'string' || x.length > 220) return null;
+    if (/^user:[A-Za-z0-9_-]{1,64}$/.test(x)) return x;
+    if (x.startsWith('file:')) {
+      const p = x.slice(5);
+      // chemin relatif simple, sans remontée ni schéma
+      if (/^[A-Za-z0-9_\-. /]{1,200}$/.test(p) && !p.startsWith('/') && !p.includes('..') && !p.includes('//')) return x;
+    }
+    return null;
+  }
+  function soundId(x, def) {
+    if (typeof x !== 'string') return def;
+    const m = /^(smp:|user:|mod:)?([A-Za-z0-9_-]{1,64})$/.exec(x);
+    return m && !BAD_KEYS.includes(m[2]) ? x : def;
+  }
+
+  function note(e, kind) {
+    if (!isObj(e)) return null;
+    const v = num(e.v, 0, 1, 0.8), len = int(e.len, 1, 64, 1);
+    if (kind === 'chords') {
+      const n = [...new Set(arr(e.n).slice(0, 16).filter(x => Number.isFinite(x)).map(x => int(x, 12, 120, 60)))].sort((a, b) => a - b).slice(0, 8);
+      return n.length ? { n, v, len } : null;
+    }
+    if (kind === 'slices') return Number.isFinite(e.s) ? { s: int(e.s, 0, 127, 0), v, len } : null;
+    if (!Number.isFinite(e.n)) return null;
+    const out = { n: int(e.n, 12, 120, 48), v, len };
+    if (kind === 'bass') out.slide = bool(e.slide, false);
+    return out;
+  }
+
+  function pattern(src) {
+    const s = obj(src), p = emptyPattern(oneOf(s.bars, [1, 2, 4], 4)), d = obj(s.drums);
+    for (const v of VOICES) { const a = arr(d[v]); for (let i = 0; i < 64; i++) p.drums[v][i] = num(a[i], 0, 1, 0); }
+    for (const k of ['bass', 'chords', 'lead', 'slices']) { const a = arr(s[k]); for (let i = 0; i < 64; i++) p[k][i] = note(a[i], k); }
+    return p;
+  }
+
+  function synthParams(src, base) {
+    const s = obj(src), out = {};
+    out.osc1 = oneOf(s.osc1, WAVES, base.osc1);
+    out.osc2 = oneOf(s.osc2, WAVES, base.osc2);
+    out.mono = bool(s.mono, base.mono);
+    for (const k in PARAM_DEFS) {
+      const d = PARAM_DEFS[k];
+      out[k] = num(s[k], d[0], d[1], base[k]);
+    }
+    out.uni = Math.round(out.uni);
+    out.oct2 = Math.round(out.oct2);
+    return out;
+  }
+
+  function moduleParams(src) {
+    const out = {};
+    for (const k of Object.keys(obj(src)).slice(0, 64)) {
+      if (id(k, null) === null) continue;
+      const x = src[k];
+      if (typeof x === 'number') { if (Number.isFinite(x)) out[k] = num(x, -1e6, 1e6, 0); }
+      else if (typeof x === 'boolean') out[k] = x;
+      else if (typeof x === 'string') out[k] = x.slice(0, 64);
+      else if (Array.isArray(x)) out[k] = x.slice(0, 64).map(y => (typeof y === 'boolean' ? y : num(y, -1e6, 1e6, 0)));
+    }
+    return out;
+  }
+
+  function patches(src) {
+    const out = [], seen = new Set();
+    for (const e of arr(src).slice(0, 32)) {
+      const o = obj(e), pid = id(o.id, null);
+      if (!pid || seen.has(pid)) continue;
+      seen.add(pid);
+      const pa = obj(o.patch);
+      const modules = [];
+      for (const m of arr(pa.modules).slice(0, 64)) {
+        const mid = id(obj(m).id, null), type = id(obj(m).type, null);
+        if (mid && type) modules.push({ id: mid, type, x: num(m.x, -1e4, 1e4, 0), y: num(m.y, -1e4, 1e4, 0), params: moduleParams(m.params) });
+      }
+      const end = a => (Array.isArray(a) && id(a[0], null) && id(a[1], null) ? [a[0], a[1]] : null);
+      const cables = [];
+      for (const c of arr(pa.cables).slice(0, 128)) {
+        const from = end(obj(c).from), to = end(obj(c).to);
+        if (from && to) cables.push({ from, to });
+      }
+      out.push({ id: pid, name: str(o.name, 60, 'Patch'), patch: { modules, cables } });
+    }
+    return out;
+  }
+
+  /* Reconstruit un projet propre champ par champ ; tout le reste est ignoré */
+  function normalize(src) {
+    const s = obj(src), d = blank(), out = blank();
+    out.name = str(s.name, 80, d.name);
+    out.style = id(s.style, d.style);
+    out.bpm = num(s.bpm, 60, 180, d.bpm);
+    out.swing = num(s.swing, 0, 0.6, d.swing);
+    out.root = int(s.root, 0, 11, d.root);
+    out.scale = typeof s.scale === 'string' && Object.keys(SCALES).includes(s.scale) ? s.scale : d.scale;
+    out.kit = id(s.kit, d.kit);
+    const pats = arr(s.patterns);
+    out.patterns = [0, 1, 2, 3].map(i => pattern(pats[i]));
+    const chain = arr(s.chain).slice(0, 128).filter(x => Number.isInteger(x) && x >= 0 && x <= 3);
+    out.chain = chain.length ? chain : [0];
+    for (const t of TRACKS) {
+      out.sound[t] = soundId(obj(s.sound)[t], d.sound[t]);
+      const pr = presetById(out.sound[t]);
+      out.params[t] = synthParams(obj(s.params)[t], pr ? pr.p : d.params[t]);
+    }
+    for (const t of MIX_TRACKS) {
+      const m = obj(obj(s.mix)[t]), o = out.mix[t];
+      o.vol = num(m.vol, 0, 1, o.vol);
+      o.pan = num(m.pan, -1, 1, o.pan);
+      o.mute = bool(m.mute, false);
+      o.solo = bool(m.solo, false);
+      for (const k of ['rev', 'dly', 'duck', 'cut', 'drive']) o[k] = num(m[k], 0, 1, o[k]);
+    }
+    for (const v of VOICES) {
+      const m = obj(obj(s.voices)[v]), o = out.voices[v];
+      o.vol = num(m.vol, 0, 1.5, 1);
+      o.tune = num(m.tune, -12, 12, 0);
+      o.decay = num(m.decay, 0.05, 1, 1);
+      o.mute = bool(m.mute, false);
+      o.sample = ref(m.sample);
+    }
+    const fx = obj(s.fx), ma = obj(s.master), lk = obj(s.locks), sl = obj(s.slicer);
+    out.fx = { ir: id(fx.ir, d.fx.ir), revTime: num(fx.revTime, 0, 1, d.fx.revTime), dlyTime: oneOf(fx.dlyTime, DLY_TIMES, d.fx.dlyTime), dlyFb: num(fx.dlyFb, 0, 0.9, d.fx.dlyFb) };
+    out.master = { vol: num(ma.vol, 0, 1, d.master.vol), drive: num(ma.drive, 0, 1, d.master.drive), glue: num(ma.glue, 0, 1, d.master.glue), dj: num(ma.dj, -1, 1, 0) };
+    for (const k in out.locks) out.locks[k] = bool(own(lk, k), false);
+    out.patches = patches(s.patches);
+    out.slicer = {
+      sample: ref(sl.sample),
+      points: [...new Set(arr(sl.points).slice(0, 128).filter(x => Number.isFinite(x)).map(x => num(x, 0, 3600, 0)))].sort((a, b) => a - b),
+      gate: bool(sl.gate, true),
+      tune: num(sl.tune, -12, 12, 0),
+      decay: num(sl.decay, 0, 1, 1),
+      rev: [...new Set(arr(sl.rev).slice(0, 128).filter(x => Number.isInteger(x) && x >= 0 && x < 128))],
+      stretch: Number.isFinite(sl.stretch) ? num(sl.stretch, 40, 300, null) : null
+    };
+    out.code = str(s.code, 20000, '');
+    return out;
+  }
+
+  const serialize = p => JSON.stringify(p);
+
+  function parse(text) {
+    if (typeof text !== 'string' || !text.trim()) throw new Error('Fichier vide : aucun projet à ouvrir.');
+    if (text.length > 4e6) throw new Error('Fichier trop volumineux pour un projet Zik.');
+    let data;
+    try { data = JSON.parse(text); }
+    catch (e) { throw new Error('Fichier illisible : ce n’est pas un projet Zik (JSON invalide).'); }
+    if (!isObj(data) || !Array.isArray(data.patterns)) throw new Error('Ce fichier ne contient pas de projet Zik (motifs absents).');
+    if (typeof data.v === 'number' && data.v > 1) throw new Error('Ce projet vient d’une version plus récente de Zik.');
+    return normalize(data);
+  }
+
+  /* ---------- Sauvegarde locale ---------- */
+  const AUTO_KEY = 'zik.autosave', INDEX_KEY = 'zik.projects', ITEM_KEY = 'zik.project.';
+  let current = null, pending = null, timer = null;
+
+  function store() {
+    try { return globalThis.localStorage || null; } catch (e) { return null; }
+  }
+  function flush() {
+    if (timer !== null) { clearTimeout(timer); timer = null; }
+    if (!pending) return true;
+    const p = pending;
+    pending = null;
+    try { store().setItem(AUTO_KEY, serialize(p)); return true; }
+    catch (e) { return false; }
+  }
+  function save(p) {
+    current = pending = p;
+    if (!store()) { pending = null; return false; }
+    if (timer !== null) clearTimeout(timer);
+    timer = setTimeout(flush, 400);
+    return true;
+  }
+  function load() {
+    try {
+      const t = store().getItem(AUTO_KEY);
+      if (!t) return null;
+      return (current = parse(t));
+    } catch (e) { return null; }
+  }
+  try { if (globalThis.addEventListener) globalThis.addEventListener('pagehide', flush); } catch (e) { /* hors navigateur */ }
+
+  function listSaved() {
+    try {
+      return arr(JSON.parse(store().getItem(INDEX_KEY) || '[]'))
+        .filter(e => isObj(e) && id(e.id, null))
+        .map(e => ({ id: e.id, name: str(e.name, 80, 'Sans titre'), date: num(e.date, 0, 1e15, 0) }))
+        .sort((a, b) => b.date - a.date);
+    } catch (e) { return []; }
+  }
+  /* Un même nom remplace l'enregistrement existant */
+  function saveAs(name, project) {
+    const p = project || current;
+    if (!p) throw new Error('Aucun projet à enregistrer.');
+    const clean = String(name || p.name || '').trim().slice(0, 80) || 'Sans titre';
+    const list = listSaved();
+    let entry = list.find(e => e.name === clean);
+    if (!entry) {
+      if (list.length >= 200) throw new Error('Trop de projets enregistrés : supprimez-en avant d’en ajouter.');
+      entry = { id: 'p' + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36), name: clean };
+      list.push(entry);
+    }
+    entry.date = Date.now();
+    try {
+      store().setItem(ITEM_KEY + entry.id, serialize(Object.assign({}, p, { name: clean })));
+      store().setItem(INDEX_KEY, JSON.stringify(list));
+    } catch (e) {
+      throw new Error('Enregistrement impossible : stockage du navigateur plein ou indisponible.');
+    }
+    return Object.assign({}, entry);
+  }
+  function openSaved(pid) {
+    let t = null;
+    try { t = store().getItem(ITEM_KEY + pid); } catch (e) { /* stockage indisponible */ }
+    if (!t) throw new Error('Projet introuvable.');
+    return (current = parse(t));
+  }
+  function removeSaved(pid) {
+    try {
+      store().removeItem(ITEM_KEY + pid);
+      store().setItem(INDEX_KEY, JSON.stringify(listSaved().filter(e => e.id !== pid)));
+      return true;
+    } catch (e) { return false; }
+  }
+
+  /* ---------- Historique ---------- */
+  const LEVELS = 100, MERGE_MS = 600;
+
+  function history(project) {
+    let cur = structuredClone(project || Zik.state.create());
+    const past = [], future = [], subs = [];
+    let lastLabel = null, lastTime = 0;
+    current = cur;
+
+    function emit(label, undo) {
+      save(cur);
+      for (const fn of subs.slice()) {
+        try { fn(cur, { label, undo }); } catch (e) { console.error(e); }
+      }
+    }
+    return {
+      get: () => cur,
+      /* fn modifie un clone, ou renvoie un nouveau projet (générateur) */
+      commit(label, fn) {
+        let next = structuredClone(cur);
+        const r = fn(next);
+        if (isObj(r) && Array.isArray(r.patterns)) next = structuredClone(r);
+        if (serialize(next) === serialize(cur)) return cur;
+        const now = Date.now();
+        const merge = past.length > 0 && label === lastLabel && now - lastTime < MERGE_MS;
+        if (!merge) {
+          past.push({ state: cur, label });
+          if (past.length > LEVELS) past.shift();
+        }
+        future.length = 0;
+        lastLabel = label; lastTime = now;
+        cur = next;
+        emit(label, false);
+        return cur;
+      },
+      undo() {
+        const e = past.pop();
+        if (!e) return cur;
+        future.push({ state: cur, label: e.label });
+        cur = e.state; lastLabel = null;
+        emit(e.label, true);
+        return cur;
+      },
+      redo() {
+        const e = future.pop();
+        if (!e) return cur;
+        past.push({ state: cur, label: e.label });
+        cur = e.state; lastLabel = null;
+        emit(e.label, false);
+        return cur;
+      },
+      get canUndo() { return past.length > 0; },
+      get canRedo() { return future.length > 0; },
+      on(fn) {
+        subs.push(fn);
+        return () => { const i = subs.indexOf(fn); if (i >= 0) subs.splice(i, 1); };
+      }
+    };
+  }
+
+  /* Projet de départ : house, toujours identique */
+  function create() {
+    const base = blank();
+    if (!Zik.generator) return base;
+    const p = Zik.generator.generate(base, { style: 'house', seed: 7, newStyle: true });
+    p.name = 'Nouveau morceau';
+    return p;
+  }
+
+  Zik.state = {
+    VOICES, TRACKS, SCALES, NOTE_NAMES, SYNTH_PRESETS, PARAM_DEFS,
+    preset: presetById, emptyPattern, blank, create, normalize,
+    serialize, parse, save, load, flush, history,
+    listSaved, saveAs, openSaved, removeSaved
+  };
+})();

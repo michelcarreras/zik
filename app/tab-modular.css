@@ -1,0 +1,136 @@
+/* Onglet « Synthé » : façades d'acier, jacks ronds, câbles de couleur unie */
+.mo-root { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.mo-root [hidden] { display: none !important; }
+.mo-tools { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
+.mo-group { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-width: 0; }
+.mo-use { margin-left: auto; }
+.mo-tools .btn, .mo-tools .select, .mo-tools .field { min-height: 32px; }
+.mo-name { width: 138px; }
+.mo-preset { width: 176px; }
+.mo-tools .mo-add { width: 170px; }
+.mo-sq { min-width: 32px; padding: 0; font-size: 15px; }
+.mo-zoomv { font-size: 12px; min-width: 42px; text-align: center; }
+.mo-help { margin: 0; min-height: 18px; font-size: 12px; color: var(--ink2); }
+
+/* Le rack */
+.mo-view { position: relative; overflow: hidden; height: calc(100vh - 340px); min-height: 440px; background: var(--bg);
+  border: 1px solid var(--line); border-radius: 2px; touch-action: none; cursor: grab; }
+.mo-view:active { cursor: grabbing; }
+.mo-world { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; cursor: default; }
+.mo-svg { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; z-index: 1; }
+
+.mo-mod { position: absolute; width: 232px; background: var(--panel); border: 1px solid var(--line); border-radius: 2px; padding-bottom: 6px; }
+.mo-t-seq { width: 472px; }
+.mo-drag { border-width: 2px; }
+.mo-bar { display: flex; align-items: stretch; border-bottom: 1px solid var(--line); background: var(--panel2); }
+.mo-head { flex: 1; min-width: 0; margin: 0; padding: 6px 8px; font-size: 13px; cursor: move; touch-action: none; user-select: none; -webkit-user-select: none;
+  overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.mo-bar .mo-small { position: relative; z-index: 2; border-width: 0 0 0 1px; border-radius: 0; min-height: 28px; font-weight: 500; font-size: 11px; padding: 0 6px; background: transparent; }
+.mo-choices { display: flex; flex-wrap: wrap; gap: 4px 6px; padding: 6px 8px 0; }
+.mo-choice { display: flex; flex-direction: column; gap: 2px; flex: 1 1 90px; min-width: 0; font-size: 11px; color: var(--ink2); }
+.mo-choice .select { position: relative; z-index: 2; width: 100%; font-size: 12px; min-height: 26px; }
+.mo-params { display: flex; flex-wrap: wrap; justify-content: space-around; gap: 6px 4px; padding: 6px 6px 0; }
+.mo-params > * { position: relative; z-index: 2; }
+.mo-params .knob { width: 68px; }
+.mo-slider { display: flex; flex-direction: column; align-items: center; width: 68px; font-size: 11px; color: var(--ink2); }
+.mo-slider input { width: 66px; }
+.mo-slider output { color: var(--ink); font-variant-numeric: tabular-nums; }
+.mo-steps { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 4px; padding: 6px 8px 0; }
+.mo-step { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.mo-step > * { position: relative; z-index: 2; min-width: 0; width: 100%; padding: 0; }
+.mo-step .select { font-size: 11px; }
+
+.mo-ins, .mo-outs { padding: 6px 8px 0; display: flex; flex-direction: column; gap: 4px; }
+.mo-outs { border-top: 1px solid var(--hair); margin-top: 6px; }
+.mo-io { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 12px; }
+.mo-io > span { flex: 0 0 72px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.mo-out { justify-content: flex-end; }
+.mo-out > span { flex: 0 1 auto; }
+.mo-io .mo-src { position: relative; z-index: 2; flex: 1; width: 0; min-height: 26px; font-size: 11px; font-weight: 400; background: transparent; border-color: var(--hair); }
+
+/* Jack : bague et trou */
+.mo-jack { position: relative; z-index: 3; flex: none; width: 24px; height: 24px; padding: 0; border-radius: 50%; border: 2px solid var(--line);
+  background: var(--panel2); cursor: crosshair; touch-action: none; }
+.mo-jack::after { content: ""; position: absolute; inset: 5px; border-radius: 50%; background: var(--ink); }
+.mo-jack.mo-used { z-index: 0; }
+.mo-jack.mo-ok { outline: 3px solid var(--accent); outline-offset: 1px; z-index: 3; }
+.mo-jack.mo-no { opacity: .35; }
+.mo-jack.mo-armed { background: var(--accent); border-color: var(--accent); z-index: 3; }
+
+/* Câbles : quatre couleurs selon le signal */
+.mo-cable .mo-line { opacity: .92; }
+.mo-line { fill: none; stroke-width: 4.5; stroke-linecap: round; stroke: var(--accent); }
+.mo-plug { fill: var(--accent); stroke: var(--panel); stroke-width: 1.5; pointer-events: none; }
+.mo-k-pitch .mo-plug { fill: var(--ink); }
+.mo-k-pitch .mo-line, .mo-line.mo-k-pitch { stroke: var(--ink); }
+.mo-k-gate .mo-plug { fill: var(--ok); }
+.mo-k-gate .mo-line, .mo-line.mo-k-gate { stroke: var(--ok); }
+.mo-k-mod .mo-plug { fill: color-mix(in srgb, var(--ink2) 60%, var(--hair)); }
+.mo-k-mod .mo-line, .mo-line.mo-k-mod { stroke: color-mix(in srgb, var(--ink2) 60%, var(--hair)); }
+.mo-hit { fill: none; stroke: transparent; stroke-width: 12; pointer-events: stroke; cursor: pointer; }
+.mo-hit:hover { stroke: var(--ink); stroke-opacity: .2; }
+
+.mo-armedbar { display: flex; gap: 10px; align-items: center; justify-content: space-between; border: 2px solid var(--accent); border-radius: 2px; background: var(--panel); padding: 6px 10px; }
+
+/* Jeu et oscilloscope */
+.mo-play { display: flex; gap: 10px; align-items: stretch; min-width: 0; }
+.mo-playside { display: flex; flex-direction: column; gap: 6px; flex: 0 1 340px; min-width: 0; }
+.mo-octs { display: inline-flex; gap: 6px; align-items: center; }
+.mo-hold.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.mo-scopes { display: flex; gap: 6px; }
+.mo-scope { display: block; flex: 1 1 0; width: 0; height: 84px; background: var(--panel2); border: 1px solid var(--line); border-radius: 2px; }
+.mo-keys { flex: 1 1 0; display: flex; min-width: 0; min-height: 122px; touch-action: none; user-select: none; -webkit-user-select: none; }
+.mo-oct { position: relative; display: flex; flex: 1 1 0; min-width: 0; }
+.mo-keys button { padding: 0; border: 1px solid var(--line); border-radius: 0 0 2px 2px; cursor: pointer; min-width: 0; }
+.mo-wk { flex: 1 1 0; background: var(--panel2); margin-right: -1px; }
+.mo-bk { position: absolute; top: 0; width: 9.2%; height: 60%; z-index: 2; background: var(--ink); }
+.mo-keys button.down { background: var(--accent); }
+.mo-keys button:focus-visible { z-index: 3; }
+
+@media (max-width: 1100px) {
+  .mo-play { flex-direction: column; }
+  .mo-playside { flex: none; }
+  .mo-keys { flex: none; height: 120px; }
+  .mo-view { height: calc(100vh - 500px); }
+  .mo-use { margin-left: 0; }
+}
+
+/* Écrans tactiles : cibles de 44 px */
+@media (pointer: coarse) {
+  .mo-jack { width: 44px; height: 44px; }
+  .mo-jack::after { inset: 13px; }
+  .mo-tools .btn, .mo-tools .select, .mo-tools .field, .mo-root .mo-hold, .mo-octs .btn { min-height: 44px; }
+  .mo-sq { min-width: 44px; }
+  .mo-bar .mo-small, .mo-choice .select, .mo-io .mo-src, .mo-step > * { min-height: 44px; }
+  .mo-io > span { flex-basis: 64px; }
+}
+
+/* Téléphone : rack vertical, branchements par liste ou en deux touchers */
+@media (max-width: 759px) {
+  .mo-desk { display: none !important; }
+  .mo-view { height: auto; min-height: 0; overflow: visible; border: 0; background: transparent; touch-action: auto; cursor: auto; }
+  .mo-world { position: static; width: auto; height: auto; display: flex; flex-direction: column; gap: 8px; transform: none !important; }
+  .mo-svg { display: none; }
+  .mo-mod, .mo-t-seq { position: static; width: 100%; }
+  .mo-head { cursor: default; touch-action: auto; padding: 12px 8px; }
+  .mo-bar .mo-small { min-height: 44px; min-width: 56px; font-size: 12px; }
+  .mo-jack { width: 44px; height: 44px; touch-action: manipulation; }
+  .mo-jack::after { inset: 13px; }
+  .mo-jack.mo-used { z-index: 1; border-width: 4px; }
+  .mo-choice .select, .mo-io .mo-src { min-height: 44px; font-size: 16px; }
+  .mo-io > span { flex-basis: 84px; }
+  .mo-steps { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .mo-step > * { min-height: 44px; }
+  .mo-step .select { font-size: 16px; }
+  .mo-group { width: 100%; }
+  .mo-tools { gap: 8px; }
+  .mo-tools .select, .mo-tools .field { flex: 1 1 140px; width: auto; font-size: 16px; min-height: 44px; }
+  .mo-tools .btn, .mo-root .mo-hold, .mo-octs .btn { min-height: 44px; }
+  .mo-sq { min-width: 44px; }
+  .mo-tools .mo-preset, .mo-tools .mo-add { flex-basis: 100%; }
+  .mo-armedbar { position: fixed; left: 6px; right: 6px; bottom: 62px; z-index: 25; }
+  .mo-play { padding-top: 4px; }
+  .mo-keys { flex-direction: column; height: auto; gap: 6px; }
+  .mo-oct { height: 96px; flex: none; }
+  .mo-octs { margin-left: auto; }
+}

@@ -1,0 +1,877 @@
+{
+ "kits": [
+  {
+   "id": "huit",
+   "name": "Huit",
+   "desc": "Esprit boîte analogique de 1980 : grave long et rond, percussions sèches.",
+   "source": "Synthèse originale Zik",
+   "license": "Création Zik",
+   "voices": {
+    "kick": {
+     "gain": 0.875,
+     "layers": [
+      {
+       "vmax": 0.55,
+       "files": [
+        "electronic/huit/kick-s1.wav",
+        "electronic/huit/kick-s2.wav"
+       ]
+      },
+      {
+       "vmax": 1,
+       "files": [
+        "electronic/huit/kick-f1.wav",
+        "electronic/huit/kick-f2.wav"
+       ]
+      }
+     ]
+    },
+    "snare": {
+     "gain": 0.913,
+     "layers": [
+      {
+       "vmax": 0.55,
+       "files": [
+        "electronic/huit/snare-s1.wav",
+        "electronic/huit/snare-s2.wav",
+        "electronic/huit/snare-s3.wav"
+       ]
+      },
+      {
+       "vmax": 1,
+       "files": [
+        "electronic/huit/snare-f1.wav",
+        "electronic/huit/snare-f2.wav",
+        "electronic/huit/snare-f3.wav"
+       ]
+      }
+     ]
+    },
+    "clap": {
+     "gain": 0.668,
+     "layers": [
+      {
+       "vmax": 0.55,
+       "files": [
+        "electronic/huit/clap-s1.wav",
+        "electronic/huit/clap-s2.wav",
+        "electronic/huit/clap-s3.wav"
+       ]
+      },
+      {
+       "vmax": 1,
+       "files": [
+        "electronic/huit/clap-f1.wav",
+        "electronic/huit/clap-f2.wav",
+        "electronic/huit/clap-f3.wav"
+       ]
+      }
+     ]
+    },
+    "chh": {
+     "gain": 0.441,
+     "layers": [
+      {
+       "vmax": 0.55,
+       "files": [
+        "electronic/huit/chh-s1.wav",
+        "electronic/huit/chh-s2.wav",
+        "electronic/huit/chh-s3.wav"
+       ]
+      },
+      {
+       "vmax": 1,
+       "files": [
+        "electronic/huit/chh-f1.wav",
+        "electronic/huit/chh-f2.wav",
+        "electronic/huit/chh-f3.wav"
+       ]
+      }
+     ]
+    },
+    "ohh": {
+     "gain": 0.233,
+     "layers": [
+      {
+       "vmax": 0.55,
+       "files": [
+        "electronic/huit/ohh-s1.wav",
+        "electronic/huit/ohh-s2.wav",
+        "electronic/huit/ohh-s3.wav"
+       ]
+      },
+      {
+       "vmax": 1,
+       "files": [
+        "electronic/huit/ohh-f1.wav",
+        "electronic/huit/ohh-f2.wav",
+        "electronic/huit/ohh-f3.wav"
+       ]
+      }
+     ]
+    },
+    "tom": {
+     "gain": 0.466,
+     "layers": [
+      {
+       "vmax": 0.55,
+       "files": [
+        "electronic/huit/tom-s1.wav",
+        "electronic/huit/tom-s2.wav"
+       ]
+      },
+      {
+       "vmax": 1,
+       "files": [
+        "electronic/huit/tom-f1.wav",
+        "electronic/huit/tom-f2.wav"
+       ]
+      }
+     ]
+    },
+    "perc": {
+     "gain": 0.498,
+     "layers": [
+      {
+       "vmax": 0.55,
+       "files": [
+        "electronic/huit/perc-s1.wav",
+        "electronic/huit/perc-s2.wav"
+       ]
+      },
+      {
+       "vmax": 1,
+       "files": [
+        "electronic/huit/perc-f1.wav",
+        "electronic/huit/perc-f2.wav"
+       ]
+      }
+     ]
+    },
+    "ride": {
+     "gain": 0.211,
+     "layers": [
+      {
+       "vmax": 0.55,
+       "files": [
+        "electronic/huit/ride-s1.wav",
+        "electronic/huit/ride-s2.wav"
+       ]
+      },
+      {
+       "vmax": 1,
+       "files": [
+        "electronic/huit/ride-f1.wav",
+        "electronic/huit/ride-f2.wav"
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "neuf",
+   "name": "Neuf",
+   "desc": "Esprit hybride house et techno de 1983 : grosse caisse nerveuse, métal granuleux.",
+   "source": "Synthèse originale Zik",
+   "license": "Création Zik",
+   "voices": {
+    "kick": {
+     "gain": 0.676,
+     "layers": [
+      {
+       "vmax": 0.55,
+       "files": [
+        "electronic/neuf/kick-s1.wav",
+        "electronic/neuf/kick-s2.wav"
+       ]
+      },
+      {
+       "vmax": 1,
+       "files": [
+        "electronic/neuf/kick-f1.wav",
+        "electronic/neuf/kick-f2.wav"
+       ]
+      }
+     ]
+    },
+    "snare": {
+     "gain": 0.878,
+     "layers": [
+      {
+       "vmax": 0.55,
+       "files": [
+        "electronic/neuf/snare-s1.wav",
+        "electronic/neuf/snare-s2.wav",
+        "electronic/neuf/snare-s3.wav"
+       ]
+      },
+      {
+       "vmax": 1,
+       "files": [
+        "electronic/neuf/snare-f1.wav",
+        "electronic/neuf/snare-f2.wav",
+        "electronic/neuf/snare-f3.wav"
+       ]
+      }
+     ]
+    },
+    "clap": {
+     "gain": 0.691,
+     "layers": [
+      {
+       "vmax": 0.55,
+       "files": [
+        "electronic/neuf/clap-s1.wav",
+        "electronic/neuf/clap-s2.wav",
+        "electronic/neuf/clap-s3.wav"
+       ]
+      },
+      {
+       "vmax": 1,
+       "files": [
+        "electronic/neuf/clap-f1.wav",
+        "electronic/neuf/clap-f2.wav",
+        "electronic/neuf/clap-f3.wav"
+       ]
+      }
+     ]
+    },
+    "chh": {
+     "gain": 0.48,
+     "layers": [
+      {
+       "vmax": 0.55,
+       "files": [
+        "electronic/neuf/chh-s1.wav",
+        "electronic/neuf/chh-s2.wav",
+        "electronic/neuf/chh-s3.wav"
+       ]
+      },
+      {
+       "vmax": 1,
+       "files": [
+        "electronic/neuf/chh-f1.wav",
+        "electronic/neuf/chh-f2.wav",
+        "electronic/neuf/chh-f3.wav"
+       ]
+      }
+     ]
+    },
+    "ohh": {
+     "gain": 0.281,
+     "layers": [
+      {
+       "vmax": 0.55,
+       "files": [
+        "electronic/neuf/ohh-s1.wav",
+        "electronic/neuf/ohh-s2.wav",
+        "electronic/neuf/ohh-s3.wav"
+       ]
+      },
+      {
+       "vmax": 1,
+       "files": [
+        "electronic/neuf/ohh-f1.wav",
+        "electronic/neuf/ohh-f2.wav",
+        "electronic/neuf/ohh-f3.wav"
+       ]
+      }
+     ]
+    },
+    "tom": {
+     "gain": 0.539,
+     "layers": [
+      {
+       "vmax": 0.55,
+       "files": [
+        "electronic/neuf/tom-s1.wav",
+        "electronic/neuf/tom-s2.wav"
+       ]
+      },
+      {
+       "vmax": 1,
+       "files": [
+        "electronic/neuf/tom-f1.wav",
+        "electronic/neuf/tom-f2.wav"
+       ]
+      }
+     ]
+    },
+    "perc": {
+     "gain": 0.59,
+     "layers": [
+      {
+       "vmax": 0.55,
+       "files": [
+        "electronic/neuf/perc-s1.wav",
+        "electronic/neuf/perc-s2.wav"
+       ]
+      },
+      {
+       "vmax": 1,
+       "files": [
+        "electronic/neuf/perc-f1.wav",
+        "electronic/neuf/perc-f2.wav"
+       ]
+      }
+     ]
+    },
+    "ride": {
+     "gain": 0.231,
+     "layers": [
+      {
+       "vmax": 0.55,
+       "files": [
+        "electronic/neuf/ride-s1.wav",
+        "electronic/neuf/ride-s2.wav"
+       ]
+      },
+      {
+       "vmax": 1,
+       "files": [
+        "electronic/neuf/ride-f1.wav",
+        "electronic/neuf/ride-f2.wav"
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "acier",
+   "name": "Acier",
+   "desc": "Techno industrielle : grosse caisse saturée et propre dans le grave, métal dur.",
+   "source": "Synthèse originale Zik",
+   "license": "Création Zik",
+   "voices": {
+    "kick": {
+     "gain": 0.787,
+     "layers": [
+      {
+       "vmax": 0.55,
+       "files": [
+        "electronic/acier/kick-s1.wav",
+        "electronic/acier/kick-s2.wav"
+       ]
+      },
+      {
+       "vmax": 1,
+       "files": [
+        "electronic/acier/kick-f1.wav",
+        "electronic/acier/kick-f2.wav"
+       ]
+      }
+     ]
+    },
+    "snare": {
+     "gain": 0.849,
+     "layers": [
+      {
+       "vmax": 0.55,
+       "files": [
+        "electronic/acier/snare-s1.wav",
+        "electronic/acier/snare-s2.wav",
+        "electronic/acier/snare-s3.wav"
+       ]
+      },
+      {
+       "vmax": 1,
+       "files": [
+        "electronic/acier/snare-f1.wav",
+        "electronic/acier/snare-f2.wav",
+        "electronic/acier/snare-f3.wav"
+       ]
+      }
+     ]
+    },
+    "clap": {
+     "gain": 0.569,
+     "layers": [
+      {
+       "vmax": 0.55,
+       "files": [
+        "electronic/acier/clap-s1.wav",
+        "electronic/acier/clap-s2.wav",
+        "electronic/acier/clap-s3.wav"
+       ]
+      },
+      {
+       "vmax": 1,
+       "files": [
+        "electronic/acier/clap-f1.wav",
+        "electronic/acier/clap-f2.wav",
+        "electronic/acier/clap-f3.wav"
+       ]
+      }
+     ]
+    },
+    "chh": {
+     "gain": 0.388,
+     "layers": [
+      {
+       "vmax": 0.55,
+       "files": [
+        "electronic/acier/chh-s1.wav",
+        "electronic/acier/chh-s2.wav",
+        "electronic/acier/chh-s3.wav"
+       ]
+      },
+      {
+       "vmax": 1,
+       "files": [
+        "electronic/acier/chh-f1.wav",
+        "electronic/acier/chh-f2.wav",
+        "electronic/acier/chh-f3.wav"
+       ]
+      }
+     ]
+    },
+    "ohh": {
+     "gain": 0.218,
+     "layers": [
+      {
+       "vmax": 0.55,
+       "files": [
+        "electronic/acier/ohh-s1.wav",
+        "electronic/acier/ohh-s2.wav",
+        "electronic/acier/ohh-s3.wav"
+       ]
+      },
+      {
+       "vmax": 1,
+       "files": [
+        "electronic/acier/ohh-f1.wav",
+        "electronic/acier/ohh-f2.wav",
+        "electronic/acier/ohh-f3.wav"
+       ]
+      }
+     ]
+    },
+    "tom": {
+     "gain": 0.525,
+     "layers": [
+      {
+       "vmax": 0.55,
+       "files": [
+        "electronic/acier/tom-s1.wav",
+        "electronic/acier/tom-s2.wav"
+       ]
+      },
+      {
+       "vmax": 1,
+       "files": [
+        "electronic/acier/tom-f1.wav",
+        "electronic/acier/tom-f2.wav"
+       ]
+      }
+     ]
+    },
+    "perc": {
+     "gain": 0.309,
+     "layers": [
+      {
+       "vmax": 0.55,
+       "files": [
+        "electronic/acier/perc-s1.wav",
+        "electronic/acier/perc-s2.wav"
+       ]
+      },
+      {
+       "vmax": 1,
+       "files": [
+        "electronic/acier/perc-f1.wav",
+        "electronic/acier/perc-f2.wav"
+       ]
+      }
+     ]
+    },
+    "ride": {
+     "gain": 0.208,
+     "layers": [
+      {
+       "vmax": 0.55,
+       "files": [
+        "electronic/acier/ride-s1.wav",
+        "electronic/acier/ride-s2.wav"
+       ]
+      },
+      {
+       "vmax": 1,
+       "files": [
+        "electronic/acier/ride-f1.wav",
+        "electronic/acier/ride-f2.wav"
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "velours",
+   "name": "Velours",
+   "desc": "Deep house et électronica : sons ronds, aérés et chauds.",
+   "source": "Synthèse originale Zik",
+   "license": "Création Zik",
+   "voices": {
+    "kick": {
+     "gain": 0.716,
+     "layers": [
+      {
+       "vmax": 0.55,
+       "files": [
+        "electronic/velours/kick-s1.wav",
+        "electronic/velours/kick-s2.wav"
+       ]
+      },
+      {
+       "vmax": 1,
+       "files": [
+        "electronic/velours/kick-f1.wav",
+        "electronic/velours/kick-f2.wav"
+       ]
+      }
+     ]
+    },
+    "snare": {
+     "gain": 0.878,
+     "layers": [
+      {
+       "vmax": 0.55,
+       "files": [
+        "electronic/velours/snare-s1.wav",
+        "electronic/velours/snare-s2.wav",
+        "electronic/velours/snare-s3.wav"
+       ]
+      },
+      {
+       "vmax": 1,
+       "files": [
+        "electronic/velours/snare-f1.wav",
+        "electronic/velours/snare-f2.wav",
+        "electronic/velours/snare-f3.wav"
+       ]
+      }
+     ]
+    },
+    "clap": {
+     "gain": 0.832,
+     "layers": [
+      {
+       "vmax": 0.55,
+       "files": [
+        "electronic/velours/clap-s1.wav",
+        "electronic/velours/clap-s2.wav",
+        "electronic/velours/clap-s3.wav"
+       ]
+      },
+      {
+       "vmax": 1,
+       "files": [
+        "electronic/velours/clap-f1.wav",
+        "electronic/velours/clap-f2.wav",
+        "electronic/velours/clap-f3.wav"
+       ]
+      }
+     ]
+    },
+    "chh": {
+     "gain": 0.307,
+     "layers": [
+      {
+       "vmax": 0.55,
+       "files": [
+        "electronic/velours/chh-s1.wav",
+        "electronic/velours/chh-s2.wav",
+        "electronic/velours/chh-s3.wav"
+       ]
+      },
+      {
+       "vmax": 1,
+       "files": [
+        "electronic/velours/chh-f1.wav",
+        "electronic/velours/chh-f2.wav",
+        "electronic/velours/chh-f3.wav"
+       ]
+      }
+     ]
+    },
+    "ohh": {
+     "gain": 0.235,
+     "layers": [
+      {
+       "vmax": 0.55,
+       "files": [
+        "electronic/velours/ohh-s1.wav",
+        "electronic/velours/ohh-s2.wav",
+        "electronic/velours/ohh-s3.wav"
+       ]
+      },
+      {
+       "vmax": 1,
+       "files": [
+        "electronic/velours/ohh-f1.wav",
+        "electronic/velours/ohh-f2.wav",
+        "electronic/velours/ohh-f3.wav"
+       ]
+      }
+     ]
+    },
+    "tom": {
+     "gain": 0.48,
+     "layers": [
+      {
+       "vmax": 0.55,
+       "files": [
+        "electronic/velours/tom-s1.wav",
+        "electronic/velours/tom-s2.wav"
+       ]
+      },
+      {
+       "vmax": 1,
+       "files": [
+        "electronic/velours/tom-f1.wav",
+        "electronic/velours/tom-f2.wav"
+       ]
+      }
+     ]
+    },
+    "perc": {
+     "gain": 0.548,
+     "layers": [
+      {
+       "vmax": 0.55,
+       "files": [
+        "electronic/velours/perc-s1.wav",
+        "electronic/velours/perc-s2.wav"
+       ]
+      },
+      {
+       "vmax": 1,
+       "files": [
+        "electronic/velours/perc-f1.wav",
+        "electronic/velours/perc-f2.wav"
+       ]
+      }
+     ]
+    },
+    "ride": {
+     "gain": 0.175,
+     "layers": [
+      {
+       "vmax": 0.55,
+       "files": [
+        "electronic/velours/ride-s1.wav",
+        "electronic/velours/ride-s2.wav"
+       ]
+      },
+      {
+       "vmax": 1,
+       "files": [
+        "electronic/velours/ride-f1.wav",
+        "electronic/velours/ride-f2.wav"
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "basse808",
+   "name": "Trap",
+   "desc": "Grosse caisse très longue accordée en do, caisse claire claquante, charlestons brillants.",
+   "source": "Synthèse originale Zik",
+   "license": "Création Zik",
+   "voices": {
+    "kick": {
+     "gain": 0.958,
+     "layers": [
+      {
+       "vmax": 0.55,
+       "files": [
+        "electronic/basse808/kick-s1.wav",
+        "electronic/basse808/kick-s2.wav"
+       ]
+      },
+      {
+       "vmax": 1,
+       "files": [
+        "electronic/basse808/kick-f1.wav",
+        "electronic/basse808/kick-f2.wav"
+       ]
+      }
+     ]
+    },
+    "snare": {
+     "gain": 1.0,
+     "layers": [
+      {
+       "vmax": 0.55,
+       "files": [
+        "electronic/basse808/snare-s1.wav",
+        "electronic/basse808/snare-s2.wav",
+        "electronic/basse808/snare-s3.wav"
+       ]
+      },
+      {
+       "vmax": 1,
+       "files": [
+        "electronic/basse808/snare-f1.wav",
+        "electronic/basse808/snare-f2.wav",
+        "electronic/basse808/snare-f3.wav"
+       ]
+      }
+     ]
+    },
+    "clap": {
+     "gain": 0.734,
+     "layers": [
+      {
+       "vmax": 0.55,
+       "files": [
+        "electronic/basse808/clap-s1.wav",
+        "electronic/basse808/clap-s2.wav",
+        "electronic/basse808/clap-s3.wav"
+       ]
+      },
+      {
+       "vmax": 1,
+       "files": [
+        "electronic/basse808/clap-f1.wav",
+        "electronic/basse808/clap-f2.wav",
+        "electronic/basse808/clap-f3.wav"
+       ]
+      }
+     ]
+    },
+    "chh": {
+     "gain": 0.545,
+     "layers": [
+      {
+       "vmax": 0.55,
+       "files": [
+        "electronic/basse808/chh-s1.wav",
+        "electronic/basse808/chh-s2.wav",
+        "electronic/basse808/chh-s3.wav"
+       ]
+      },
+      {
+       "vmax": 1,
+       "files": [
+        "electronic/basse808/chh-f1.wav",
+        "electronic/basse808/chh-f2.wav",
+        "electronic/basse808/chh-f3.wav"
+       ]
+      }
+     ]
+    },
+    "ohh": {
+     "gain": 0.219,
+     "layers": [
+      {
+       "vmax": 0.55,
+       "files": [
+        "electronic/basse808/ohh-s1.wav",
+        "electronic/basse808/ohh-s2.wav",
+        "electronic/basse808/ohh-s3.wav"
+       ]
+      },
+      {
+       "vmax": 1,
+       "files": [
+        "electronic/basse808/ohh-f1.wav",
+        "electronic/basse808/ohh-f2.wav",
+        "electronic/basse808/ohh-f3.wav"
+       ]
+      }
+     ]
+    },
+    "tom": {
+     "gain": 0.47,
+     "layers": [
+      {
+       "vmax": 0.55,
+       "files": [
+        "electronic/basse808/tom-s1.wav",
+        "electronic/basse808/tom-s2.wav"
+       ]
+      },
+      {
+       "vmax": 1,
+       "files": [
+        "electronic/basse808/tom-f1.wav",
+        "electronic/basse808/tom-f2.wav"
+       ]
+      }
+     ]
+    },
+    "perc": {
+     "gain": 0.247,
+     "layers": [
+      {
+       "vmax": 0.55,
+       "files": [
+        "electronic/basse808/perc-s1.wav",
+        "electronic/basse808/perc-s2.wav"
+       ]
+      },
+      {
+       "vmax": 1,
+       "files": [
+        "electronic/basse808/perc-f1.wav",
+        "electronic/basse808/perc-f2.wav"
+       ]
+      }
+     ]
+    },
+    "ride": {
+     "gain": 0.217,
+     "layers": [
+      {
+       "vmax": 0.55,
+       "files": [
+        "electronic/basse808/ride-s1.wav",
+        "electronic/basse808/ride-s2.wav"
+       ]
+      },
+      {
+       "vmax": 1,
+       "files": [
+        "electronic/basse808/ride-f1.wav",
+        "electronic/basse808/ride-f2.wav"
+       ]
+      }
+     ]
+    }
+   }
+  }
+ ],
+ "instruments": [],
+ "irs": [
+  {
+   "id": "plaque",
+   "name": "Plaque",
+   "file": "ir/plaque.wav"
+  },
+  {
+   "id": "chambre",
+   "name": "Chambre",
+   "file": "ir/chambre.wav"
+  },
+  {
+   "id": "hall",
+   "name": "Hall",
+   "file": "ir/hall.wav"
+  },
+  {
+   "id": "ressort",
+   "name": "Ressort",
+   "file": "ir/ressort.wav"
+  },
+  {
+   "id": "abysse",
+   "name": "Abysse",
+   "file": "ir/abysse.wav"
+  }
+ ]
+}

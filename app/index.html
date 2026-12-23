@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Zik</title>
+<meta name="claude:search" content="Zik est une boîte à rythmes et un petit studio de musique dans le navigateur. On y compose batterie, basse, accords et mélodie, on écoute et remplace les sons, puis on exporte en WAV ou en MIDI.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600&family=Inter:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="tab-slicer.css">
+<link rel="stylesheet" href="tab-modular.css">
+<link rel="stylesheet" href="tab-code.css">
+</head>
+<body>
+<header id="top" class="top">
+  <div class="top-g top-id">
+    <span class="brand">Zik</span>
+    <input id="pname" class="field" type="text" maxlength="60" aria-label="Nom du projet" autocomplete="off">
+  </div>
+  <div class="top-g top-transport">
+    <button id="play" class="btn play" type="button" aria-label="Lecture">
+      <svg class="i-play" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M2 1l9 5-9 5z"/></svg>
+      <svg class="i-stop" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M2 2h8v8H2z"/></svg>
+      <span id="playlbl">Lecture</span>
+    </button>
+    <div class="seg" role="group" aria-label="Mode de lecture">
+      <button class="btn" type="button" data-mode="pattern">Motif</button>
+      <button class="btn" type="button" data-mode="song">Morceau</button>
+    </div>
+    <div id="status" class="status" role="status" aria-live="polite" hidden><span id="statustxt"></span><progress id="statusbar" max="1" value="0"></progress></div>
+  </div>
+  <div class="top-g">
+    <label class="lbl" for="bpm">Tempo</label>
+    <input id="bpm" class="field num" type="number" min="60" max="180" step="1" inputmode="numeric">
+    <button id="tap" class="btn" type="button" title="Tapez plusieurs fois au rythme voulu">Tap</button>
+  </div>
+  <div class="top-g">
+    <label class="lbl" for="swing">Swing</label>
+    <input id="swing" type="range" min="0" max="0.6" step="0.01">
+    <output id="swingv" class="mono" for="swing"></output>
+  </div>
+  <div class="top-g">
+    <label class="lbl" for="root">Tonalité</label>
+    <select id="root" class="select"></select>
+    <select id="scale" class="select" aria-label="Gamme"></select>
+  </div>
+  <div class="top-g top-end">
+    <canvas id="meter" width="96" height="20" aria-label="Niveau de sortie" role="img"></canvas>
+    <button id="undo" class="btn" type="button">Annuler</button>
+    <button id="redo" class="btn" type="button">Rétablir</button>
+    <button id="remark" class="btn" type="button">Une remarque ?</button>
+    <button id="settings" class="btn" type="button">Réglages</button>
+  </div>
+</header>
+<nav id="tabs" class="tabs" aria-label="Outils">
+  <div id="tablist" role="tablist"></div>
+  <button id="play2" class="btn play play-m" type="button" aria-label="Lecture ou arrêt">
+    <svg class="i-play" viewBox="0 0 12 12" width="14" height="14" aria-hidden="true"><path d="M2 1l9 5-9 5z"/></svg>
+    <svg class="i-stop" viewBox="0 0 12 12" width="14" height="14" aria-hidden="true"><path d="M2 2h8v8H2z"/></svg>
+  </button>
+  <span class="sign">byMdS</span>
+</nav>
+<main id="main"></main>
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+<script src="js/state.js"></script>
+<script src="js/library.js"></script>
+<script src="js/generator.js"></script>
+<script src="js/code.js"></script>
+<script src="js/modular.js"></script>
+<script src="js/engine.js"></script>
+<script src="js/export.js"></script>
+<script src="js/tab-slicer.js"></script>
+<script src="js/tab-modular.js"></script>
+<script src="js/tab-code.js"></script>
+<script src="js/ui.js"></script>
+</body>
+</html>
