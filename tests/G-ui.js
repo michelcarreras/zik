@@ -12,6 +12,7 @@ async function open(browser, url, opts) {
   page.on('pageerror', (e) => page.errors.push(e.message));
   page.on('console', (m) => { if (m.type() === 'error' && !/fonts\.g|Failed to load resource/.test(m.text())) page.errors.push(m.text()); });
   await page.route(/fonts\.(googleapis|gstatic)/, (r) => r.abort());
+  await page.addInitScript(() => localStorage.setItem('zik.synthview', 'cables'));   // ce test porte sur les câbles
   await page.goto(url + '/app/index.html');
   await page.evaluate(() => {          // capture l'instance jouée et le projet
     const c = Zik.modular.create;

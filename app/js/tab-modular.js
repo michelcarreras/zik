@@ -11,6 +11,13 @@
   var HELP = 'Tirez un câble d’une sortie vers une entrée. Cliquez sur un câble pour le retirer.';
   var COARSE = window.matchMedia('(pointer: coarse)');
   var PHONE = window.matchMedia('(max-width: 759px)');
+  var VIEWS = [['facade', 'Façade'], ['courbes', 'Courbes'], ['chaine', 'Chaîne'], ['carre', 'Carré'], ['cables', 'Câbles']];
+  var views;                         // toutes les vues sauf les câbles (synth-views.js)
+  function savedView() {
+    var v = null;
+    try { v = localStorage.getItem('zik.synthview'); } catch (x) { /* stockage fermé */ }
+    return VIEWS.some(function (q) { return q[0] === v; }) ? v : 'facade';
+  }
 
   var S = {
     id: DRAFT, virtual: null, sig: '', json: '', view: { x: 0, y: 0, z: 1 },
@@ -243,9 +250,73 @@
     var p = clone(pr.patch);
     var had = S.hold;
     commit('préréglage', function (e) { e.name = pr.name; e.patch = p; });
-    tidy(true);
+    tidyWhenVisible();
     if (had && audio.inst) { S.held = [{ key: 'tenu', note: pr.note }]; audio.inst.noteOn(pr.note, 0.8); lightKeys(); }
     els.help.textContent = pr.name + ' : ' + pr.desc;
+  }
+  function tidyWhenVisible() {
+    S.untidy = true;
+    if (S.mode === 'cables') tidyNow();
+  }
+  function tidyNow() {
+    if (!S.untidy || !visible) return;
+    S.untidy = false;
+    if (stored()) return tidy(true);
+    // son d'origine jamais modifié : on le range sans créer d'entrée dans l'historique
+    M().arrange(S.virtual.patch, function (m) { var x = S.mods[m.id]; return x ? x.el.offsetHeight : 240; }, Math.max(720, els.view.clientHeight * 1.75));
+    sync();
+    fit();
+  }
+
+  /* ---------------- les autres vues ---------------- */
+  // les sons qu'on peut mettre aux coins du carré
+  function cornerSources() {
+    var list = [];
+    var cur = current();
+    if (!Zik.synthModel.isSquare(cur.patch)) list.push({ ref: 'actuel', name: 'Son actuel (' + cur.name + ')', patch: cur.patch });
+    M().PRESETS.forEach(function (p) { list.push({ ref: 'r:' + p.id, name: p.name, patch: p.patch }); });
+    (project().patches || []).forEach(function (p) {
+      if (p.id !== DRAFT && !Zik.synthModel.isSquare(p.patch)) list.push({ ref: 'u:' + p.id, name: p.name, patch: p.patch });
+    });
+    // « Son actuel » n'est qu'un raccourci : dans le carré, on garde son vrai nom
+    if (list[0].ref === 'actuel') list[0] = { ref: 'actuel', name: cur.name, patch: cur.patch };
+    return list;
+  }
+  var viewCtx = {
+    id: function () { return current().id; },
+    patch: patch, label: label, knob: knob, toast: function (t) { app.toast(t); }, seqBody: seqBody, sources: cornerSources,
+    live: function (id, pid, v) { if (audio.inst) audio.inst.setParam(id, pid, v); },
+    save: function (list) {
+      var key = list.map(function (x) { return x[0] + ' ' + x[1]; }).join(' ');
+      commit('réglage ' + S.id + ' ' + key, function (e) {
+        list.forEach(function (x) { var m = modById(e.patch, x[0]); if (m) { m.params = m.params || {}; m.params[x[1]] = x[2]; } });
+      }, true);
+    },
+    edit: function (name, fn) { commit(name, function (e) { fn(e.patch); }); S.untidy = true; },
+    create: function (p) {
+      S.id = DRAFT;
+      commit('carré de sons', function (e) { e.name = 'Carré de sons'; e.patch = p; });
+      S.untidy = true;
+    }
+  };
+  function setView(mode) {
+    S.mode = mode;
+    try { localStorage.setItem('zik.synthview', mode); } catch (x) { /* stockage fermé */ }
+    els.viewbtns.forEach(function (b) {
+      var on = b.dataset.view === mode;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    var cables = mode === 'cables';
+    root.classList.toggle('mo-other', !cables);
+    els.view.hidden = !cables;
+    els.panel.hidden = cables;
+    arm(null);
+    S.sig = '';
+    if (!cables) views.show(mode);
+    els.help.textContent = cables ? HELP : views.HELP[mode];
+    sync();
+    if (cables) { tidyNow(); fit(); requestAnimationFrame(drawCables); }
   }
   function freshId() { return 'mo' + Date.now().toString(36) + (++S.serial); }
   function copyToOwn(pr) {
@@ -752,6 +823,14 @@
     fillPresets();
     els.undo.disabled = !app.history.canUndo;
     els.redo.disabled = !app.history.canRedo;
+    if (S.mode !== 'cables') {
+      // les modules de la vue câbles seront reconstruits quand on y reviendra
+      els.world.querySelectorAll('.mo-mod').forEach(function (x) { x.remove(); });
+      S.mods = {}; S.sig = '';
+      views.update();
+      refreshAudio();
+      return;
+    }
     // la structure change : on reconstruit ; sinon on met juste les valeurs à jour
     var sig = current().id + JSON.stringify([p.modules.map(function (m) { return [m.id, m.type]; }), p.cables]);
     if (sig !== S.sig) {
@@ -829,11 +908,25 @@
       g.stroke();
     }
   }
+  // grande forme d'onde de la vue Courbes
+  function drawBig() {
+    var c = S.mode === 'courbes' && views.scope();
+    if (!c) return;
+    var cs = getComputedStyle(root), g = sizeCanvas(c), W = c.clientWidth, H = c.clientHeight, i, x, s = 0, max = 0.25;
+    g.strokeStyle = cs.getPropertyValue('--hair'); g.lineWidth = 1; g.beginPath(); g.moveTo(0, H / 2); g.lineTo(W, H / 2); g.stroke();
+    if (!audio.an) return;
+    audio.an.getFloatTimeDomainData(wave);
+    for (i = 1; i < 1000; i++) if (wave[i - 1] <= 0 && wave[i] > 0) { s = i; break; }
+    for (i = 0; i < 2048; i++) max = Math.max(max, Math.abs(wave[i]));
+    g.strokeStyle = cs.getPropertyValue('--accent'); g.lineWidth = 2; g.beginPath();
+    for (x = 0; x <= W; x++) { var y = H / 2 - wave[s + Math.floor(x / W * 1000)] / max * (H / 2 - 6); if (x) g.lineTo(x, y); else g.moveTo(x, y); }
+    g.stroke();
+  }
   var lastDraw = 0;
   function frame(t) {
     raf = 0;
     if (!visible) return;
-    if (t - lastDraw > (window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 250 : 30)) { lastDraw = t; drawScope(); }
+    if (t - lastDraw > (window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 250 : 30)) { lastDraw = t; drawScope(); drawBig(); }
     raf = requestAnimationFrame(frame);
   }
 
@@ -867,8 +960,8 @@
 
     var top = h('div', { class: 'mo-tools' },
       h('div', { class: 'mo-group' }, els.preset, els.name, btn('Enregistrer', saveOwn, { title: 'Garder une copie dans Mes patchs' }), els.del),
-      h('div', { class: 'mo-group' }, els.add, btn('Ranger', function () { tidy(); }, { class: 'mo-desk' }), els.undo, els.redo),
-      h('div', { class: 'mo-group mo-desk' }, btn('−', function () { zoomAt(S.view.z / 1.2); }, { 'aria-label': 'Dézoomer', class: 'mo-sq' }), els.zoomv,
+      h('div', { class: 'mo-group' }, els.add, btn('Ranger', function () { tidy(); }, { class: 'mo-desk mo-cab' }), els.undo, els.redo),
+      h('div', { class: 'mo-group mo-desk mo-cab' }, btn('−', function () { zoomAt(S.view.z / 1.2); }, { 'aria-label': 'Dézoomer', class: 'mo-sq' }), els.zoomv,
         btn('+', function () { zoomAt(S.view.z * 1.2); }, { 'aria-label': 'Zoomer', class: 'mo-sq' }), btn('Tout voir', fit)),
       h('div', { class: 'mo-group mo-use' }, els.track, btn('Utiliser dans le morceau', useInSong, { class: 'accent' })));
 
@@ -900,12 +993,20 @@
         h('div', { class: 'mo-scopes' }, els.wave, els.spec)),
       els.keys);
 
-    root.append(top, els.help, els.view, els.armed, play);
+    els.viewbtns = VIEWS.map(function (v) {
+      return btn(v[1], function () { setView(v[0]); }, { 'data-view': v[0], 'aria-pressed': 'false' });
+    });
+    var switcher = h('div', { class: 'mo-views', role: 'group', 'aria-label': 'Façon de voir le synthé' });
+    els.viewbtns.forEach(function (b) { switcher.append(b); });
+    els.panel = h('div', { class: 'mo-panel' });
+    views = Zik.synthViews(els.panel, viewCtx);
+
+    root.append(switcher, top, els.help, els.view, els.panel, els.armed, play);
     bindView();
   }
 
   function layout() {
-    if (!root) return;
+    if (!root || !visible) return;
     if (PHONE.matches) els.world.style.transform = '';
     S.sig = '';
     sync();
@@ -931,17 +1032,14 @@
     },
     show: function () {
       visible = true;
-      S.sig = '';
-      sync();
-      // premier affichage : range le patch d'origine avec les vraies hauteurs
       if (!S.shown) {
         S.shown = true;
-        if (!stored()) {
-          var p = S.virtual.patch;
-          M().arrange(p, function (m) { var x = S.mods[m.id]; return x ? x.el.offsetHeight : 240; }, Math.max(720, els.view.clientHeight * 1.75));
-          sync();
-        }
-        fit();
+        // premier affichage : le patch d'origine sera rangé avec les vraies hauteurs
+        S.untidy = !stored();
+        setView(savedView());
+      } else {
+        S.sig = '';
+        sync();
       }
       // les polices et la mise en page peuvent encore bouger
       requestAnimationFrame(drawCables);
