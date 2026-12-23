@@ -122,6 +122,25 @@ async function scenario(browser, hostUrl, { same, downloads }) {
   });
   await step('onglet Découpe', async () => { await tab('Découpe'); return need(await frame.locator('[class^="sl-"]').count(), 'vide'); });
   await step('onglet Code', async () => { await tab('Code'); return need(await frame.locator('textarea:visible').count(), 'vide'); });
+  await step('Strudel sans unsafe-eval', async () => {
+    await frame.click('[data-lang=strudel]');
+    await frame.selectOption('select[aria-label="Charger un exemple Strudel"]', 'acid');
+    await frame.click('.co-lang:not([hidden]) .co-apply');
+    await frame.waitForFunction(() => window.__eng.playing && /joue ce texte/.test(document.querySelector('.co-lang:not([hidden]) .co-status').textContent), null, { timeout: 30000 });
+    await frame.click('.st-solo .btn:nth-child(2)');
+    const v = need(await level(), 'Strudel muet');
+    need(v > 0.05, 'Strudel trop faible ' + v);
+    // l'export reprend Strudel
+    await tab('Groovebox');
+    const before = await frame.evaluate(() => window.__saved.length);
+    await frame.click('#expwav');
+    await frame.waitForFunction(() => /Strudel est inclus|n.est pas disponible/.test(document.querySelector('#expmsg').textContent), null, { timeout: 90000 });
+    await tab('Code');
+    await frame.click('.st-stop');
+    await frame.click('[data-lang=zik]');
+    await frame.click('#play');
+    return v;
+  });
   await step('onglet Partition', async () => {
     await tab('Partition');
     await frame.waitForSelector('.sc-sys svg .vf-stavenote', { timeout: 15000 });

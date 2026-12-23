@@ -1367,9 +1367,11 @@ function buildExport() {
       await ensureAudio();
       msg.textContent = 'Calcul du fichier audio';
       const mode = ui.expSource;
-      const buffer = await engine.render(clone(P()), { mode, slot: ui.slot, loops: mode === 'song' ? 1 : ui.loops, sampleRate: 44100, tail: 2 },
+      const external = Zik.strudel ? Zik.strudel.exporter(engine) : null;
+      const buffer = await engine.render(clone(P()), { mode, slot: ui.slot, loops: mode === 'song' ? 1 : ui.loops, sampleRate: 44100, tail: 2, external },
         ratio => { bar.value = ratio; });
-      msg.textContent = await save(fileName('wav'), await Zik.export.wav(buffer, 24));
+      const done = await save(fileName('wav'), await Zik.export.wav(buffer, 24));
+      msg.textContent = done + (external ? ' Strudel est inclus dans le WAV.' : (P().strudel ? ' Strudel n\u2019est pas inclus : appliquez le code avant d\u2019exporter.' : ''));
     } catch (e) { console.warn(e); msg.textContent = 'Export impossible : ' + ((e && e.message) || 'erreur inconnue'); }
     wav.disabled = false; bar.hidden = true;
   } });
@@ -1380,6 +1382,7 @@ function buildExport() {
   return h('section', { class: 'panel', 'aria-label': 'Export' }, h('h2', { text: 'Exporter' }),
     h('div', { class: 'row' }, source, h('label', { class: 'lbl', for: 'loops', text: 'Boucles' }), loops),
     h('div', { class: 'row', style: 'margin-top:6px' }, wav, midi, btn('Projet (.json)', { id: 'expjson', onclick: exportJson })),
+    h('p', { class: 'lbl', text: 'Le WAV reprend Strudel s\u2019il est appliqué (onglet Code). Le MIDI ne contient que la groovebox.' }),
     bar, msg);
 }
 const exportJson = () => save(fileName('json'), new Blob([S.serialize(P())], { type: 'application/json' })).then(toast, e => toast(e.message));
@@ -1654,7 +1657,11 @@ function settingsPanel() {
       h('section', null, h('h3', { text: 'Affichage' }), h('div', { class: 'row' }, h('label', { class: 'lbl', for: 'theme', text: 'Thème' }), theme)),
       h('section', null, h('h3', { text: 'Audio' }), h('p', { text: latency }),
         h('div', { class: 'row' }, btn('Relancer l\u2019audio', { onclick: () => { d.close(); resetAudio(); } }), btn('Raccourcis clavier', { onclick: () => { d.close(); helpPanel(); } }))),
-      h('section', null, h('h3', { text: 'Crédits des sons' }), credits));
+      h('section', null, h('h3', { text: 'Crédits des sons' }), credits),
+      h('section', null, h('h3', { text: 'Logiciels libres' }),
+        h('p', null, 'Zik est sous licence AGPL 3.0. Le langage Strudel et le moteur de son superdough (AGPL 3.0 ou ultérieure) sont l\u2019œuvre des contributeurs de Strudel : ',
+          h('a', { href: 'https://codeberg.org/uzu/strudel', target: '_blank', rel: 'noopener noreferrer', text: 'codeberg.org/uzu/strudel' }), '.'),
+        h('p', { class: 'lbl', text: 'Aussi : VexFlow (MIT), police Bravura (SIL OFL), acorn, tonal, fraction.js et nanostores (MIT), chord-voicings (ISC).' })));
     fill(); fillCredits(); manifestReady.then(fillCredits);
   });
 }

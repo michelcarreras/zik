@@ -162,3 +162,30 @@ Erreur : la dernière version valide continue de jouer. Application à la procha
 
 ## Onglet Partition
 `app/js/score.js` (logique pure, chargeable dans node), `app/js/tab-score.js`, `app/tab-score.css`, `app/vendor/vexflow/` (VexFlow 5, chargé à la première ouverture). Il écrit dans `patterns[i].lead` ou `.bass`, comme la groovebox. Placé juste après « Groovebox ».
+
+## Strudel (second langage de l'onglet Code)
+```
+app/vendor/strudel/          strudel.js (window.ZikStrudel), worklets.js, LICENSE.js ; chargé au premier usage
+tools/strudel/, tools/build-strudel.md   construction reproductible
+app/js/strudel-run.js        Zik.strudelRun : acorn + interprète à liste blanche, sans eval ni Function (pur, testable dans node)
+app/js/strudel-examples.js   Zik.strudelExamples
+app/js/strudel-play.js       Zik.strudel : sons de Zik dans superdough, synchronisation, export
+app/js/tab-strudel.js        Zik.strudelUI : éditeur, monté par tab-code.js (interrupteur Zik / Strudel)
+tests/L-strudel.js
+```
+Projet : `strudel: string` (20 000 caractères au plus). Un tour Strudel = une mesure ; le tour 0 tombe au départ de la lecture.
+Câblage : superdough construit ses nœuds dans le contexte du moteur et sort sur `externalInput('strudel')`,
+retardé comme les pistes, puis saturation et limiteur généraux (réverbération et écho de Strudel sont ceux de superdough).
+
+API du moteur pour une source extérieure :
+```js
+engine.externalInput(name)          // GainNode avant la sortie générale ; null avant init()
+engine.onTransport(fn)              // fn({type:'start'|'step'|'stop', index, time, dur}) ; index = doubles croches depuis le départ ; renvoie le désabonnement
+engine.setExternalSolo(on)          // coupe les pistes de la groovebox sans toucher au projet
+engine.render(projet, {…, external:{solo, prepare(ctx, entrée), step(index, temps, durée), finish()}})
+Zik.addWorklet(ctx, url)            // addModule à trois essais
+```
+Sécurité : le morceau n'est jamais évalué. Seuls les noms de la liste blanche sont visibles, `constructor`, `__proto__`,
+`prototype` sont refusés, `Function.prototype.constructor` est masqué pendant l'exécution, et un budget d'étapes coupe les
+récursions. Aucun son distant (`fetch` est neutralisé dans le paquet). Limite connue : un motif volontairement démesuré
+(plusieurs `fast` enchaînés, par exemple) peut encore figer l'onglet, sans rien exposer.

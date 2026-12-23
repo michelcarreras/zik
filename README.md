@@ -7,7 +7,8 @@ Un studio de création musicale dans le navigateur, surtout pour l'électro, mai
 - **Sons** : 8 kits de batterie, 6 instruments, et tes propres fichiers.
 - **Découpe** : couper un son en tranches et les rejouer.
 - **Synthé** : relier des modules pour fabriquer un son.
-- **Code** : écrire la musique en petites lignes.
+- **Code** : écrire la musique en petites lignes, au choix dans le langage de Zik ou en [Strudel](https://strudel.cc/learn),
+  joué avec les sons de Zik, au même tempo que la groovebox et repris dans l'export WAV.
 
 Export en WAV, MIDI, SVG et MusicXML.
 
@@ -32,6 +33,8 @@ Le code est sous licence AGPL 3.0 (voir `LICENSE`).
 | Basse | Swagbass (D. Smolken, Karoryfer) | CC0 |
 | Rhodes | [jRhodes3d](https://github.com/sfzinstruments/jlearman.jRhodes3d), Jeff Learman, convertis et raccourcis | CC BY 4.0 |
 | Kits Huit, Neuf, Acier, Velours, Trap et réverbérations | Fabriqués pour Zik (`tools/render_electronic.py`) | AGPL 3.0 |
+| Langage Strudel et moteur de son superdough (`app/vendor/strudel/`) | [Strudel](https://codeberg.org/uzu/strudel), contributeurs de Strudel | AGPL 3.0 ou ultérieure |
+| Embarqués avec Strudel | acorn, @tonaljs/tonal, fraction.js, nanostores ; chord-voicings | MIT ; ISC |
 | Gravure musicale | [VexFlow](https://github.com/0xfe/vexflow), police Bravura | MIT, SIL OFL |
 
 La musique faite avec Zik appartient à la personne qui l'a faite.

@@ -78,6 +78,8 @@
   let result = null, spans = new Map(), pending = null, timer = 0, storeTimer = 0;
   let visible = false, raf = 0, lastKey = '', escaped = false, choices = [], chosen = 0, chW = 8, lineH = 22;
   const confirmed = new Set();
+  // deux langages : « Zik » (ce fichier) et « Strudel » (tab-strudel.js, construit à la première ouverture)
+  let lang = 'zik', zikView, strudelView, strudel = null, langBtns = [], tabShown = false;
 
   /* ---------- motif courant ---------- */
   function currentSlot() {
@@ -513,7 +515,13 @@
           el('code', { text: code.trim().replace(/ {2,}/g, '  ') }), el('span', { text: what }))))));
     help.open = matchMedia('(min-width:1000px)').matches;
 
-    root.append(el('div', { class: 'panel row co-bar' }, applyBtn, read, menu,
+    langBtns = [['zik', 'Zik'], ['strudel', 'Strudel']].map(([id, name]) =>
+      el('button', { type: 'button', class: 'btn', 'data-lang': id, onclick: () => setLang(id) }, name));
+    strudelView = el('div', { class: 'co-lang' });
+    zikView = el('div', { class: 'co-lang' });
+    root.append(el('div', { class: 'row co-switch' }, el('span', { class: 'lbl', text: 'Langage' }),
+      el('div', { class: 'seg', role: 'group', 'aria-label': 'Langage du code' }, ...langBtns)), zikView, strudelView);
+    zikView.append(el('div', { class: 'panel row co-bar' }, applyBtn, read, menu,
       el('label', { class: 'check co-auto' }, autoBox, 'Appliquer pendant la frappe'), slotLabel),
       el('div', { class: 'co-wrap' },
         el('div', { class: 'co-main' },
@@ -543,6 +551,24 @@
   }
 
   function show() {
+    tabShown = true;
+    setLang(Zik.strudelUI && Zik.strudelUI.readPrefs().lang === 'strudel' ? 'strudel' : 'zik', true);
+  }
+
+  function setLang(next, quiet) {
+    if (next === 'strudel' && !Zik.strudelUI) return;
+    if (lang !== next) { if (lang === 'zik') hideZik(); else if (strudel) strudel.hide(); }
+    lang = next;
+    if (!quiet) Zik.strudelUI.writePrefs({ lang });
+    zikView.hidden = lang !== 'zik';
+    strudelView.hidden = lang !== 'strudel';
+    for (const b of langBtns) { const on = b.dataset.lang === lang; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }
+    if (!tabShown) return;
+    if (lang === 'zik') showZik();
+    else { if (!strudel) strudel = Zik.strudelUI.mount(strudelView, app); strudel.show(); }
+  }
+
+  function showZik() {
     visible = true;
     refreshLists();
     const probe = el('span', { class: 'co-probe', text: '0000000000' });
@@ -555,6 +581,13 @@
   }
 
   function hide() {
+    tabShown = false;
+    if (strudel) strudel.hide();
+    hideZik();
+  }
+
+  function hideZik() {
+    if (!visible) return;
     visible = false;
     store();
     closePop();

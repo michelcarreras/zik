@@ -85,3 +85,18 @@
   .co-pop li{min-height:44px;align-items:center}
   .co-help summary,.co-item{min-height:44px}
 }
+
+/* choix du langage, barre et couleurs Strudel */
+.co-switch{gap:8px}
+.co-lang{display:flex;flex-direction:column;gap:8px;min-width:0}
+.co-lang[hidden]{display:none}
+.st-kw{color:var(--ink);font-weight:600}
+.st-volume{display:inline-flex;gap:6px;align-items:center;margin-left:auto;min-height:28px}
+.st-vol{width:120px}
+.co-help a{color:var(--ink);text-underline-offset:2px}
+@media (max-width:759px){
+  .co-bar .st-solo{flex:1 1 100%}
+  .co-bar .st-solo .btn{flex:1 1 50%}
+  .st-volume{flex:1 1 100%;margin-left:0;min-height:44px}
+  .st-vol{flex:1;width:auto}
+}

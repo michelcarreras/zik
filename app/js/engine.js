@@ -30,7 +30,7 @@ const swingOffset = (p, step, sd) => (step % 2 ? clamp(num(p.swing, 0), 0, 0.6) 
 const patternLength = (pat) => clamp((pat && pat.bars) || 1, 1, 4) * 16;
 
 /* addModule : URL directe, puis Blob, puis data: (iframe d'origine opaque, CSP) */
-let workletText = null;
+const workletTexts = new Map();
 async function addWorklet(ctx, url) {
   if (!ctx.audioWorklet) {
     throw new Error('Ce navigateur ne permet pas de produire le son (AudioWorklet absent). ' +
@@ -38,11 +38,13 @@ async function addWorklet(ctx, url) {
   }
   let last;
   try { await ctx.audioWorklet.addModule(url); return; } catch (e) { last = e; }
+  let workletText = workletTexts.get(url);
   try {
     if (!workletText) {
       const r = await fetch(url);
       if (!r.ok) throw new Error('HTTP ' + r.status);
       workletText = await r.text();
+      workletTexts.set(url, workletText);
     }
     const blob = URL.createObjectURL(new Blob([workletText], { type: 'text/javascript' }));
     try { await ctx.audioWorklet.addModule(blob); return; } finally { URL.revokeObjectURL(blob); }
@@ -58,10 +60,12 @@ async function addWorklet(ctx, url) {
 
 /* Rendu d'un synthé dans un Worker : le processeur du worklet, hors du fil audio */
 async function renderStem(url, params, events, frames, sr) {
+  let workletText = workletTexts.get(url);
   if (!workletText) {
     const r = await fetch(url);
     if (!r.ok) throw new Error('HTTP ' + r.status);
     workletText = await r.text();
+    workletTexts.set(url, workletText);
   }
   const head = 'var sampleRate, currentFrame = 0; const registry = {};\n' +
     'class AudioWorkletProcessor { constructor() { this.port = { postMessage() {} }; } }\n' +
@@ -194,7 +198,7 @@ class Stage {
 /* ------------------------------------------------------------------ graphe */
 class Graph {
   constructor(ctx, offline, onMeter, latency) {
-    this.ctx = ctx; this.offline = offline; this.synth = {}; this.strip = {};
+    this.ctx = ctx; this.offline = offline; this.synth = {}; this.strip = {}; this.latency = latency;
     this.irKey = null; this.conv = null;
     const G = (v = 1) => { const n = ctx.createGain(); n.gain.value = v; return n; };
     const F = (type, f, q = 0.707) => { const n = ctx.createBiquadFilter(); n.type = type; n.frequency.value = f; n.Q.value = q; return n; };
@@ -268,6 +272,20 @@ class Graph {
     return n;
   }
 
+  /* entrée pour une source extérieure (Strudel) : elle passe par la saturation et le limiteur de sortie,
+     retardée comme les pistes pour rester en phase avec elles */
+  external(name) {
+    this.ext = this.ext || {};
+    if (!this.ext[name]) {
+      const g = this.ctx.createGain(), d = this.ctx.createDelay(0.05);
+      d.delayTime.value = this.latency / this.ctx.sampleRate;
+      g.channelCount = 2; g.channelCountMode = 'explicit';
+      g.connect(d); d.connect(this.sum);
+      this.ext[name] = g;
+    }
+    return this.ext[name];
+  }
+
   set(param, v) {
     if (this.offline || this.first) { param.value = v; return; }
     param.setTargetAtTime(v, this.ctx.currentTime, 0.015);
@@ -279,7 +297,7 @@ class Graph {
     const solo = TRACKS.some((t) => mix[t] && mix[t].solo);
     for (const name of TRACKS) {
       const s = this.strip[name], x = mix[name] || {};
-      const audible = !x.mute && (!solo || x.solo);
+      const audible = !this.extSolo && !x.mute && (!solo || x.solo);
       this.set(s.vol.gain, audible ? fader(x.vol) : 0);
       this.set(s.pan.pan, clamp(num(x.pan, 0), -1, 1));
       this.set(s.rev.gain, Math.pow(clamp(num(x.rev, 0), 0, 1), 1.5));
@@ -619,6 +637,7 @@ class Engine {
     this._packs = new Map(); this._index = null;
     this._raw = new Map(); this._buf = new Map(); this._dec = new Map(); this._rev = new WeakMap();
     this._meter = { l: 0, r: 0, peak: 0, gr: 0 };
+    this._listeners = new Set(); this._count = 0; this._extSolo = false;
     this._held = new Map(); this._pos = []; this._kitId = null; this._slices = {};
     this.mode = 'pattern'; this.slot = 0; this.queued = null; this.chainIndex = 0; this.roll = null;
     this._watchLibrary();
@@ -659,6 +678,7 @@ class Engine {
       this._watchLibrary();
       this.graph = new Graph(ctx, false, (m) => { this._meter = m; }, this.latency.get(ctx.sampleRate));
       this.graph.mods = {};
+      this.graph.extSolo = this._extSolo;
       for (const tr of MELODIC) this.graph.makeSynth(tr, {}, []);
       this.player = new Player(this, this.graph);
       this.graph.setIR(shapeIR(ctx, null, 0.6), 'secours');
@@ -942,6 +962,22 @@ class Engine {
     return this._modChain;
   }
 
+  /* ---- sources extérieures (voir ARCHITECTURE.md) ---- */
+  /* GainNode placé avant la sortie générale ; null tant que l'audio n'est pas démarré */
+  externalInput(name) { return this.graph ? this.graph.external(name) : null; }
+  /* fn({type:'start'|'step'|'stop', index, time, dur}) ; renvoie de quoi se désabonner */
+  onTransport(fn) { this._listeners.add(fn); return () => this._listeners.delete(fn); }
+  _emit(ev) {
+    for (const fn of this._listeners) try { fn(ev); } catch (e) { console.warn(e); }
+  }
+  /* true : la groovebox se tait pendant que la source extérieure joue seule (le projet ne change pas) */
+  setExternalSolo(on) {
+    this._extSolo = !!on;
+    if (!this.graph) return;
+    this.graph.extSolo = this._extSolo;
+    if (this.project) this.graph.apply(this.project, false);
+  }
+
   /* ---- transport ---- */
   _startClock() {
     const tick = this._onTick = () => this._tick();
@@ -981,6 +1017,8 @@ class Engine {
       // le swing suit le pas réel, le contenu vient du pas répété (même parité)
       const grid = this._next + (this.roll ? swingOffset(p, this._step, sd) - swingOffset(p, step, sd) : 0);
       this.player.step(p, slot, step, grid, opts);
+      // index : doubles croches depuis le départ (16 par mesure), sans swing
+      this._emit({ type: 'step', index: this._count++, time: this._next, dur: sd });
       this._pos.push({ time: this._next + swingOffset(p, this._step, sd), step: this._step, slot, chainIndex: this.chainIndex });
       if (this._pos.length > 128) this._pos.shift();
       this._next += sd;
@@ -1005,6 +1043,8 @@ class Engine {
     this._pos = [];
     this._next = this.ctx.currentTime + 0.06;
     this.playing = true;
+    this._count = 0;
+    this._emit({ type: 'start', time: this._next });
     this._tick();
   }
 
@@ -1013,6 +1053,7 @@ class Engine {
     this.playing = false; this.queued = null; this.roll = null; this._pos = [];
     this._held.clear();
     if (this.player) this.player.stopAll();
+    this._emit({ type: 'stop' });
   }
 
   queueSlot(i) { if (this.playing && this.mode === 'pattern') this.queued = i === this.slot ? null : i; else this.slot = i; }
@@ -1161,6 +1202,8 @@ class Engine {
     const ctx = new OfflineAudioContext(2, length + skip, sr);
     await addWorklet(ctx, this.workletUrl);
     const graph = new Graph(ctx, true, null, ws);
+    const ext = opts.external || null;          // { solo, prepare(ctx, entrée), step(index, temps, durée), finish() }
+    graph.extSolo = !!(ext && ext.solo);
     graph.apply(project, true);
     // le maître est recréé avec ses réglages : pas de message de port hors ligne
     graph.master.disconnect(); graph.mStage.output.disconnect();
@@ -1181,7 +1224,12 @@ class Engine {
     const synths = new Player(this, graph); synths.only = 'synth';
     for (const [pi, s, at] of list) synths.step(project, pi, s, at, null);
     const player = new Player(this, graph); player.only = 'rest';
-    let next = 0;
+    let next = 0, extNext = 0;
+    const extFeed = async (until) => {
+      const waits = [];
+      while (ext && extNext < steps && extNext * sd < until) { waits.push(ext.step(extNext, extNext * sd, sd)); extNext++; }
+      await Promise.all(waits);
+    };
     const feed = (until) => {
       const pending = this._pendingKit; this._pendingKit = null;
       while (next < list.length && list[next][2] < until) { const [pi, s, at] = list[next++]; player.step(project, pi, s, at, null); }
@@ -1202,17 +1250,23 @@ class Engine {
       src.connect(graph.strip[tr].input); src.start(0);
     }));
     const chunk = Math.round(0.75 * sr / 128) * 128 / sr, total = ctx.length / sr;
-    feed(chunk + 0.5);
-    let failure = null;
-    for (let i = 1; i * chunk < total; i++) {
-      const at = i * chunk;
-      ctx.suspend(at).then(() => {
-        try { feed(at + chunk + 0.5); if (onProgress) onProgress(at / total); }
-        catch (e) { failure = e; }
-        ctx.resume();
-      });
+    let failure = null, full;
+    try {
+      if (ext) await ext.prepare(ctx, graph.external('strudel'));
+      feed(chunk + 0.5);
+      await extFeed(chunk + 0.5);
+      for (let i = 1; i * chunk < total; i++) {
+        const at = i * chunk;
+        ctx.suspend(at).then(async () => {
+          try { feed(at + chunk + 0.5); await extFeed(at + chunk + 0.5); if (onProgress) onProgress(at / total); }
+          catch (e) { failure = e; }
+          ctx.resume();
+        });
+      }
+      full = await ctx.startRendering();
+    } finally {
+      if (ext) ext.finish();
     }
-    const full = await ctx.startRendering();
     if (failure) throw failure;
     const out = new AudioBuffer({ numberOfChannels: 2, length, sampleRate: sr });
     for (let c = 0; c < 2; c++) out.getChannelData(c).set(full.getChannelData(c).subarray(skip, skip + length));
@@ -1222,4 +1276,5 @@ class Engine {
 }
 
 Zik.Engine = Engine;
+Zik.addWorklet = addWorklet;
 })();

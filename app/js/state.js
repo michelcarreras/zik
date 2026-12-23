@@ -99,7 +99,8 @@
       locks: { kick: false, tops: false, bass: false, chords: false, lead: false },
       patches: [],
       slicer: { sample: null, points: [], gate: true, tune: 0, decay: 1, rev: [], stretch: null },
-      code: ''
+      code: '',
+      strudel: ''
     };
   }
 
@@ -256,6 +257,7 @@
       stretch: Number.isFinite(sl.stretch) ? num(sl.stretch, 40, 300, null) : null
     };
     out.code = str(s.code, 20000, '');
+    out.strudel = str(s.strudel, 20000, '');
     return out;
   }
 
