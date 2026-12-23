@@ -159,3 +159,6 @@ Zik.code.fromProject(project, slot) -> texte     // la groovebox écrite en code
 Zik.code.EXAMPLES (au moins 6)
 ```
 Erreur : la dernière version valide continue de jouer. Application à la prochaine mesure.
+
+## Onglet Partition
+`app/js/score.js` (logique pure, chargeable dans node), `app/js/tab-score.js`, `app/tab-score.css`, `app/vendor/vexflow/` (VexFlow 5, chargé à la première ouverture). Il écrit dans `patterns[i].lead` ou `.bass`, comme la groovebox. Placé juste après « Groovebox ».

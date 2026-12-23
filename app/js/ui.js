@@ -204,7 +204,7 @@ function anchorSave(filename, blob) {
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
 /* Dans une page hébergée (window.claude), seul « downloads » peut enregistrer, et il refuse
-   .wav, .mid et .zikpack : ces fichiers partent dans un .zip sans compression. */
+   .wav, .mid, .musicxml et .zikpack : ces fichiers partent dans un .zip sans compression. */
 const HOSTED = !!(window.claude && window.claude.use);
 async function zipOne(name, blob) {
   const data = new Uint8Array(await blob.arrayBuffer()), id = new TextEncoder().encode(name);
@@ -228,7 +228,7 @@ async function save(filename, blob) {
   if (!HOSTED) { anchorSave(filename, blob); return 'Fichier prêt.'; }
   if (!downloads) throw new Error('Le téléchargement n\u2019est pas disponible dans cette vue.');
   let name = filename, data = blob;
-  if (/\.(wav|mid|zikpack)$/i.test(filename)) { name = filename.replace(/\.(\w+)$/, '-$1.zip'); data = await zipOne(filename, blob); }
+  if (/\.(wav|mid|zikpack|musicxml)$/i.test(filename)) { name = filename.replace(/\.(\w+)$/, '-$1.zip'); data = await zipOne(filename, blob); }
   try { await downloads.save({ filename: name, data }); }
   catch (e) {
     throw new Error(/declin|cancel/i.test(String((e && (e.code || e.message)) || e)) ? 'Enregistrement annulé.' : 'L\u2019enregistrement a été refusé. Réessayez dans un instant.');
@@ -1559,6 +1559,9 @@ const tabs = [
     hide() { if (auditionKit) { stop(); push(P()); } } },
   ...(Zik.tabs || [])
 ];
+/* La partition se range juste après la groovebox. */
+const score = tabs.findIndex(t => t.id === 'partition');
+if (score > 1) tabs.splice(1, 0, ...tabs.splice(score, 1));
 for (const t of tabs) {
   t.button = h('button', { type: 'button', class: 'tab', role: 'tab', id: 'tabbtn-' + t.id, 'data-tab': t.id, 'aria-selected': 'false', text: t.name, onclick: () => goTo(t.id) });
   $('#tablist').append(t.button);

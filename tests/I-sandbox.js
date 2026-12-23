@@ -122,6 +122,18 @@ async function scenario(browser, hostUrl, { same, downloads }) {
   });
   await step('onglet Découpe', async () => { await tab('Découpe'); return need(await frame.locator('[class^="sl-"]').count(), 'vide'); });
   await step('onglet Code', async () => { await tab('Code'); return need(await frame.locator('textarea:visible').count(), 'vide'); });
+  await step('onglet Partition', async () => {
+    await tab('Partition');
+    await frame.waitForSelector('.sc-sys svg .vf-stavenote', { timeout: 15000 });
+    const fonts = await frame.evaluate(() => [...document.fonts].filter((f) => /Bravura/.test(f.family)).map((f) => f.status));
+    need(fonts.includes('loaded'), 'police musicale non chargée : ' + fonts);
+    const before = await frame.evaluate(() => window.__saved.length);
+    if (downloads) {
+      await frame.click('#sc-svg'); await frame.click('#sc-xml');
+      await frame.waitForFunction((n) => window.__saved.length >= n + 2, before, { timeout: 15000 });
+      return await frame.evaluate((n) => window.__saved.slice(n).map((x) => x.filename).join(', '), before);
+    }
+  });
   await step('CSP', async () => { const v = await frame.evaluate(() => window.__csp); return v.length ? [...new Set(v)] : 'aucune violation'; });
   await ctx.close();
   const ok = !errors.length && !Object.values(results).includes(false);
