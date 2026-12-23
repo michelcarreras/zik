@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Appelé par la mise en ligne. Les journaux du dépôt sont publics :
+# aucun nom de fichier du serveur ne doit y apparaître.
+set -euo pipefail
+
+: "${FTP_SERVER:?secret FTP_SERVER absent}" "${FTP_USER:?secret FTP_USER absent}" "${LFTP_PASSWORD:?secret FTP_PASSWORD absent}"
+host="${FTP_SERVER#*://}"
+host="${host%%/*}"
+
+ftp() {
+  lftp --env-password -u "$FTP_USER" -e "set cmd:fail-exit true; set ftp:ssl-force true; set ftp:ssl-protect-data true; set net:max-retries 2; set net:timeout 30; $1; bye" "$host"
+}
+
+fail() { echo "::error::$1"; exit 1; }
+
+# 1. Trouver le dossier zik, sans rien écrire
+here=$(ftp "pwd" | sed 's#/*$##')
+root=$(ftp "cls -1") || fail "Connexion FTP impossible."
+if grep -Eqx '(\./)?zik/?' <<<"$root"; then
+  target="zik"
+elif [[ "$here" == */zik ]]; then
+  target="."
+else
+  fail "Dossier zik introuvable à la racine de ce compte FTP. Rien n'a été envoyé."
+fi
+
+# 2. Refuser d'écrire par-dessus un autre site
+inside=$(ftp "cls -1 -a $target" | sed 's#^.*/\([^/]\+/\?\)$#\1#; s#/$##' | grep -vxE '\.|\.\.|' || true)
+ours=$( (ls -A dist; echo .ovhconfig) | sort -u)
+foreign=$(comm -23 <(sort -u <<<"$inside") <(echo "$ours") | grep -c . || true)
+echo "::notice::Dossier zik trouvé ($([[ $target == . ]] && echo 'racine du compte' || echo 'sous-dossier')), $(grep -c . <<<"$inside" || true) élément(s) présent(s), dont $foreign étranger(s) à Zik."
+[[ "$foreign" == "0" ]] || fail "Le dossier zik contient des fichiers qui ne viennent pas de Zik. Rien n'a été envoyé."
+
+# 3. Envoyer : les paquets de sons seulement s'ils ont changé de taille, le reste à chaque fois
+ftp "mkdir -p -f $target/samples/packs" >/dev/null
+ftp "mirror -R --ignore-time --parallel=2 dist/samples/packs $target/samples/packs"
+ftp "mirror -R --transfer-all --parallel=3 --exclude-glob samples/packs/*.wav --exclude-glob samples/packs/*.mp3 dist $target"
+
+# 4. Vérifier que tout est arrivé
+remote=$(ftp "find $target" | sed "s#^\./##; s#^$target/##" | sed 's#^\./##')
+missing=0
+while read -r f; do grep -qxF "$f" <<<"$remote" || missing=$((missing + 1)); done < <(cd dist && find . -type f | sed 's#^\./##')
+[[ "$missing" == "0" ]] || fail "$missing fichier(s) manquant(s) après l'envoi."
+echo "::notice::Mise en ligne terminée : $(find dist -type f | wc -l) fichiers."

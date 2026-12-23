@@ -25,6 +25,10 @@ Site statique, sans étape de construction : servir le dossier `app/`.
 `python3 tools/pack.py` produit `dist/`, la version à mettre en ligne, avec les samples regroupés par kit.
 L'organisation du code est décrite dans `ARCHITECTURE.md`.
 
+## Mise en ligne
+
+Chaque envoi sur `main` qui touche le site déclenche `.github/workflows/mise-en-ligne.yml`, qui dépose `dist/` dans le dossier `zik` de l'hébergement. Secrets du dépôt : `FTP_SERVER`, `FTP_USER`, `FTP_PASSWORD`. Rien n'est supprimé sur le serveur.
+
 ## Licences
 
 Le code est sous licence AGPL 3.0 (voir `LICENSE`).

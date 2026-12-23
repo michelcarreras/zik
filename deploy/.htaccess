@@ -1,0 +1,14 @@
+# Zik : HTTPS obligatoire (le son, le micro et le MIDI l'exigent) et mises à jour vues tout de suite
+<IfModule mod_rewrite.c>
+RewriteEngine On
+RewriteCond %{HTTPS} off
+RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+</IfModule>
+<IfModule mod_headers.c>
+<FilesMatch "\.(html|js|css|json)$">
+Header set Cache-Control "no-cache"
+</FilesMatch>
+<FilesMatch "\.(wav|mp3)$">
+Header set Cache-Control "public, max-age=86400"
+</FilesMatch>
+</IfModule>
