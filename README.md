@@ -1,0 +1,39 @@
+# Zik
+
+Un studio de création musicale dans le navigateur, surtout pour l'électro, mais pas seulement. Rien à installer.
+
+- **Groovebox** : batterie, basse, accords et mélodie sur une grille de pas, avec un générateur qui relance ce qu'on n'a pas verrouillé.
+- **Partition** : la mélodie sur une vraie portée, en clé de sol.
+- **Sons** : 8 kits de batterie, 6 instruments, et tes propres fichiers.
+- **Découpe** : couper un son en tranches et les rejouer.
+- **Synthé** : relier des modules pour fabriquer un son.
+- **Code** : écrire la musique en petites lignes.
+
+Export en WAV, MIDI, SVG et MusicXML.
+
+## Lancer le site
+
+Site statique, sans étape de construction : servir le dossier `app/`.
+
+    python3 -m http.server --directory app
+
+`python3 tools/pack.py` produit `dist/`, la version à mettre en ligne, avec les samples regroupés par kit.
+L'organisation du code est décrite dans `ARCHITECTURE.md`.
+
+## Licences
+
+Le code est sous licence AGPL 3.0 (voir `LICENSE`).
+
+| Élément | Source | Licence |
+|---|---|---|
+| Kits Club, Rouillé, Poussière | Virtuosity Drums (Versilian Studios), Big Rusty Drums (Karoryfer), VCSL | CC0 |
+| Piano, vibraphone, kalimba | VCSL (Versilian Studios) | CC0 |
+| Cordes | VSCO 2 Community Edition | CC0 |
+| Basse | Swagbass (D. Smolken, Karoryfer) | CC0 |
+| Rhodes | [jRhodes3d](https://github.com/sfzinstruments/jlearman.jRhodes3d), Jeff Learman, convertis et raccourcis | CC BY 4.0 |
+| Kits Huit, Neuf, Acier, Velours, Trap et réverbérations | Fabriqués pour Zik (`tools/render_electronic.py`) | AGPL 3.0 |
+| Gravure musicale | [VexFlow](https://github.com/0xfe/vexflow), police Bravura | MIT, SIL OFL |
+
+La musique faite avec Zik appartient à la personne qui l'a faite.
+
+byMdS
