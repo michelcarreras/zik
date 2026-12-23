@@ -123,8 +123,12 @@
 
   const ACC = { '-2': 'bb', '-1': 'b', 0: 'n', 1: '#', 2: '##' };
 
-  /* Mesures : [{items:[{rest, start (pas dans la mesure), len, src, midi, sp, acc, tie, cont}]}] */
-  function notate(lead, bars, key) {
+  /* Décalage entre hauteur écrite et hauteur entendue : la basse s'écrit une octave plus haut. */
+  const octaveOf = clef => clef === 'bass' ? 12 : 0;
+
+  /* Mesures : [{items:[{rest, start (pas dans la mesure), len, src, midi, sp, acc, tie, cont}]}]
+     midi est la hauteur entendue, sp la note écrite (midi + shift). */
+  function notate(lead, bars, key, shift = 0) {
     const list = events(lead, bars * 16), out = [];
     let i = 0;
     for (let b = 0; b < bars; b++) {
@@ -138,7 +142,7 @@
           for (const v of split(at - from, end - at, true)) { items.push({ rest: true, start: at - from, len: v }); at += v; }
           continue;
         }
-        const end = Math.min(to, e.s + e.len), sp = spell(e.n, key);
+        const end = Math.min(to, e.s + e.len), sp = spell(e.n + shift, key);
         for (const v of split(at - from, end - at, false)) {
           const cont = at > e.s, id = diatonic(sp);
           let acc = null;
@@ -158,13 +162,13 @@
   }
 
   /* Retour : notation vers les 64 pas. */
-  function decode(measures) {
+  function decode(measures, shift = 0) {
     const lead = new Array(64).fill(null);
     let cur = null;
     measures.forEach((m, b) => {
       for (const it of m.items) {
         if (it.rest) { cur = null; continue; }
-        const midi = midiOf(it.sp.letter, it.sp.alter, it.sp.octave);
+        const midi = midiOf(it.sp.letter, it.sp.alter, it.sp.octave) - shift;
         if (it.cont && cur) cur.len += it.len;
         else lead[b * 16 + it.start] = cur = { n: midi, len: it.len };
       }
@@ -234,12 +238,13 @@
       '<part id="P1">'];
     let number = 0;
     o.patterns.forEach((pat, pi) => {
-      const measures = notate(pat.lead, pat.bars, key);
+      const measures = notate(pat.lead, pat.bars, key, octaveOf(o.clef));
       measures.forEach((m, b) => {
         x.push('<measure number="' + (++number) + '">');
         if (number === 1) {
           x.push('<attributes><divisions>4</divisions><key><fifths>' + key.fifths + '</fifths><mode>' + mode + '</mode></key>' +
-            '<time><beats>4</beats><beat-type>4</beat-type></time><clef>' + (o.clef === 'bass' ? '<sign>F</sign><line>4</line>' : '<sign>G</sign><line>2</line>') + '</clef></attributes>');
+            '<time><beats>4</beats><beat-type>4</beat-type></time><clef>' + (o.clef === 'bass' ? '<sign>F</sign><line>4</line>' : '<sign>G</sign><line>2</line>') + '</clef>' +
+            (o.clef === 'bass' ? '<transpose><diatonic>0</diatonic><chromatic>0</chromatic><octave-change>-1</octave-change></transpose>' : '') + '</attributes>');
           x.push('<direction placement="above"><direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>' + Math.round(o.bpm) +
             '</per-minute></metronome></direction-type><sound tempo="' + Math.round(o.bpm) + '"/></direction>');
         }
@@ -275,6 +280,6 @@
     return x.join('\n');
   }
 
-  Zik.score = { LP, VALUES, keyInfo, spell, midiOf, diatonic, nameFr, shortFr, allowed, split, durationFr, events, notate, decode, alterAt, beamGroups, erase, place, musicXML };
+  Zik.score = { LP, VALUES, octaveOf, keyInfo, spell, midiOf, diatonic, nameFr, shortFr, allowed, split, durationFr, events, notate, decode, alterAt, beamGroups, erase, place, musicXML };
   if (typeof module !== 'undefined') module.exports = Zik.score;
 })();

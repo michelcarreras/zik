@@ -170,20 +170,22 @@ def crush(x, bits=6, rate=33000.0):
 # ---------------------------------------------------------------- voix
 # Chaque fonction reçoit v (0 = couche douce, 1 = forte), rng, et j(x) = petite variation.
 def k_huit(v, rng, j):
-    t = T(1.15)
-    f = 50 * j(.003) * (1 + (0.8 + 0.7 * v) * ex(t, 0.0016) + 0.10 * ex(t, 0.035))
-    body = sine(f, t) * ex(t, (0.17 + 0.05 * v) * j(.02))
+    # grave court et lisible sur petites enceintes : fondamentale vers 58 Hz,
+    # glissé plus long à travers 60-120 Hz, harmoniques de saturation, rien sous 35 Hz
+    t = T(0.6)
+    f = 57 * j(.003) * (1 + (0.7 + 0.6 * v) * ex(t, 0.0025) + 0.75 * ex(t, 0.028))
+    body = sine(f, t) * ex(t, (0.095 + 0.025 * v) * j(.02))
     click = lp((t < 0.0009).astype(float), 2500 + 2500 * v)
     click += 0.25 * lp(noise(t, rng), 3000) * ex(t, 0.0015)
     x = norm(body) + (0.18 + 0.2 * v) * norm(click)
-    x = sat(x, 1.1 + 0.7 * v, 0.22)
-    x = biquad(x, 'peak', 110, 1.5, 0.9)
-    x = biquad(x, 'peak', 320, -2.5, 1.0)
-    return lp(hp(parcomp(x, 0.2), 22), 9000 if v else 3000)
+    x = sat(x, 1.6 + 0.9 * v, 0.22)
+    x = biquad(x, 'peak', 100, 3.0, 0.9)
+    x = biquad(x, 'peak', 320, -1.5, 1.0)
+    return lp(hp(punch(parcomp(x, 0.2), 1.5), 38, 4), 9000 if v else 3000)
 
 def k_neuf(v, rng, j):
     t = T(0.55)
-    f = 48.5 * j(.004) + (130 + 75 * v) * ex(t, 0.011) + 28 * ex(t, 0.055)
+    f = 54 * j(.004) + (130 + 75 * v) * ex(t, 0.011) + 34 * ex(t, 0.055)
     body = 0.75 * sine(f, t, 0.02) + 0.25 * tri(f, t, 0.02)
     body *= np.where(t < 0.025, 1, ex(t - 0.025, 0.105 * j(.03)))
     click = bp(noise(t, rng), 900, 7000) * ex(t, 0.0018) + 3 * lp((t < 0.0006).astype(float), 6000)
@@ -192,7 +194,7 @@ def k_neuf(v, rng, j):
     x = biquad(x, 'peak', 90, 2.0, 1.0)
     x = biquad(x, 'peak', 380, -3.5, 1.0)
     x = biquad(x, 'peak', 3600, 2.0 + 2 * v, 1.0)
-    return lp(hp(punch(parcomp(x, 0.25), 1.5), 25), 11000 if v else 3500)
+    return lp(hp(punch(parcomp(x, 0.25), 1.5), 35, 4), 11000 if v else 3500)
 
 def k_acier(v, rng, j):
     t = T(0.55)
@@ -213,14 +215,14 @@ def k_acier(v, rng, j):
 
 def k_velours(v, rng, j):
     t = T(0.65)
-    f = 51 * j(.003) + (55 + 40 * v) * ex(t, 0.016) + 40 * ex(t, 0.003)
+    f = 60 * j(.003) + (55 + 40 * v) * ex(t, 0.016) + 40 * ex(t, 0.003)
     body = sine(f, t, 0.03) * ex(t, (0.12 + 0.025 * v) * j(.02))
     click = lp(noise(t, rng), 2200) * ex(t, 0.0022) + 2 * lp((t < 0.0008).astype(float), 2000)
     x = norm(body) + (0.10 + 0.12 * v) * norm(click)
     x = sat(x, 1.0 + 0.5 * v, 0.15)
-    x = biquad(x, 'lowshelf', 90, 1.5)
+    x = biquad(x, 'peak', 100, 2.0, 1.0)
     x = biquad(x, 'peak', 280, -1.5, 1.0)
-    return hp(lp(parcomp(x, 0.2), 6000 if v else 2000), 24)
+    return hp(lp(parcomp(x, 0.2), 6000 if v else 2000), 35, 4)
 
 def k_basse808(v, rng, j):
     t = T(2.15)
@@ -482,7 +484,7 @@ def make_ride(kit):
     return f
 
 KITS = {
-    'huit': ('Huit', 'Esprit boîte analogique de 1980 : grave long et rond, percussions sèches.'),
+    'huit': ('Huit', 'Esprit boîte analogique de 1980 : grave rond et court, percussions sèches.'),
     'neuf': ('Neuf', 'Esprit hybride house et techno de 1983 : grosse caisse nerveuse, métal granuleux.'),
     'acier': ('Acier', 'Techno industrielle : grosse caisse saturée et propre dans le grave, métal dur.'),
     'velours': ('Velours', 'Deep house et électronica : sons ronds, aérés et chauds.'),

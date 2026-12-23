@@ -18,7 +18,8 @@
 <header id="top" class="top">
   <div class="top-g top-id">
     <span class="brand">Zik</span>
-    <input id="pname" class="field" type="text" maxlength="60" aria-label="Nom du projet" autocomplete="off">
+    <label class="lbl" for="pname">Morceau :</label>
+    <input id="pname" class="field" type="text" maxlength="60" aria-label="Nom du morceau" autocomplete="off" spellcheck="false" placeholder="Nom du morceau">
   </div>
   <div class="top-g top-transport">
     <button id="play" class="btn play" type="button" aria-label="Lecture">
@@ -27,8 +28,8 @@
       <span id="playlbl">Lecture</span>
     </button>
     <div class="seg" role="group" aria-label="Mode de lecture">
-      <button class="btn" type="button" data-mode="pattern">Motif</button>
-      <button class="btn" type="button" data-mode="song">Morceau</button>
+      <button class="btn" type="button" data-mode="pattern" title="Motif : la boucle affichée (A, B, C ou D) tourne seule">Motif</button>
+      <button class="btn" type="button" data-mode="song" title="Morceau : les motifs s’enchaînent dans l’ordre choisi">Morceau</button>
     </div>
     <div id="status" class="status" role="status" aria-live="polite" hidden><span id="statustxt"></span><progress id="statusbar" max="1" value="0"></progress></div>
   </div>
@@ -37,7 +38,7 @@
     <input id="bpm" class="field num" type="number" min="60" max="180" step="1" inputmode="numeric">
     <button id="tap" class="btn" type="button" title="Tapez plusieurs fois au rythme voulu">Tap</button>
   </div>
-  <div class="top-g">
+  <div class="top-g" title="Swing : retarde un coup sur deux, pour balancer le rythme">
     <label class="lbl" for="swing">Swing</label>
     <input id="swing" type="range" min="0" max="0.6" step="0.01">
     <output id="swingv" class="mono" for="swing"></output>
@@ -51,6 +52,7 @@
     <canvas id="meter" width="96" height="20" aria-label="Niveau de sortie" role="img"></canvas>
     <button id="undo" class="btn" type="button">Annuler</button>
     <button id="redo" class="btn" type="button">Rétablir</button>
+    <button id="help" class="btn" type="button" aria-label="Aide : premiers pas" title="Premiers pas">?</button>
     <button id="remark" class="btn" type="button">Une remarque ?</button>
     <button id="settings" class="btn" type="button">Réglages</button>
   </div>

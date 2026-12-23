@@ -63,7 +63,8 @@ function hooks(refuse) {
   await page.keyboard.press('Escape');
   ok(await cell('kick', 0).evaluate(e => e.classList.contains('prob') && e.querySelectorAll('.subs i').length === 3 && e.querySelector('.cond').textContent === '2:4'), 'le pas montre ses détails');
   await cell('snare', 4).focus(); await page.keyboard.press('r');
-  ok(await page.locator('dialog .st-rolls .btn:focus').count() === 1, 'touche R : panneau sur le roulement');
+  /* le focus est posé après l'ouverture du panneau : on l'attend */
+  ok(await page.locator('dialog .st-rolls .btn:focus').waitFor({ timeout: 5000 }).then(() => true, () => false), 'touche R : panneau sur le roulement');
   await page.locator('.st-rolls .btn').nth(3).click(); await page.keyboard.press('Escape');
   await cell('chh', 2).scrollIntoViewIfNeeded();
   const box = await cell('clap', 4).boundingBox();
@@ -76,7 +77,8 @@ function hooks(refuse) {
   await page.locator('#st-p').fill('30'); await page.keyboard.press('Escape'); await page.click('#stepmode');
   const note = page.locator('#lane .note').first();
   await note.scrollIntoViewIfNeeded();
-  await note.click({ button: 'right' });
+  await note.click();
+  await page.click('#notedetail');
   ok(await page.locator('dialog .st-rolls').count() === 0 && await page.locator('dialog #st-p').count() === 1, 'note : chance sans roulement');
   await page.locator('#st-p').fill('40'); await page.keyboard.press('Escape');
   ok(await page.locator('#lane .note.prob').count() === 1, 'la note montre sa chance');

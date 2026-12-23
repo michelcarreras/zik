@@ -1,0 +1,52 @@
+# Zik : consignes pour les sessions d'IA
+
+Studio de musique dans le navigateur. **N'ouvre que les fichiers concernés** : trouve l'endroit par recherche ciblée (`grep -n`), lis seulement la zone utile, ne relis pas tout le code. Détails (format du projet, API, moteur) dans `ARCHITECTURE.md`.
+
+## Règles
+- Site statique sans build : scripts classiques (pas de modules ES), une IIFE par fichier sur `window.Zik`, ordre des `<script>` dans `app/index.html`.
+- Interface et commentaires en français naturel, **jamais de tiret long**. Design sobre (variables CSS de `style.css`, un seul accent rouge, pas de dégradés ni d'icônes décoratives).
+- Ordinateur d'abord : la version téléphone est abandonnée.
+- Code sous AGPL 3.0. Toute licence de sample doit être vérifiée à la source avant ajout, puis notée dans `README.md`.
+- Jamais d'`eval` ni de `Function`.
+- Tout le code est écrit par des sous-agents Sonnet ; le coordinateur planifie et décide.
+
+## Fichiers (`app/js/`)
+- `ui.js` : coque, onglets, raccourcis, aide, groovebox, onglet Sons, console, réenregistrement.
+- `state.js` : modèle du projet, préréglages, validation, annuler/rétablir, sauvegarde, détails des pas.
+- `generator.js` : générateur de boucles par style.
+- `engine.js` : moteur audio, séquenceur, rendu hors ligne.
+- `worklets.js` : synthé `zik-synth`, compresseur, limiteur.
+- `export.js` : fichiers WAV et MIDI.
+- `library.js` : sons de l'utilisateur (IndexedDB, `.zikpack`).
+- `tab-slicer.js` : onglet Découpe.
+- `stretch.js` : calage de durée sans changer la hauteur.
+- `modular.js` / `tab-modular.js` : son du synthé modulaire / onglet Synthé.
+- `synth-model.js`, `synth-views.js` : vues du synthé (viennent d'une autre branche, à chercher s'ils sont présents).
+- `code.js` / `tab-code.js` : langage Zik / onglet Code.
+- `strudel-run.js`, `strudel-play.js`, `tab-strudel.js`, `strudel-examples.js` : interprète, son, éditeur, exemples Strudel.
+- `score.js` / `tab-score.js` : logique de la partition / onglet Partition.
+- `midi.js` : clavier MIDI.
+
+Ailleurs : `app/style.css` et `app/tab-*.css` (apparence), `app/samples/` (sons et `manifest-*.json`), `app/vendor/` (Strudel, VexFlow, ne pas modifier à la main), `tools/` (fabrication des sons, de Strudel, `pack.py`), `deploy/` (envoi), `dist/` (généré, ne pas modifier).
+
+## Où travailler
+- Raccourci, bouton, grille, dialogue, aide : `ui.js` (+ `style.css`).
+- Son, mixage, effets, export audio : `engine.js`, `worklets.js`.
+- Nouvelle donnée dans un projet : `state.js` d'abord (validation).
+- Rythmes et styles : `generator.js`. Sons et kits : `tools/build_acoustic.py`, `tools/render_electronic.py`, manifestes.
+- Un onglet : son `tab-*.js`, sa feuille CSS et son fichier de logique.
+
+## Essais (ne lancer que les suites concernées)
+`node tests/<fichier>` (Playwright : `/opt/node-tools`), `python3 -I tests/<fichier>.py`.
+- Interface générale et groovebox : `E-test.js`, `N-ui.js`, `M-app.js` (détails des pas, MIDI, calage, réenregistrement).
+- Projet et générateur : `D-test.mjs`, `M-steps.mjs`. Étirement : `M-stretch.mjs`.
+- Moteur : `C-run.js` (filtre possible), `C-bench.js`. Niveaux et stéréo : `O-mix.js`.
+- Découpe et bibliothèque : `F-app.js`, `F-ui.js`, `F-library.js`, `F-onsets.js`.
+- Synthé : `G-audio.js`, `G-ui.js`. Code : `H-code.js`, `H-ui.js`. Strudel : `L-strudel.js` (`--node` : interprète seul).
+- Partition : `K-score.mjs`, `K-ui.js`.
+- Sons : `A-check.py` (acoustiques), `B-check.py` (électroniques), `J-packs.py` (après `tools/pack.py`). Hébergement en iframe et CSP : `I-sandbox.js`.
+
+Dans les essais d'interface, attendre un élément ou un focus posé en différé (`waitFor`) au lieu de le compter aussitôt.
+
+## Mise en ligne
+Un envoi sur `main` touchant `app/`, `deploy/`, `tools/pack.py` ou le workflow déclenche `.github/workflows/mise-en-ligne.yml` : `tools/pack.py` produit `dist/` à partir d'`app/`, puis `deploy/envoyer.sh` l'envoie (FTPS, sinon SFTP) sur zik.tarkalys.com. **Dépôt public : ne jamais écrire dans les journaux un nom de fichier du serveur.**

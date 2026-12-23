@@ -136,7 +136,7 @@ const demo = () => Zik.app.history.commit('demo', p => {
   await page.evaluate(() => Zik.app.history.commit('basse vide', p => { p.patterns.forEach(q => { q.bass = Array(64).fill(null); }); p.root = 0; p.scale = 'major'; }));
   await page.waitForTimeout(150);
   await click(0, D('G', 2), 0);
-  await same([[0, 43, 4]], 'clé de fa pour la basse : sol 2 sur la première ligne', 0, 'bass');
+  await same([[0, 31, 4]], 'clé de fa 8vb : sol écrit sur la première ligne, entendu une octave plus bas', 0, 'bass');
   await page.click('.sc-bar .btn:text-is("Mélodie")'); await page.click('.sc-bar .btn:text-is("Motif")');
   await page.evaluate(demo); await page.waitForTimeout(200);
 

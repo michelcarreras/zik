@@ -10,8 +10,16 @@ const TRACKS = ['drums', 'bass', 'chords', 'lead', 'slices'];
 const POLY_SMP = 24;
 const SCRIPT = (document.currentScript && document.currentScript.src) || '';
 
+/* Placement fixe des voix de batterie : grosse caisse, claire et clap au centre */
+const DRUM_PAN = { chh: 0.28, ohh: 0.28, perc: -0.45, ride: 0.45, tom: -0.18 };
+/* Élargissement par décorrélation : passe-haut (Hz) et dose par piste. Le côté est ajouté à gauche
+   et retiré à droite : la somme mono est inchangée. La basse et les découpes restent au centre. */
+const WIDEN_HP = { drums: 1800, chords: 350, lead: 500 };
+const WIDTH = { drums: 0.24, chords: 0.48, lead: 0.4 };
+const STYLE_WIDTH = { ambient: { drums: 0.15, chords: 0, lead: 0, rev: 0.45 } };
+
 /* Réglages de niveau (mesurés sur les kits et presets fournis) */
-const LEVEL = { master: 1.12, drums: 1, bass: 0.9, chords: 0.65, lead: 1, slices: 1, sample: 1.3, slice: 0.9 };
+const LEVEL = { master: 1.33, drums: 1, bass: 0.9, chords: 0.65, lead: 1, slices: 1, sample: 1.3, slice: 0.9 };
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const num = (v, d) => (typeof v === 'number' && isFinite(v) ? v : d);
@@ -224,7 +232,18 @@ class Graph {
 
     // réverbération : passe-haut, pré-délai, convolution
     this.revIn = G(1); this.revPre = ctx.createDelay(0.1); this.revPre.delayTime.value = 0.015;
-    this.revRet = G(0.9); this.revRet.connect(this.sum);
+    this.revRet = G(0.9);
+    // largeur du retour : 1 = telle quelle, moins = canaux mélangés (nappes d'ambient)
+    const split = ctx.createChannelSplitter(2), join = ctx.createChannelMerger(2);
+    this.revRet.channelCount = 2; this.revRet.channelCountMode = 'explicit';
+    this.revRet.connect(split);
+    this.revDirect = []; this.revCross = [];
+    for (let c = 0; c < 2; c++) {
+      const d = G(1), x = G(0);
+      split.connect(d, c); d.connect(join, 0, c); split.connect(x, c); x.connect(join, 0, 1 - c);
+      this.revDirect.push(d); this.revCross.push(x);
+    }
+    join.connect(this.sum);
     chain(this.revIn, F('highpass', 220, 0), this.revPre);
 
     // délai ping-pong filtré et légèrement saturé dans la boucle
@@ -257,9 +276,42 @@ class Graph {
         chain(s.stage.output, s.glue, s.cut);
       } else s.stage.output.connect(s.cut);
       chain(s.cut, s.duck, s.pan, s.vol, this.tracks);
+      if (WIDEN_HP[name]) s.wide = this.widener(s.pan, s.vol, WIDEN_HP[name], name === 'lead' ? 1 : 0);
       chain(s.vol, s.rev, this.revIn);
       chain(s.vol, s.dly, this.dlyIn);
     }
+  }
+
+  /* côté = copie mono filtrée, déphasée par des passe-tout et légèrement retardée */
+  widener(from, to, freq, variant) {
+    const ctx = this.ctx, mono = ctx.createGain();
+    mono.channelCount = 1; mono.channelCountMode = 'explicit';
+    from.connect(mono);
+    let last = mono;
+    const add = (type, f, q) => { const n = ctx.createBiquadFilter(); n.type = type; n.frequency.value = f; n.Q.value = q; last.connect(n); last = n; };
+    add('highpass', freq, 0); add('highpass', freq, 0);
+    for (const f of variant ? [820, 2100, 5200] : [610, 1500, 3900]) add('allpass', f, 0.9);
+    const delay = ctx.createDelay(0.05); delay.delayTime.value = variant ? 0.0113 : 0.0087;
+    const amount = ctx.createGain(), inv = ctx.createGain(), merge = ctx.createChannelMerger(2);
+    amount.gain.value = 0; inv.gain.value = -1;
+    last.connect(delay); delay.connect(amount);
+    amount.connect(merge, 0, 0); amount.connect(inv); inv.connect(merge, 0, 1);
+    merge.connect(to);
+    return amount;
+  }
+
+  /* entrée d'une voix de batterie, à sa place dans l'image stéréo */
+  drumInput(voice) {
+    const pan = DRUM_PAN[voice], input = this.strip.drums.input;
+    if (!pan) return input;
+    this.voicePan = this.voicePan || {};
+    if (!this.voicePan[voice]) {
+      const n = this.ctx.createStereoPanner();
+      n.channelCount = 2; n.channelCountMode = 'explicit';     // gain unité au centre, même pour un son mono
+      n.pan.value = pan; n.connect(input);
+      this.voicePan[voice] = n;
+    }
+    return this.voicePan[voice];
   }
 
   makeSynth(track, params, events) {
@@ -308,6 +360,16 @@ class Graph {
       s.stage.set(d);
       if (name === 'drums') this.set(s.parGain.gain, 0.16 + 0.4 * d);
     }
+    // largeur selon le style ; un son déjà large par l'unisson est moins élargi
+    const w = Object.assign({ rev: 1 }, WIDTH, STYLE_WIDTH[p.style]);
+    for (const name of TRACKS) {
+      const s = this.strip[name];
+      if (!s.wide) continue;
+      const q = p.params && p.params[name], sound = String((p.sound && p.sound[name]) || '');
+      const native = q && !/^(smp|user|mod):/.test(sound) && q.uni > 1 ? clamp(num(q.width, 0), 0, 1) : 0;
+      this.set(s.wide.gain, w[name] * (1 - 0.4 * native));
+    }
+    for (let c = 0; c < 2; c++) { this.set(this.revDirect[c].gain, (1 + w.rev) / 2); this.set(this.revCross[c].gain, (1 - w.rev) / 2); }
     const sd = stepDuration(p);
     const beats = { '1/4': 4, '1/8d': 3, '1/8': 2, '1/16': 1 }[fx.dlyTime] || 3;
     this.set(this.dL.delayTime, Math.min(2.9, beats * sd));
@@ -422,7 +484,7 @@ class Player {
 
   drum(p, voice, vel, t, opts) {
     if (this.only === 'synth') return null;
-    const E = this.engine, vp = (p.voices && p.voices[voice]) || {}, dest = (opts && opts.dest) || this.g.strip.drums.input;
+    const E = this.engine, vp = (p.voices && p.voices[voice]) || {}, dest = (opts && opts.dest) || this.g.drumInput(voice);
     vel = clamp(vel, 0, 1);
     if (!vel) return null;
     let buf = null, gain = 1;

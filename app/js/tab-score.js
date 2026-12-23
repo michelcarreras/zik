@@ -8,7 +8,7 @@
   const VENDOR = 'vendor/vexflow/vexflow-bravura.js';
   const LETTERS = 'ABCD';
   const TOP = { treble: 38, bass: 26 };               // note écrite sur la ligne du haut (fa 5, la 3)
-  const RANGE = { treble: [48, 96], bass: [24, 67] };  // hauteurs qu'on peut poser à la souris
+  // tessiture jouable (hauteurs entendues) : la même que le piano-roll et la validation du projet
   const DURS = [[16, 'ronde', '\uE1D2'], [8, 'blanche', '\uE1D3'], [4, 'noire', '\uE1D5'], [2, 'croche', '\uE1D7'], [1, 'double croche', '\uE1D9']];
   const INSTRUMENTS = ['piano', 'vibes', 'rhodes', 'kalimba', 'strings'];
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -49,6 +49,8 @@
   /* ---------- Données ---------- */
   const project = () => app.history.get();
   const clef = () => opt.track === 'bass' ? 'bass' : 'treble';
+  const shift = () => S().octaveOf(clef());           // la basse s'écrit une octave plus haut qu'elle ne sonne
+  const range = () => Zik.state.RANGES[opt.track];
   const keyNow = () => S().keyInfo(project().root, project().scale);
   const slot = () => clamp((app.ui && app.ui.slot) | 0, 0, 3);
   const slots = () => opt.view === 'four' ? [0, 1, 2, 3] : [slot()];
@@ -86,7 +88,7 @@
   function measureList() {
     const key = keyNow(), out = [];
     for (const i of slots()) {
-      S().notate(patOf(i)[opt.track], patOf(i).bars, key).forEach((m, b) => out.push({ slot: i, bar: b, items: m.items }));
+      S().notate(patOf(i)[opt.track], patOf(i).bars, key, shift()).forEach((m, b) => out.push({ slot: i, bar: b, items: m.items }));
     }
     return out;
   }
@@ -112,6 +114,8 @@
     return { notes, voice };
   }
 
+  const addClef = (stave, kind) => stave.addClef(kind, 'default', kind === 'bass' ? '8vb' : undefined);
+
   function engrave() {
     const V = window.VexFlow, key = keyNow(), paper = R.paper;
     const avail = paper.clientWidth - 2;
@@ -121,7 +125,7 @@
 
     const preamble = (time) => {
       const st = new V.Stave(0, 0, 400);
-      st.addClef(kind).addKeySignature(key.spec);
+      addClef(st, kind).addKeySignature(key.spec);
       if (time) st.addTimeSignature('4/4');
       return st.getNoteStartX() + 6;
     };
@@ -166,7 +170,7 @@
         const w = need[i] / sum * room + (i === first ? head : 0);
         const stave = new V.Stave(x, 40, w);
         if (i === first) {
-          stave.addClef(kind).addKeySignature(key.spec);
+          addClef(stave, kind).addKeySignature(key.spec);
           if (first === 0) stave.addTimeSignature('4/4');
         }
         const lastOfSlot = m.bar === patOf(m.slot).bars - 1;
@@ -262,15 +266,32 @@
     const p = a[i], q = a[i + 1];
     return p.x + (q.x - p.x) * (step - p.step) / (q.step - p.step);
   }
+  /* Le début d'une note tombe sur un multiple de la durée choisie ; Alt : à la double croche près. */
   function stepOfX(bar, x, grid) {
     const a = bar.anchors;
     let i = 0;
     while (i < a.length - 2 && a[i + 1].x <= x) i++;
     const p = a[i], q = a[i + 1];
     const raw = p.step + (q.step - p.step) * (x - p.x) / (q.x - p.x || 1);
-    for (let k = 0; k < a.length - 1; k++) if (Math.abs(a[k].x - x) <= 7) return a[k].step;
+    for (let k = 0; k < a.length - 1; k++) if (Math.abs(a[k].x - x) <= 7 && a[k].step % grid === 0) return a[k].step;
     return clamp(Math.round(raw / grid) * grid, 0, 16 - grid);
   }
+  const gridOf = len => [16, 8, 4, 2, 1].find(g => g <= len);
+  /* Ramène une note écrite dans la tessiture, degré par degré : elle reste dans la gamme.
+     old : hauteur actuelle d'une note ancienne hors tessiture, qu'on ne force pas à sauter. */
+  function fit(midi, old) {
+    let [lo, hi] = range();
+    if (old != null) { lo = Math.min(lo, old); hi = Math.max(hi, old); }
+    if (midi >= lo && midi <= hi) return midi;
+    const key = keyNow(), edge = midi > hi ? hi : lo, dir = midi > hi ? -1 : 1;
+    let d = S().diatonic(S().spell(edge + shift(), key));
+    for (;;) {
+      const m = S().midiOf(((d % 7) + 7) % 7, key.sig[((d % 7) + 7) % 7], Math.floor(d / 7)) - shift();
+      if (m >= lo && m <= hi) return m;
+      d += dir;
+    }
+  }
+  const diatOf = midi => S().diatonic(S().spell(midi + shift(), keyNow()));
   function barAt(slotIndex, step) {
     for (const sys of systems) for (const bar of sys.bars) if (bar.slot === slotIndex && bar.bar === Math.floor(step / 16)) return { sys, bar };
     return null;
@@ -298,18 +319,17 @@
     return best;
   }
   /* Où poserait-on une note sous le pointeur ? */
-  function target(sys, p, len, shift) {
+  function target(sys, p, free) {
     const bar = sys.bars.find(b => p.x >= b.x0 && p.x < b.x1);
     if (!bar || p.x < bar.start - 14) return null;
-    const grid = len % 2 ? 1 : 2;
-    const step = bar.bar * 16 + stepOfX(bar, p.x - (shift || 0), grid);
-    const diat = TOP[clef()] - Math.round((p.y - sys.top) / 5);
+    const step = bar.bar * 16 + stepOfX(bar, p.x, free ? 1 : gridOf(opt.dot ? opt.dur / 2 : opt.dur));
+    let diat = TOP[clef()] - Math.round((p.y - sys.top) / 5);
     const octave = Math.floor(diat / 7), letter = diat - octave * 7;
     const key = keyNow();
     const alter = acc != null ? acc : S().alterAt({ items: bar.items }, key, diat, step % 16);
-    const midi = S().midiOf(letter, alter, octave);
-    const [lo, hi] = RANGE[clef()];
-    if (midi < lo || midi > hi) return null;
+    let midi = S().midiOf(letter, alter, octave) - shift();
+    const fitted = fit(midi);
+    if (fitted !== midi) { midi = fitted; diat = diatOf(midi); }
     return { sys, bar, slot: bar.slot, step, diat, midi, alter };
   }
 
@@ -359,7 +379,7 @@
     R.hint.hidden = !empty;
     R.info.textContent = e
       ? S().nameFr(e.n, keyNow()) + ', ' + S().durationFr(e.s, e.len) + ' (motif ' + LETTERS[sel.slot] + ', mesure ' + (Math.floor(e.s / 16) + 1) + ', temps ' + temps(e.s) + ')'
-      : empty ? '' : 'Touchez la portée pour écrire, touchez une note pour la choisir.';
+      : empty ? '' : 'Cliquez la portée pour écrire.';
   }
   function select(slotIndex, s, explicit) {
     sel = { slot: slotIndex, s, explicit };
@@ -404,8 +424,10 @@
     if (e) edit(label, i, (a, total) => fn(a, total, e));
   }
   function setPitch(midi) {
-    const [lo, hi] = [12, 120];
-    if (midi < lo || midi > hi) return;
+    const e = sel && noteAt(sel.slot, sel.s);
+    if (!e) return;
+    midi = fit(midi, e.n);
+    if (midi === e.n) return;
     modify('Changer la hauteur', (a, total, e) => { a[e.s] = Object.assign({}, a[e.s], { n: midi }); });
     listen(midi);
   }
@@ -414,9 +436,9 @@
     if (!e) return;
     if (octave) return setPitch(e.n + 12 * dir);
     if (chromatic) return setPitch(e.n + dir);
-    const key = keyNow(), sp = S().spell(e.n, key), diat = S().diatonic(sp) + dir;
+    const key = keyNow(), diat = diatOf(e.n) + dir;
     const letter = ((diat % 7) + 7) % 7;
-    setPitch(S().midiOf(letter, key.sig[letter], Math.floor(diat / 7)));
+    setPitch(S().midiOf(letter, key.sig[letter], Math.floor(diat / 7)) - shift());
   }
   function neighbour(dir) {
     const all = [];
@@ -439,7 +461,7 @@
     if (!caret) caret = sel ? { slot: sel.slot, step: sel.s } : { slot: slots()[0], step: 0 };
     if (caret.step >= totalOf(caret.slot)) { app.toast('Fin du motif. Allongez-le avec « Mesures », ou revenez en arrière avec la flèche gauche.'); return; }
     const key = keyNow(), before = notesOf(caret.slot).filter(e => e.s < caret.step).pop();
-    const ref = before ? S().diatonic(S().spell(before.n, key)) : clef() === 'bass' ? 22 : 34;
+    const ref = before ? diatOf(before.n) : clef() === 'bass' ? 22 : 34;
     let octave = Math.floor(ref / 7);
     const d = octave * 7 + letter - ref;
     if (d > 3) octave--; else if (d < -3) octave++;
@@ -447,7 +469,7 @@
     const at = barAt(caret.slot, caret.step);
     const alter = acc != null ? acc : at ? S().alterAt({ items: at.bar.items }, key, diat, caret.step % 16) : key.sig[letter];
     const i = caret.slot, step = caret.step;
-    put(i, step, S().midiOf(letter, alter, octave));
+    put(i, step, fit(S().midiOf(letter, alter, octave) - shift()));
     reveal(i, step);
   }
   function silence() {
@@ -485,19 +507,25 @@
   function accidental(a) {
     const e = sel && sel.explicit && noteAt(sel.slot, sel.s);
     if (!e) return setAcc(acc === a ? null : a);
-    const sp = S().spell(e.n, keyNow());
-    setPitch(S().midiOf(sp.letter, a, sp.octave));
+    const sp = S().spell(e.n + shift(), keyNow());
+    setPitch(S().midiOf(sp.letter, a, sp.octave) - shift());
   }
   function setTool(t) { tool = tool === t ? 'note' : t; paintPalette(); }
 
   /* ---------- Pointeur ---------- */
   let gesture = null;
+  let lastHit = null;                                  // pour le double-clic
+  const removeHit = hit => { lastHit = null; sel = { slot: hit.slot, s: hit.s }; remove(); };
   function onDown(e) {
     if (e.button !== 0) return;
     const sys = systemAt(e);
     if (!sys) return;
     const p = pointer(sys, e), touch = e.pointerType !== 'mouse';
     const hit = hitNote(sys, p, touch);
+    if (document.activeElement && document.activeElement.tagName === 'SELECT') document.activeElement.blur();
+    const now = performance.now();
+    if (hit && !touch && tool === 'note' && lastHit && lastHit.slot === hit.slot && lastHit.s === hit.s && now - lastHit.t < 450) { e.preventDefault(); removeHit(hit); return; }
+    lastHit = hit ? { slot: hit.slot, s: hit.s, t: now } : null;
     gesture = { id: e.pointerId, x: e.clientX, y: e.clientY, sys, hit, touch, moved: false, to: null };
     if (!touch) e.preventDefault();
     if (hit && tool === 'note') {
@@ -518,27 +546,31 @@
       if (!sys) return ghost(null);
       const p = pointer(sys, e), hit = hitNote(sys, p, false);
       R.paper.classList.toggle('over-note', !!hit);
-      ghost(hit && tool !== 'erase' ? null : target(sys, p, length()), length());
+      ghost(hit && tool !== 'erase' ? null : target(sys, p, e.altKey), length());
       return;
     }
     if (e.pointerId !== g.id) return;
     if (!g.moved && Math.hypot(e.clientX - g.x, e.clientY - g.y) < 5) return;
     g.moved = true;
+    lastHit = null;
     if (!g.hit || !g.ev || tool !== 'note') return;
     const sys = systemAt(e) || g.sys;
     const p = pointer(sys, e), steps = Math.round((e.clientY - g.y) / p.scale / 5);
     const horizontal = Math.abs(e.clientX - g.x) > 9 || sys !== g.sys;
-    const key = keyNow(), from = S().diatonic(S().spell(g.ev.n, key));
+    const key = keyNow(), from = diatOf(g.ev.n);
     const bar = sys.bars.find(b => p.x >= b.x0 && p.x < b.x1);
     let step = g.ev.s, at = barAt(g.hit.slot, g.ev.s);
     if (horizontal && bar) {
-      step = bar.bar * 16 + stepOfX(bar, p.x - g.offset, g.ev.len % 2 || g.ev.s % 2 ? 1 : 2);
+      const grid = e.altKey ? 1 : Math.min(gridOf(g.ev.len), g.ev.s % 4 ? g.ev.s % 2 ? 1 : 2 : 16);
+      step = bar.bar * 16 + stepOfX(bar, p.x - g.offset, grid);
       at = { sys, bar };
     }
     if (!at) return;
-    const diat = from - (sys === g.sys ? steps : Math.round((p.y - sys.top - (TOP[clef()] - from) * 5) / 5));
+    let diat = from - (sys === g.sys ? steps : Math.round((p.y - sys.top - (TOP[clef()] - from) * 5) / 5));
     const letter = ((diat % 7) + 7) % 7;
-    const midi = diat === from ? g.ev.n : S().midiOf(letter, key.sig[letter], Math.floor(diat / 7));
+    let midi = diat === from ? g.ev.n : S().midiOf(letter, key.sig[letter], Math.floor(diat / 7)) - shift();
+    const fitted = fit(midi, g.ev.n);
+    if (fitted !== midi) { midi = fitted; diat = diatOf(midi); }
     if (g.to && g.to.midi !== midi) listen(midi);
     g.to = { slot: at.bar.slot, step, midi };
     ghost({ sys: at.sys, bar: at.bar, slot: at.bar.slot, step, diat, midi }, g.ev.len);
@@ -566,13 +598,21 @@
       return;
     }
     if (g.moved && Math.hypot(e.clientX - g.x, e.clientY - g.y) > 9) return;
-    const p = pointer(g.sys, e), t = target(g.sys, p, length());
+    const p = pointer(g.sys, e), t = target(g.sys, p, e.altKey);
     if (!t) { sel = null; marks(); return; }
     if (tool === 'erase') { sel = null; marks(); return; }
     if (tool === 'rest') return rest(t.slot, t.step);
     put(t.slot, t.step, t.midi);
   }
   function onCancel() { gesture = null; ghost(null); }
+  function onMenu(e) {
+    const sys = systemAt(e);
+    const hit = sys && hitNote(sys, pointer(sys, e), false);
+    if (!hit) return;
+    e.preventDefault();
+    gesture = null;
+    removeHit(hit);
+  }
 
   /* ---------- Clavier ---------- */
   function onKey(e) {
@@ -835,6 +875,8 @@
     R.info = el('span', { class: 'sc-info', role: 'status' });
     R.live = el('span', { class: 'lbl sc-live', 'aria-hidden': 'true' });
     R.del = btn('Supprimer', { id: 'sc-del', onclick: remove });
+    const help = el('p', { class: 'drop-note sc-help', text: 'Clic sur une note : la choisir. Glisser : la déplacer. Double-clic, clic droit ou Suppr : l\u2019effacer. Une note commence sur un multiple de sa durée (Alt : à la double croche près).' +
+      ' La basse s\u2019écrit une octave au-dessus de ce qu\u2019on entend (8vb).' });
     R.keys = el('div', { class: 'panel sc-keys', role: 'toolbar', 'aria-label': 'Saisie des notes' },
       ['do', 'ré', 'mi', 'fa', 'sol', 'la', 'si'].map((n, i) => btn(n, { 'data-letter': i, onclick: () => type(i) })),
       btn('silence', { onclick: () => { sel = null; silence(); } }),
@@ -842,6 +884,7 @@
       btn('Plus haut', { onclick: () => move(1) }), btn('Plus bas', { onclick: () => move(-1) }),
       btn('Octave -', { onclick: () => move(-1, false, true) }), btn('Octave +', { onclick: () => move(1, false, true) }));
 
+    R.paper.addEventListener('contextmenu', onMenu);
     R.paper.addEventListener('pointerdown', onDown);
     R.paper.addEventListener('pointermove', onMove);
     R.paper.addEventListener('pointerup', onUp);
@@ -855,7 +898,7 @@
     }, { passive: false });
 
     root.append(bar, palette, R.paper,
-      el('div', { class: 'row sc-status' }, R.info, R.del, el('span', { class: 'grow' }), R.live), R.hint, R.keys,
+      el('div', { class: 'row sc-status' }, R.info, R.del, el('span', { class: 'grow' }), R.live), help, R.hint, R.keys,
       el('div', { class: 'panel row sc-files' }, el('span', { class: 'lbl', text: 'Exporter' }),
         btn('Partition (.svg)', { id: 'sc-svg', onclick: exportSvg }), btn('MusicXML (.musicxml)', { id: 'sc-xml', onclick: exportXml }),
         el('span', { class: 'grow' }), btn('Vider la partition', { id: 'sc-clear', onclick: clearAll })));

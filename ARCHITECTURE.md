@@ -1,10 +1,10 @@
-# Zik : architecture (étape 1 : son + groovebox + générateur)
+# Zik : architecture du site
 
-Site statique, sans build ni bibliothèque. Scripts classiques (PAS de modules ES), chacun une IIFE qui ajoute à `window.Zik`.
+Site statique, sans build ; seules bibliothèques : celles de `app/vendor/` (Strudel, VexFlow). Scripts classiques (PAS de modules ES), chacun une IIFE qui ajoute à `window.Zik`.
 Interface en français. Code lisible, non minifié, commentaires brefs en français. Jamais de tiret long dans les textes.
-Étapes suivantes (ne pas coder, mais ne pas bloquer) : découpeur de samples, synthé visuel modulaire, live coding. Tous passeront par le même moteur.
+Découpe, synthé modulaire, code et partition passent par le même moteur. Consignes de travail et essais : `CLAUDE.md`.
 
-## Arborescence et propriétaires
+## Arborescence de départ (les lots suivants sont listés plus bas)
 ```
 tools/build_acoustic.py      lot A   -> app/samples/acoustic/**, app/samples/instruments/**, app/samples/manifest-acoustic.json
 tools/render_electronic.py   lot B   -> app/samples/electronic/**, app/samples/ir/**, app/samples/manifest-electronic.json
@@ -16,7 +16,7 @@ app/js/generator.js          lot D
 app/index.html, app/style.css, app/js/ui.js   lot E
 tests/                       chaque lot : tests/<lot>-*.{py,js}
 ```
-Ordre de chargement : state.js, generator.js, engine.js, export.js, ui.js. Personne ne modifie le fichier d'un autre lot.
+L'ordre de chargement est celui des `<script>` d'`app/index.html` (voir Révision 3).
 
 ## Voix de batterie (ordre fixe)
 `kick snare clap chh ohh tom perc ride`. chh étouffe ohh.
@@ -99,8 +99,8 @@ Le projet précédent de l'utilisateur a déçu par le son. C'est LA priorité.
 
 ## Interface
 Sobre, comme une vraie machine : aplat gris acier clair #d5dbe0, noir #111, blanc, un seul accent rouge #e8251a. Inter Tight 600 pour les titres et Inter pour le texte (Google Fonts, avec repli). Pas de dégradés, pas de cartes arrondies, pas d'icônes décoratives, pas de texte marketing, pas de capitales espacées. Rayons 2 px max. Thème sombre #16191c selon prefers-color-scheme et `data-theme` sur la racine.
-Onglets en colonne à gauche sur ordinateur, en bas sur téléphone. Réglages en haut à droite. Bouton « Une remarque ? ». Signature « byMdS » discrète.
-Onglets de l'étape 1 : « Groovebox » et « Écoute des sons ». Rien pour les étapes non codées.
+Conçu d'abord pour l'ordinateur (la version téléphone est abandonnée). Onglets en colonne à gauche. Réglages en haut à droite. Bouton « Une remarque ? ». Signature « byMdS » discrète.
+La liste des onglets est donnée plus bas. Rien pour les fonctions non codées.
 
 # Révision 2 : les cinq outils dans la même version (prime sur ce qui précède en cas d'écart)
 
@@ -112,8 +112,7 @@ app/js/library.js, app/js/tab-slicer.js, app/tab-slicer.css    lot F
 app/js/modular.js, app/js/tab-modular.js, app/tab-modular.css  lot G
 app/js/code.js, app/js/tab-code.js, app/tab-code.css           lot H
 ```
-Ordre de chargement final : state, library, generator, code, modular, engine, export, tab-slicer, tab-modular, tab-code, ui.
-Onglets : « Groovebox », « Sons », « Découpe », « Synthé », « Code ».
+Onglets : « Groovebox », « Partition », « Sons », « Découpe », « Synthé », « Code ».
 
 ## Contrat des onglets
 Chaque tab-*.js fait `(Zik.tabs = Zik.tabs || []).push({id, name, mount(el, app), show(), hide()})`. Le lot E les monte (mount une seule fois, à la première ouverture) dans l'ordre ci-dessus.

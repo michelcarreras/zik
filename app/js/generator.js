@@ -45,7 +45,7 @@
       prog: { minor: [[0, 0, 0, 0], [0, 0, 5, 5], [0, 0, 0, 6], [0, 0, 3, 0]], phrygian: [[0, 0, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1], [0, 1, 0, 1]] },
       size: [['triad', 3], ['7', 2]], center: 60,
       leadDensity: 0.35, sparse: 0.4,
-      mix: { drums: { vol: 0.82 }, bass: { vol: 0.7, duck: 0.6, drive: 0.15 }, chords: { vol: 0.6, rev: 0.3, dly: 0.35, duck: 0.4, cut: 0.85 }, lead: { vol: 0.61, rev: 0.25, dly: 0.35, duck: 0.3 } },
+      mix: { drums: { vol: 0.82 }, bass: { vol: 0.658, duck: 0.6, drive: 0.15 }, chords: { vol: 0.57, rev: 0.3, dly: 0.35, duck: 0.4, cut: 0.85 }, lead: { vol: 0.567, rev: 0.25, dly: 0.35, duck: 0.3 } },
       fx: { ir: ['hall', 'abysse', 'plaque'], revTime: [0.4, 0.65], dly: ['1/8d', '1/4'], fb: [0.35, 0.55] },
       master: { drive: 0.22, glue: 0.45 }, bars2: 0.35
     },
@@ -57,7 +57,7 @@
       prog: { minor: [[0, 0, 3, 3], [0, 5, 2, 6], [0, 3, 0, 4], [5, 6, 0, 0], [0, 6, 3, 4]], dorian: [[0, 3, 0, 3], [0, 0, 3, 3], [0, 1, 2, 3], [0, 6, 3, 3]] },
       size: [['7', 3], ['9', 3]], center: 62,
       leadDensity: 0.45, sparse: 0.3,
-      mix: { drums: { vol: 0.8 }, bass: { vol: 0.91, duck: 0.55 }, chords: { vol: 0.64, rev: 0.22, dly: 0.14, duck: 0.45 }, lead: { vol: 0.69, rev: 0.25, dly: 0.3, duck: 0.25 } },
+      mix: { drums: { vol: 0.8 }, bass: { vol: 0.8, duck: 0.55 }, chords: { vol: 0.618, rev: 0.22, dly: 0.14, duck: 0.45 }, lead: { vol: 0.666, rev: 0.25, dly: 0.3, duck: 0.25 } },
       fx: { ir: ['plaque', 'chambre'], revTime: [0.35, 0.55], dly: ['1/8d', '1/8'], fb: [0.25, 0.42] },
       master: { drive: 0.14, glue: 0.4 }
     },
@@ -69,7 +69,7 @@
       prog: { minor: [[0, 0, 0, 0], [0, 0, 6, 6], [0, 0, 5, 6], [0, 3, 0, 3]], phrygian: [[0, 0, 1, 0], [0, 1, 0, 1]], dorian: [[0, 0, 3, 3], [0, 3, 0, 3]] },
       size: [['triad', 2], ['7', 3]], center: 61,
       leadDensity: 0.45, sparse: 0.25,
-      mix: { drums: { vol: 0.82 }, bass: { vol: 0.81, duck: 0.3, drive: 0.1 }, chords: { vol: 0.86, rev: 0.22, dly: 0.25, duck: 0.2 }, lead: { vol: 0.55, rev: 0.18, dly: 0.3 } },
+      mix: { drums: { vol: 0.82 }, bass: { vol: 0.737, duck: 0.3, drive: 0.1 }, chords: { vol: 0.826, rev: 0.22, dly: 0.25, duck: 0.2 }, lead: { vol: 0.512, rev: 0.18, dly: 0.3 } },
       fx: { ir: ['plaque', 'ressort', 'chambre'], revTime: [0.25, 0.5], dly: ['1/8', '1/8d', '1/16'], fb: [0.25, 0.45] },
       master: { drive: 0.18, glue: 0.35 }
     },
@@ -81,7 +81,7 @@
       prog: { minor: [[0, 0, 5, 5], [0, 5, 2, 6], [5, 6, 0, 0], [0, 3, 5, 4]], dorian: [[0, 0, 3, 3], [0, 6, 3, 3], [0, 2, 1, 3]] },
       size: [['7', 2], ['9', 3]], center: 63,
       leadDensity: 0.3, sparse: 0.35,
-      mix: { drums: { vol: 0.82 }, bass: { vol: 0.65, duck: 0.45 }, chords: { vol: 0.64, rev: 0.4, dly: 0.15, duck: 0.25 }, lead: { vol: 0.58, rev: 0.35, dly: 0.35 } },
+      mix: { drums: { vol: 0.82 }, bass: { vol: 0.617, duck: 0.45 }, chords: { vol: 0.602, rev: 0.4, dly: 0.15, duck: 0.25 }, lead: { vol: 0.545, rev: 0.35, dly: 0.35 } },
       fx: { ir: ['hall', 'plaque', 'abysse'], revTime: [0.45, 0.7], dly: ['1/4', '1/8d'], fb: [0.3, 0.5] },
       master: { drive: 0.16, glue: 0.4 }
     },
@@ -93,7 +93,7 @@
       prog: { minor: [[0, 0, 5, 5], [0, 5, 0, 4], [0, 0, 3, 4], [0, 5, 6, 0]], phrygian: [[0, 0, 1, 1], [0, 1, 0, 1], [0, 0, 1, 0]] },
       size: [['triad', 4], ['7', 1]], center: 62,
       leadDensity: 0.55, sparse: 0.15,
-      mix: { drums: { vol: 0.83 }, bass: { vol: 0.57, drive: 0.15 }, chords: { vol: 0.58, rev: 0.4, dly: 0.1, cut: 0.8 }, lead: { vol: 0.46, rev: 0.3, dly: 0.3 } },
+      mix: { drums: { vol: 0.85 }, bass: { vol: 0.549, drive: 0.15 }, chords: { vol: 0.552, rev: 0.4, dly: 0.1, cut: 0.8 }, lead: { vol: 0.437, rev: 0.3, dly: 0.3 } },
       fx: { ir: ['hall', 'plaque', 'abysse'], revTime: [0.4, 0.65], dly: ['1/8d', '1/4'], fb: [0.25, 0.45] },
       master: { drive: 0.14, glue: 0.3 }
     },
@@ -105,9 +105,9 @@
       prog: { major: [[1, 4, 0, 5], [3, 2, 1, 0], [0, 5, 1, 4], [3, 4, 2, 5]], minor: [[0, 3, 6, 2], [5, 4, 0, 0], [0, 5, 3, 4]], dorian: [[0, 3, 0, 3], [0, 1, 2, 1], [0, 6, 3, 0]] },
       size: [['7', 2], ['9', 4]], center: 61,
       leadDensity: 0.4, sparse: 0.3,
-      mix: { drums: { vol: 0.84, cut: 0.82, drive: 0.2 }, bass: { vol: 0.65, duck: 0.25 }, chords: { vol: 0.72, rev: 0.25, dly: 0.08, duck: 0.25, cut: 0.75 }, lead: { vol: 0.57, rev: 0.3, dly: 0.25, cut: 0.85 } },
+      mix: { drums: { vol: 0.92, cut: 0.82, drive: 0.2 }, bass: { vol: 0.593, duck: 0.25 }, chords: { vol: 0.719, rev: 0.25, dly: 0.08, duck: 0.25, cut: 0.75 }, lead: { vol: 0.517, rev: 0.3, dly: 0.25, cut: 0.85 } },
       fx: { ir: ['chambre', 'ressort', 'plaque'], revTime: [0.3, 0.5], dly: ['1/8d', '1/4'], fb: [0.2, 0.38] },
-      master: { drive: 0.22, glue: 0.4 }
+      master: { drive: 0.3, glue: 0.4 }
     },
     funk: {
       name: 'Funk', desc: 'Batterie à notes fantômes, basse bondissante, accords hachés.',
@@ -117,7 +117,7 @@
       prog: { dorian: [[0, 3, 0, 3], [0, 0, 3, 3], [0, 0, 0, 3], [0, 3, 6, 3]], mixolydian: [[0, 0, 3, 3], [0, 6, 3, 0], [0, 3, 0, 6], [0, 0, 6, 3]] },
       size: [['7', 3], ['9', 3]], center: 62,
       leadDensity: 0.4, sparse: 0.3,
-      mix: { drums: { vol: 0.8 }, bass: { vol: 0.76, duck: 0.15 }, chords: { vol: 0.6, rev: 0.15, dly: 0.08 }, lead: { vol: 0.54, rev: 0.2, dly: 0.2 } },
+      mix: { drums: { vol: 0.8 }, bass: { vol: 0.628, duck: 0.15 }, chords: { vol: 0.576, rev: 0.15, dly: 0.08 }, lead: { vol: 0.524, rev: 0.2, dly: 0.2 } },
       fx: { ir: ['chambre', 'plaque', 'ressort'], revTime: [0.22, 0.42], dly: ['1/8', '1/16'], fb: [0.18, 0.32] },
       master: { drive: 0.14, glue: 0.38 }
     },
@@ -129,7 +129,7 @@
       prog: { major: [[0, 0, 3, 3], [0, 2, 3, 3], [3, 3, 0, 0], [0, 5, 3, 3]], dorian: [[0, 0, 3, 3], [0, 0, 1, 1]], minor: [[0, 0, 5, 5], [0, 2, 5, 5], [5, 5, 0, 0]] },
       size: [['9', 4], ['7', 1]], center: 63,
       leadDensity: 0.25, sparse: 0.35,
-      mix: { drums: { vol: 0.64, rev: 0.3, cut: 0.8 }, bass: { vol: 0.7, duck: 0.15 }, chords: { vol: 0.78, rev: 0.6, dly: 0.2 }, lead: { vol: 0.64, rev: 0.6, dly: 0.45 } },
+      mix: { drums: { vol: 0.64, rev: 0.3, cut: 0.8 }, bass: { vol: 0.61, duck: 0.15 }, chords: { vol: 0.78, rev: 0.6, dly: 0.2 }, lead: { vol: 0.64, rev: 0.6, dly: 0.45 } },
       fx: { ir: ['abysse', 'hall'], revTime: [0.7, 0.95], dly: ['1/4', '1/8d'], fb: [0.45, 0.65] },
       master: { drive: 0.08, glue: 0.2 }
     },
@@ -141,7 +141,7 @@
       prog: { minor: [[0, 5, 2, 6], [0, 0, 5, 6], [5, 6, 0, 0], [0, 6, 5, 6]], major: [[0, 4, 5, 3], [5, 3, 0, 4], [3, 4, 5, 5]] },
       size: [['triad', 4], ['9', 1]], center: 62,
       leadDensity: 0.55, sparse: 0.15,
-      mix: { drums: { vol: 0.8 }, bass: { vol: 0.64, duck: 0.45 }, chords: { vol: 0.6, rev: 0.35, dly: 0.1, duck: 0.3 }, lead: { vol: 0.46, rev: 0.32, dly: 0.35 } },
+      mix: { drums: { vol: 0.8 }, bass: { vol: 0.595, duck: 0.45 }, chords: { vol: 0.576, rev: 0.35, dly: 0.1, duck: 0.3 }, lead: { vol: 0.437, rev: 0.32, dly: 0.35 } },
       fx: { ir: ['plaque', 'hall'], revTime: [0.45, 0.68], dly: ['1/8d', '1/4'], fb: [0.3, 0.48] },
       master: { drive: 0.15, glue: 0.42 }
     }
@@ -564,8 +564,12 @@
     ]
   };
 
-  /* racine grave entre Fa0 (29) et Mi1 (40) au sens MIDI */
-  const bassRootNote = (ctx, deg) => 29 + mod(ctx.root + ctx.sc[deg] - 29, 12);
+  /* racine grave entre La0 (33, 55 Hz) et Sol#1 (44) au sens MIDI, audible sur petites enceintes ;
+     la 808 de la trap descend jusqu'à Fa0 (29) */
+  const bassRootNote = (ctx, deg) => {
+    const low = ctx.low || 33;
+    return low + mod(ctx.root + ctx.sc[deg] - low, 12);
+  };
 
   function bassPitch(ctx, deg, kind, nextDeg, r) {
     let root = bassRootNote(ctx, deg);
@@ -573,7 +577,10 @@
     if (kind === 'o') return root + 12 <= 48 ? root + 12 : root;
     if (kind === 'a') {
       const target = bassRootNote(ctx, nextDeg);
-      if (target === root) return root + ctx.sc[mod(deg + 4, 7)] - ctx.sc[deg] + (mod(deg + 4, 7) < deg ? 12 : 0);
+      if (target === root) {
+        const fifth = root + ctx.sc[mod(deg + 4, 7)] - ctx.sc[deg] + (mod(deg + 4, 7) < deg ? 12 : 0);
+        return fifth > 48 ? fifth - 12 : fifth;
+      }
       return clamp(target + (r.chance(0.65) ? -1 : 1), 28, 48);
     }
     if (kind === 'r') return root;
@@ -839,7 +846,7 @@
     const bars = pat.bars;
     const sub = name => makeRng(seed + '|' + style + '|' + name);
     const hname = harmonyScale(p.scale);
-    const ctx = { root: p.root, scale: p.scale, sc: Zik.state.SCALES[hname] };
+    const ctx = { root: p.root, scale: p.scale, sc: Zik.state.SCALES[hname], low: style === 'trap' ? 29 : 33 };
 
     /* harmonie : progression du morceau, ou celle des parties conservées */
     const rh = sub('harmony');

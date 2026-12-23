@@ -65,11 +65,13 @@ progress{height:6px;width:100%;accent-color:var(--ink)}
 .knob .k-num{font-size:11px;font-variant-numeric:tabular-nums;min-height:15px}
 
 /* En-tête */
-.top{grid-area:top;display:flex;flex-wrap:wrap;align-items:center;gap:6px 11px;padding:6px 10px;background:var(--panel);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:20}
+.top{grid-area:top;display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;padding:6px 10px;background:var(--panel);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:20}
 .top-g{display:flex;align-items:center;gap:6px;min-width:0}
 .top-end{margin-left:auto}
 .brand{font:600 20px/1 var(--font-title)}
-#pname{width:132px}
+/* le nom se saisit : un champ creux, pas un bouton */
+#pname{width:124px;background:var(--cell);border-color:var(--hair);border-bottom:2px solid var(--line);cursor:text}
+#help{min-width:28px}
 #scale{width:104px}
 .num{width:54px}
 #swing{width:64px}
@@ -82,7 +84,7 @@ progress{height:6px;width:100%;accent-color:var(--ink)}
 .play.on .i-stop{display:block}
 /* hors du flux : le chargement ne doit pas faire sauter la page */
 .status{position:absolute;top:100%;left:10px;z-index:25;display:flex;flex-direction:column;gap:2px;width:230px;max-width:calc(100% - 20px);padding:4px 8px;font-size:11px;background:var(--panel);border:1px solid var(--line);border-top:0}
-#meter{width:72px;height:20px;background:var(--panel2);border:1px solid var(--line)}
+#meter{width:52px;height:20px;background:var(--panel2);border:1px solid var(--line)}
 
 /* Onglets */
 .tabs{grid-area:tabs;border-right:1px solid var(--line);background:var(--panel);display:flex;flex-direction:column}
@@ -114,6 +116,13 @@ main{grid-area:main;padding:8px;min-width:0}
 .chain button{font:600 12px var(--font);color:inherit;background:none;border:0;border-left:1px solid var(--hair);min-width:18px;height:24px;cursor:pointer;padding:0}
 .chain button:disabled{opacity:.3;cursor:default}
 
+/* Premiers pas et onglets en désaccord */
+.intro{display:flex;gap:12px;align-items:center;justify-content:space-between;margin-bottom:8px}
+.intro p{margin:0 0 2px}
+.banner{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 10px;margin-bottom:8px;background:var(--panel2);border:2px solid var(--accent);border-radius:2px;position:sticky;top:var(--toph,49px);z-index:19}
+.banner p{margin:0;flex:1 1 320px;font-weight:600}
+#stylenote{flex-basis:100%;margin:0}
+
 /* Grille de batterie */
 .drums{padding:6px 10px 8px}
 .drow{display:grid;grid-template-columns:262px minmax(0,1fr);gap:8px;align-items:center;padding:1px 0}
@@ -142,6 +151,9 @@ main{grid-area:main;padding:8px;min-width:0}
 
 /* Détails des pas : roulement (traits), chance (contour en tirets), une fois sur (texte) */
 .drum-tools{margin-bottom:6px}
+.rhead{display:flex;align-items:center;gap:10px;min-width:0}
+.rhead .mono{font-weight:600}
+.rhead .beats{margin-left:auto}
 .drum-tools .btn{min-height:44px}
 .detail-mode .cell[data-v],.detail-mode .slice-cell{cursor:help}
 .cell{-webkit-touch-callout:none}
@@ -187,7 +199,8 @@ main{grid-area:main;padding:8px;min-width:0}
 .vline.beat{width:2px;background:var(--line)}
 .note{position:absolute;height:calc(var(--rh) - 2px);background:var(--on);border:1px solid var(--panel2);border-radius:2px;cursor:move;padding:0;z-index:2;color:var(--panel2);font:600 9px/1 var(--font);text-align:left;overflow:hidden}
 .note.v1{opacity:.45}.note.v2{opacity:.72}
-.note.sel{outline:2px solid var(--accent);opacity:1}
+.note.sel{outline:3px solid var(--accent);outline-offset:1px;opacity:1;z-index:3}
+#rollhint{margin:0}
 .note.ph{background:var(--accent);opacity:1}
 .note::after{content:"";position:absolute;right:0;top:0;bottom:0;width:7px;border-left:1px solid var(--panel2);cursor:ew-resize}
 .head{position:absolute;top:0;bottom:0;left:0;width:calc(100% / 16);border-left:2px solid var(--accent);pointer-events:none;z-index:1;display:none}

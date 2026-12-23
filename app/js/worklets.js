@@ -299,7 +299,9 @@ class ZikSynth extends AudioWorkletProcessor {
       for (let u = 0; u < uni; u++) {
         const x = uni === 1 ? 0 : (u / (uni - 1)) * 2 - 1;
         this.uA[u] = Math.exp(x * sm.spread * (LN2 / 1200));
-        const pan = stereo ? ((u & 1) ? 1 : -1) * Math.abs(x) * sm.width : 0;
+        // paires de désaccords opposés placées en miroir : l'image reste centrée, aussi à nombre impair
+        const sign = u < (uni - 1) / 2 ? ((u & 1) ? 1 : -1) : (((uni - 1 - u) & 1) ? -1 : 1);
+        const pan = stereo ? sign * Math.abs(x) * sm.width : 0;
         this.uL[u] = Math.sqrt(1 - pan); this.uR[u] = Math.sqrt(1 + pan);
       }
     }
@@ -606,7 +608,7 @@ class ZikMaster extends AudioWorkletProcessor {
     const o = (options && options.processorOptions) || {};
     this.p = Object.assign({ glue: 0.3, vol: 1 }, o.params || {});
     this.meterOn = o.meter !== false;
-    this.hpL = new HP(25); this.hpR = new HP(25); this.hpS = new HP(120);
+    this.hpL = new HP(30); this.hpR = new HP(30); this.hpS = new HP(120); this.hpS2 = new HP(120);
     this.comp = new Comp();
     this.vol = this.p.vol; this.glue = this.p.glue; this.setGlue();
     this.ceil = Math.pow(10, -1.15 / 20);
@@ -637,7 +639,7 @@ class ZikMaster extends AudioWorkletProcessor {
       let l = iL ? iL[i] : 0, r = iR ? iR[i] : 0;
       if (l * 0 !== 0) l = 0; if (r * 0 !== 0) r = 0;
       l = this.hpL.run(l); r = this.hpR.run(r);
-      const mid = (l + r) * 0.5, side = this.hpS.run((l - r) * 0.5);   // grave mono
+      const mid = (l + r) * 0.5, side = this.hpS2.run(this.hpS.run((l - r) * 0.5));   // grave mono
       l = mid + side; r = mid - side;
       this.vol += (this.p.vol - this.vol) * vs;
       const cg = this.comp.gain(mid, Math.max(Math.abs(l), Math.abs(r))) * this.comp.makeup * this.vol;

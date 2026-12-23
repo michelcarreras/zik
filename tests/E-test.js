@@ -67,19 +67,23 @@ function wavFile() {
   await page.click('[data-bars="1"]'); await page.click('[data-bars="2"]');
   check(await P('p.patterns[0].bars') === 2, 'longueur du motif');
   await page.click('#barnext');
-  check((await page.textContent('#barlbl')).includes('2 / 2'), 'navigation par mesure');
+  check((await page.textContent('#barlbl')).includes('2 sur 2'), 'navigation par mesure');
   await page.click('#barprev');
 
   /* générateur et blocages */
   await page.click('[data-part="kick"] .lock'); await page.click('[data-part="bass"] .lock');
   const kick = await P('p.patterns[0].drums.kick.join()'), bass = await P('JSON.stringify(p.patterns[0].bass)'), lead = await P('JSON.stringify([p.patterns[0].lead, p.patterns[0].chords, p.patterns[0].drums.chh])');
-  await page.click('#regen');
+  /* un motif retouché à la main demande confirmation avant d'être remplacé */
+  const create = async () => { await page.click('#regen'); const ok = page.locator('dialog button:text-is("Remplacer")'); if (await ok.count()) await ok.first().click(); await page.waitForTimeout(100); };
+  await create();
   check(await P('p.patterns[0].drums.kick.join()') === kick, 'kick bloqué conservé');
   check(await P('JSON.stringify(p.patterns[0].bass)') === bass, 'basse bloquée conservée');
   check(await P('JSON.stringify([p.patterns[0].lead, p.patterns[0].chords, p.patterns[0].drums.chh])') !== lead, 'le reste est relancé');
   check(await page.locator('[data-part="kick"] .again').isDisabled(), 'relancer désactivé sur une partie bloquée');
   const other = await page.evaluate(() => Zik.generator.STYLES.find(s => s.id !== Zik.app.history.get().style).id);
   await page.selectOption('#style', other);
+  check(await P('p.style') !== other, 'choisir un style ne change rien');
+  await create();
   check(await P('p.style') === other && await P('p.patterns[0].drums.kick.join()') === kick, 'changement de style avec blocage');
   await page.click('[data-part="kick"] .lock'); await page.click('[data-part="bass"] .lock');
 
@@ -145,6 +149,7 @@ function wavFile() {
 
   /* transport */
   await page.mouse.click(700, 5);
+  await page.check('#follow');
   await page.click('#play'); await page.waitForTimeout(4000);
   check(await page.evaluate(() => Zik.app.engine.playing), 'lecture');
   check(await page.locator('.cell.ph').count() > 0, 'tête de lecture');

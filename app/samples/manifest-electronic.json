@@ -3,12 +3,12 @@
   {
    "id": "huit",
    "name": "Huit",
-   "desc": "Esprit boîte analogique de 1980 : grave long et rond, percussions sèches.",
+   "desc": "Esprit boîte analogique de 1980 : grave rond et court, percussions sèches.",
    "source": "Synthèse originale Zik",
    "license": "Création Zik",
    "voices": {
     "kick": {
-     "gain": 0.875,
+     "gain": 0.884,
      "layers": [
       {
        "vmax": 0.55,
@@ -177,7 +177,7 @@
    "license": "Création Zik",
    "voices": {
     "kick": {
-     "gain": 0.676,
+     "gain": 0.653,
      "layers": [
       {
        "vmax": 0.55,
@@ -515,7 +515,7 @@
    "license": "Création Zik",
    "voices": {
     "kick": {
-     "gain": 0.716,
+     "gain": 0.7,
      "layers": [
       {
        "vmax": 0.55,
