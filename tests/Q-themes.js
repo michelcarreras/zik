@@ -52,6 +52,7 @@ const sweep = () => {
   const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
   const errors = [];
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'light' });
+  await ctx.addInitScript(() => { try { localStorage.setItem('zik.avance', '1'); } catch (e) { /* stockage refusé */ } });
   const page = await ctx.newPage();
   page.setDefaultTimeout(10000);
   page.on('pageerror', e => errors.push(e.message));

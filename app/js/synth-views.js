@@ -289,7 +289,8 @@
     /* ---------------- chaîne : des pédales dans l'ordre du son ---------------- */
     function chainView(box, a) {
       var p = ctx.patch();
-      if (!a.end) return box.append(h('p', { class: 'sv-empty', text: 'Ce patch n’a pas de module Sortie. Ajoutez-en un dans la vue Câbles.' }));
+      if (!a.end) return box.append(h('p', { class: 'sv-empty' }, 'Ce patch n’a pas de module Sortie. ',
+        h('span', { class: 'adv-only', text: 'Ajoutez-en un dans la vue Câbles.' }), h('span', { class: 'simple-only', text: 'Chargez un autre son, ou réparez-le avec le mode Avancé.' })));
       var c = isSquare() ? corner : 0;
       var row = h('div', { class: 'sv-chain' });
       var src = h('div', { class: 'sv-pedal sv-source' }, h('h4', { text: 'Source' }));

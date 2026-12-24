@@ -75,6 +75,15 @@ progress{height:6px;width:100%;accent-color:var(--ink)}
 .brand small{font-size:13px;color:var(--ink2)}
 #pname{width:124px;background:var(--cell);border-color:var(--hair);border-bottom:2px solid var(--line);cursor:text}
 #help{min-width:28px}
+/* interrupteur « Avancé » : l'onglet Code et les câbles du synthé */
+.adv{font:600 12px/1 var(--font);color:var(--ink);background:none;border:0;padding:0;min-height:28px;display:inline-flex;align-items:center;gap:6px;cursor:pointer;white-space:nowrap}
+.adv i{width:26px;height:14px;border:1px solid var(--line);border-radius:2px;background:var(--cell);position:relative;flex:none}
+.adv i::after{content:"";position:absolute;top:1px;left:1px;width:10px;height:10px;background:var(--hair)}
+.adv[aria-checked="true"] i{background:var(--ink);border-color:var(--ink)}
+.adv[aria-checked="true"] i::after{left:13px;background:var(--panel2)}
+html:not(.avance) :is(#tabbtn-code,[data-view="cables"],.adv-only){display:none!important}
+html.avance .simple-only{display:none!important}
+html:not(.avance) #importbtn{top:calc(var(--toph,49px) + 268px)}
 #scale{width:104px}
 .num{width:54px}
 #swing{width:64px}
@@ -96,6 +105,10 @@ progress{height:6px;width:100%;accent-color:var(--ink)}
 .tab[aria-selected="true"]{background:var(--ink);color:var(--panel2)}
 .play-m{display:none}
 #importbtn{position:sticky;top:calc(var(--toph,49px) + 320px);margin:8px 4px;min-height:44px;white-space:normal;text-align:center;line-height:1.2;padding:4px}
+.foot{margin-top:auto;position:sticky;bottom:0;display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 4px;background:var(--panel)}
+.link{font:500 11px/1.2 var(--font);color:var(--ink2);background:none;border:0;padding:3px 0;cursor:pointer;text-align:center;text-decoration:underline;text-underline-offset:2px}
+.link:hover{color:var(--ink)}
+.sign{font-size:11px;font-weight:600;color:var(--ink2);padding-top:4px}
 main{grid-area:main;padding:8px;min-width:0}
 .view{display:flex;flex-direction:column;gap:8px;min-width:0}
 
@@ -275,13 +288,29 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
   #pname{width:104px}
   #meter{width:32px}
 }
+/* à 1280, barre de défilement comprise, l'en-tête doit encore tenir avec l'interrupteur */
+@media (min-width:760px) and (max-width:1360px){
+  #pname{width:102px}
+  #scale{width:96px}
+  #swing{width:48px}
+  #meter{width:24px}
+  .play{min-width:74px}
+  .top .btn,.adv{font-size:11.5px}
+  .top .btn{padding-left:5px;padding-right:5px}
+  .top,.top-g{column-gap:3px}
+  .top-id{gap:4px}
+  #bpm{width:50px}
+  .adv i{width:24px}
+  .adv[aria-checked="true"] i::after{left:11px}
+  .top .play{font-size:12px}
+}
 @media (max-width:1100px){
   .drow{grid-template-columns:206px minmax(0,1fr)}
   .dhead input[type=range]{display:none}
   .fx-wrap{grid-template-columns:minmax(0,1fr)}
 }
 @media (max-width:759px){
-  body{grid-template-columns:minmax(0,1fr);grid-template-areas:"top" "main";padding-bottom:58px}
+  body{grid-template-columns:minmax(0,1fr);grid-template-areas:"top" "main";padding-bottom:80px}
   .top{position:relative;gap:6px 10px;padding:6px 8px}
   .top .btn,.top .field,.top .select{min-height:36px}
   .top-end{margin-left:0;flex-wrap:wrap}
@@ -295,6 +324,8 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
   .tab{flex:1 1 0;min-width:0;border-bottom:0;border-right:1px solid var(--line);height:55px;padding:0;font-size:11px}
   #importbtn{display:none}
   .play-m{display:inline-flex;min-width:54px;width:54px;height:55px;border-width:0;border-radius:0}
+  .foot{position:fixed;left:0;right:0;bottom:56px;flex-direction:row;justify-content:center;gap:14px;padding:2px 4px;border-top:1px solid var(--hair)}
+  .sign{padding:0}
   main{padding:6px 6px 22px}
   .panel{padding:8px}
   .drow{grid-template-columns:minmax(0,1fr);gap:3px;padding:4px 0;border-bottom:1px solid var(--hair)}
@@ -342,3 +373,13 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
 .list li.bank-head{padding-top:8px}
 
 .backup-list{max-height:180px;overflow:auto}
+
+/* Mentions légales, crédits, contact */
+.dlg-body h3+p,.dlg-body section>p{margin:0}
+.dlg-body a{color:inherit}
+.contact{display:flex;flex-direction:column;gap:8px}
+.contact label{display:flex;flex-direction:column;gap:3px}
+.contact .field{width:100%}
+.contact textarea{min-height:140px}
+/* champ piège : hors de vue et hors du clavier */
+.contact .piege{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}

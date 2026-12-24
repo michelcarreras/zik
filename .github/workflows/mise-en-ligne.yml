@@ -24,6 +24,10 @@ jobs:
         run: |
           python3 tools/pack.py
           cp deploy/.htaccess dist/.htaccess
+      - name: Préparer le formulaire de contact
+        env:
+          CONTACT_EMAIL: ${{ secrets.CONTACT_EMAIL }}
+        run: python3 deploy/config-contact.py dist/contact-config.php
       - name: Installer lftp
         run: sudo apt-get update -qq && sudo apt-get install -y -qq lftp
       - name: Envoyer dans le dossier zik

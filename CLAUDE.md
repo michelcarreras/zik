@@ -28,9 +28,11 @@ Studio de musique dans le navigateur, affiché « Zik byMdS » (le dépôt, les 
 - `strudel-run.js`, `strudel-play.js`, `tab-strudel.js`, `strudel-examples.js` : interprète, son, éditeur, exemples Strudel.
 - `score.js` / `tab-score.js` : logique de la partition / onglet Partition.
 - `midi.js` : clavier MIDI.
+- `pages.js` : mentions légales et formulaire de contact (liens en bas à gauche) ; crédits : `creditSections` dans `ui.js`.
+- Mode « Avancé » (interrupteur en haut à droite, `zik.avance`, désactivé par défaut) : ne fait que montrer l'onglet Code et la vue Câbles (classe `avance` sur `<html>`, classes `adv-only` et `simple-only`). Il ne doit jamais changer le son ni les exports.
 - `arrange.js` (+ `app/arrange.css`) : frise du morceau et courbes d'automation ; motifs et courbes (logique) : `Zik.song` dans `state.js`.
 
-Ailleurs : `app/style.css`, `app/themes.css` (thèmes de couleur, variables seulement) et `app/tab-*.css` (apparence), `app/fonts.css` et `app/fonts/` (polices Inter hébergées avec le site), `app/samples/` (sons et `manifest-*.json`), `app/vendor/` (Strudel, VexFlow, ne pas modifier à la main), `tools/` (fabrication des sons, de Strudel, `pack.py`), `deploy/` (envoi et `.htaccess` : en-têtes, CSP), `dist/` (généré, ne pas modifier).
+Ailleurs : `app/style.css`, `app/themes.css` (thèmes de couleur, variables seulement) et `app/tab-*.css` (apparence), `app/fonts.css` et `app/fonts/` (polices Inter hébergées avec le site), `app/samples/` (sons et `manifest-*.json`), `app/vendor/` (Strudel, VexFlow, ne pas modifier à la main), `tools/` (fabrication des sons, de Strudel, `pack.py`), `deploy/` (envoi, `.htaccess` : en-têtes, CSP ; `contact.php` du formulaire et `config-contact.py`), `dist/` (généré, ne pas modifier).
 
 ## Où travailler
 - Raccourci, bouton, grille, dialogue, aide : `ui.js` (+ `style.css`).
@@ -51,9 +53,10 @@ Ailleurs : `app/style.css`, `app/themes.css` (thèmes de couleur, variables seul
 - Partition : `K-score.mjs`, `K-ui.js`.
 - Motifs, frise, automation, métronome, pistes séparées, anciens projets : `R-song.js` (filtre possible ; ne pas réenregistrer `tests/fixtures/`).
 - En-têtes et CSP de `deploy/.htaccess` : `T-headers.js`, après `tools/pack.py` (avec une adresse en argument : contre un vrai Apache). Toute nouvelle source (réseau, police, Worker) doit y passer.
+- Mode avancé, liens du bas : `V-avance.js`. Formulaire, PHP et envoi : `U-contact.js` (demande `php-cli`, après `tools/pack.py`).
 - Sons : `A-check.py` (acoustiques), `B-check.py` (électroniques), `J-packs.py` (après `tools/pack.py`). Hébergement en iframe et CSP : `I-sandbox.js`.
 
 Dans les essais d'interface, attendre un élément ou un focus posé en différé (`waitFor`) au lieu de le compter aussitôt.
 
 ## Mise en ligne
-Un envoi sur `main` touchant `app/`, `deploy/`, `tools/pack.py` ou le workflow déclenche `.github/workflows/mise-en-ligne.yml` : `tools/pack.py` produit `dist/` à partir d'`app/`, puis `deploy/envoyer.sh` l'envoie (FTPS, sinon SFTP) sur zik.tarkalys.com. **Dépôt public : ne jamais écrire dans les journaux un nom de fichier du serveur.**
+Un envoi sur `main` touchant `app/`, `deploy/`, `tools/pack.py` ou le workflow déclenche `.github/workflows/mise-en-ligne.yml` : `tools/pack.py` produit `dist/` à partir d'`app/`, le secret `CONTACT_EMAIL` devient `dist/contact-config.php` (jamais dans le dépôt), puis `deploy/envoyer.sh` envoie le tout (FTPS, sinon SFTP) sur zik.tarkalys.com. **Dépôt public : ne jamais écrire dans les journaux un nom de fichier du serveur.**

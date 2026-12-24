@@ -34,7 +34,8 @@ fi
 
 # 2. Refuser d'écrire par-dessus un autre site
 inside=$(ftp "cls -1 -a $target" | sed 's#^.*/\([^/]\+/\?\)$#\1#; s#/$##' | grep -vxE '\.|\.\.|' || true)
-ours=$( (ls -A dist; echo .ovhconfig) | sort -u)
+# .ovhconfig vient de l'hébergeur ; contact-debit.dat est écrit sur le serveur par le formulaire
+ours=$( (ls -A dist; printf '%s\n' .ovhconfig contact-config.php contact-debit.dat) | sort -u)
 foreign=$(comm -23 <(sort -u <<<"$inside") <(echo "$ours") | grep -c . || true)
 echo "::notice::Dossier zik trouvé ($([[ $target == . ]] && echo 'racine du compte' || echo 'sous-dossier')), $(grep -c . <<<"$inside" || true) élément(s) présent(s), dont $foreign étranger(s) à Zik."
 [[ "$foreign" == "0" ]] || fail "Le dossier zik contient des fichiers qui ne viennent pas de Zik. Rien n'a été envoyé."

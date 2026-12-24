@@ -288,6 +288,7 @@ async function resetAudio() {
   const old = engine;
   try { if (old && old.dispose) await old.dispose(); else if (old && old.ctx && old.ctx.close) await old.ctx.close(); } catch (e) { console.warn(e); }
   engine = newEngine(); audioPromise = null; audioReady = false;
+  strudelNote();
   ensureAudio().then(() => toast('Audio relancé.')).catch(() => {});
 }
 
@@ -1721,7 +1722,7 @@ function buildExport() {
         buffer = Zik.export.toBuffer(chans, 44100);
       }
       const done = await save(fileName('wav'), await Zik.export.wav(buffer, 24));
-      msg.textContent = done + (external ? ' Strudel est inclus dans le WAV.' : (P().strudel ? ' Strudel n\u2019est pas inclus : appliquez le code avant d\u2019exporter.' : ''));
+      msg.textContent = done + (external ? ' Strudel est inclus dans le WAV.' : (P().strudel ? (advanced ? ' Strudel n\u2019est pas inclus : appliquez le code avant d\u2019exporter.' : ' Le code Strudel gardé dans ce projet n\u2019est pas inclus, car il n\u2019est pas appliqué (mode Avancé, onglet Code).') : ''));
     } catch (e) { console.warn(e); msg.textContent = 'Export impossible : ' + ((e && e.message) || 'erreur inconnue'); }
     wav.disabled = false; bar.hidden = true;
   } });
@@ -1735,7 +1736,8 @@ function buildExport() {
     h('div', { class: 'row exp-line' }, h('label', { class: 'check' }, exact, 'Boucle exacte (motif : la fin revient au début)')),
     h('div', { class: 'row exp-line' }, stems, h('label', { class: 'check' }, byVoice, 'Une piste par voix de batterie')),
     h('div', { class: 'row exp-line' }, btn('Réenregistrer la boucle', { id: 'resample', onclick: () => resampleDialog() })),
-    h('p', { class: 'lbl', text: 'Le WAV reprend Strudel s\u2019il est appliqué (onglet Code). Les pistes séparées (un .zip, sans compresseur ni limiteur généraux) et le MIDI ne contiennent que la groovebox : Strudel n\u2019y est pas.' }),
+    h('p', { class: 'lbl simple-only', text: 'Les pistes séparées (un .zip, sans compresseur ni limiteur généraux) et le MIDI ne contiennent que la groovebox.' }),
+    h('p', { class: 'lbl adv-only', text: 'Le WAV reprend Strudel s\u2019il est appliqué (onglet Code). Les pistes séparées (un .zip, sans compresseur ni limiteur généraux) et le MIDI ne contiennent que la groovebox : Strudel n\u2019y est pas.' }),
     bar, msg);
 }
 /* ---------- Réenregistrer la boucle ---------- */
@@ -2158,6 +2160,7 @@ if (Zik.backup) Zik.backup.setup({
   h, btn, dialog, toast, save, current: () => P(),
   apply(s) {
     applyTheme();
+    if (s['zik.avance']) setAdvanced(s['zik.avance'] === '1', false);
     try {
       if (s['zik.metro']) { Object.assign(metro, JSON.parse(s['zik.metro'])); applyMetro(); }
       if (s['zik.ui']) {                                 // sinon le prochain saveUi écraserait les valeurs restaurées
@@ -2194,7 +2197,7 @@ for (const t of tabs) {
 }
 function goTo(id) {
   const next = tabs.find(t => t.id === id);
-  if (!next) return;
+  if (!next || (id === 'code' && !advanced)) return;
   const prev = tabs.find(t => t.id === ui.tab);
   try { if (prev && prev !== next && prev.mounted && prev.hide) prev.hide(); } catch (e) { console.warn(e); }
   if (prev && prev !== next) endHeldNotes();
@@ -2207,6 +2210,37 @@ function goTo(id) {
     console.warn(e);
     next.el.append(h('p', { class: 'panel', text: 'Cet outil n\u2019a pas pu s\u2019ouvrir. Les autres restent utilisables.' }));
   }
+}
+
+/* ---------- Mode avancé ---------- */
+/* Ne fait que montrer ou cacher l'onglet Code et la vue Câbles (style.css) : le projet et le son ne changent pas. */
+let advanced = store.get('zik.avance') === '1';
+function setAdvanced(on, keep) {
+  advanced = !!on;
+  if (keep !== false) store.set('zik.avance', advanced ? '1' : '0');
+  document.documentElement.classList.toggle('avance', advanced);
+  $('#advanced').setAttribute('aria-checked', String(advanced));
+  if (!advanced && ui.tab === 'code') goTo('groovebox');
+  window.dispatchEvent(new Event('zik:avance'));
+  strudelNote();
+}
+async function toggleAdvanced() {
+  if (advanced) return setAdvanced(false);
+  if (await confirmBox('Le mode avancé ajoute l\u2019onglet Code, pour écrire la musique en texte (langage Zik ou Strudel), et la vue Câbles du synthé, pour brancher les modules à la main. Votre morceau ne change pas, et vous pouvez refermer tout ça quand vous voulez.', 'Activer')) setAdvanced(true);
+}
+/* En mode simple, un code Strudel appliqué continue de jouer : on dit d'où vient le son et on permet de le couper. */
+function strudelNote() {
+  let bar = $('#strudelnote');
+  const s = Zik.strudel;
+  if (advanced || !s || !s.active || s.engine !== engine) { if (bar) bar.remove(); return; }
+  if (!bar) {
+    bar = h('div', { class: 'banner', id: 'strudelnote', role: 'status' }, h('p'),
+      btn('Couper Strudel', { id: 'strudeloff', class: 'btn on', onclick: () => Zik.strudel.stop() }),
+      btn('Voir le code', { id: 'strudelsee', onclick: async () => { await toggleAdvanced(); if (advanced) goTo('code'); } }));
+    $('#main').prepend(bar);
+  }
+  bar.firstChild.textContent = 'Du code Strudel appliqué joue avec ce morceau' + (s.solo ? ', et la groovebox est coupée tant qu\u2019il joue' : '') +
+    '. Il est repris dans le WAV, pas dans les pistes séparées ni le MIDI.';
 }
 
 /* ---------- Réglages, projets, remarque, aide ---------- */
@@ -2228,6 +2262,32 @@ function replaceProject(p, label) {
   commit(label, d => { for (const k of Object.keys(d)) delete d[k]; Object.assign(d, clone(p)); }, { raw: true });
   loadSounds(P());
 }
+function creditSections() {
+  const credits = h('ul', { class: 'list', id: 'credits' });
+  const fillCredits = () => {
+    credits.textContent = '';
+    const seen = new Set();
+    for (const x of [...manifest.kits, ...manifest.instruments]) {
+      const by = /CC[ -]BY/i.test(x.license || '');
+      credits.append(h('li', null, h('span', { text: x.name + ' : ' + (x.source || 'source non précisée') + ' (' + (x.license || 'licence non précisée') + ')' })));
+      if (by) seen.add((x.source || x.name) + ', licence ' + x.license);
+    }
+    if (seen.size) credits.prepend(h('li', null, h('span', { text: 'Attribution requise : ' + Array.from(seen).join(' ; ') + '.' })));
+    if (!credits.children.length) credits.append(h('li', { text: 'Crédits indisponibles : les sons ne sont pas encore installés.' }));
+  };
+  fillCredits(); manifestReady.then(fillCredits);
+  const ext = (href, text) => h('a', { href, target: '_blank', rel: 'noopener noreferrer', text });
+  return [
+    h('section', null, h('h3', { text: 'Crédits des sons' }), credits),
+    h('section', null, h('h3', { text: 'Logiciels libres' }),
+      h('p', null, 'Zik byMdS est sous licence AGPL 3.0. Son code source est public : ', ext('https://github.com/michelcarreras/zik', 'github.com/michelcarreras/zik'), '.'),
+      h('p', null, 'Le langage Strudel et le moteur de son superdough (AGPL 3.0 ou ultérieure) sont l\u2019œuvre des contributeurs de Strudel : ',
+        ext('https://codeberg.org/uzu/strudel', 'codeberg.org/uzu/strudel'), '.'),
+      h('p', { class: 'lbl', text: 'Aussi : VexFlow (MIT), police Bravura (SIL OFL), acorn, tonal, fraction.js et nanostores (MIT), chord-voicings (ISC).' }),
+      h('p', { class: 'lbl' }, 'Polices Inter et Inter Tight, des auteurs du projet Inter (SIL OFL 1.1) : ', ext('fonts/LICENSE.txt', 'texte de la licence'), '.'))
+  ];
+}
+function creditsPanel() { dialog('Crédits', body => body.append(...creditSections())); }
 function settingsPanel() {
   dialog('Réglages', (body, d) => {
     const theme = h('select', { class: 'select', id: 'theme', onchange: () => { store.set('zik.theme', theme.value); applyTheme(); } },
@@ -2275,18 +2335,6 @@ function settingsPanel() {
       const f = bak.files[0]; bak.value = ''; if (!f) return;
       d.close(); Zik.backup.restoreFile(f);
     } });
-    const credits = h('ul', { class: 'list', id: 'credits' });
-    const fillCredits = () => {
-      credits.textContent = '';
-      const seen = new Set();
-      for (const x of [...manifest.kits, ...manifest.instruments]) {
-        const by = /CC[ -]BY/i.test(x.license || '');
-        credits.append(h('li', null, h('span', { text: x.name + ' : ' + (x.source || 'source non précisée') + ' (' + (x.license || 'licence non précisée') + ')' })));
-        if (by) seen.add((x.source || x.name) + ', licence ' + x.license);
-      }
-      if (seen.size) credits.prepend(h('li', null, h('span', { text: 'Attribution requise : ' + Array.from(seen).join(' ; ') + '.' })));
-      if (!credits.children.length) credits.append(h('li', { text: 'Crédits indisponibles : les sons ne sont pas encore installés.' }));
-    };
     body.append(
       h('section', null, h('h3', { text: 'Projets' }),
         h('div', { class: 'row' }, btn('Nouveau', { id: 'newproj', onclick: async () => {
@@ -2303,14 +2351,8 @@ function settingsPanel() {
         h('span', { class: 'lbl', text: 'Couleurs' }), skins),
       h('section', null, h('h3', { text: 'Audio' }), h('p', { text: latency }),
         h('div', { class: 'row' }, btn('Relancer l\u2019audio', { onclick: () => { d.close(); resetAudio(); } }), btn('Raccourcis clavier', { onclick: () => { d.close(); helpPanel(); } }), btn('Premiers pas', { onclick: () => { d.close(); showIntro(); } }))),
-      h('section', null, h('h3', { text: 'Crédits des sons' }), credits),
-      h('section', null, h('h3', { text: 'Logiciels libres' }),
-        h('p', null, 'Zik byMdS est sous licence AGPL 3.0. Le langage Strudel et le moteur de son superdough (AGPL 3.0 ou ultérieure) sont l\u2019œuvre des contributeurs de Strudel : ',
-          h('a', { href: 'https://codeberg.org/uzu/strudel', target: '_blank', rel: 'noopener noreferrer', text: 'codeberg.org/uzu/strudel' }), '.'),
-        h('p', { class: 'lbl', text: 'Aussi : VexFlow (MIT), police Bravura (SIL OFL), acorn, tonal, fraction.js et nanostores (MIT), chord-voicings (ISC).' }),
-        h('p', { class: 'lbl' }, 'Polices Inter et Inter Tight, des auteurs du projet Inter (SIL OFL 1.1) : ',
-          h('a', { href: 'fonts/LICENSE.txt', target: '_blank', rel: 'noopener', text: 'texte de la licence' }), '.')));
-    fill(); fillCredits(); manifestReady.then(fillCredits);
+      ...creditSections());
+    fill();
   });
 }
 function remarkPanel() {
@@ -2427,6 +2469,14 @@ $('#redo').addEventListener('click', redo);
 $('#remark').addEventListener('click', remarkPanel);
 $('#settings').addEventListener('click', settingsPanel);
 $('#help').addEventListener('click', showIntro);
+$('#advanced').addEventListener('click', toggleAdvanced);
+if (Zik.pages) {
+  Zik.pages.setup({ h, btn, dialog });
+  $('#lk-legal').addEventListener('click', Zik.pages.mentions);
+  $('#lk-contact').addEventListener('click', Zik.pages.contact);
+}
+$('#lk-credits').addEventListener('click', creditsPanel);
+if (Zik.strudel) Zik.strudel.on(ev => { if (ev.type === 'state') strudelNote(); });
 
 /* Seuls les champs où l'on tape gardent le clavier : listes, boutons, curseurs et cases laissent passer les raccourcis. */
 const typing = el => el && (el.isContentEditable || el.tagName === 'TEXTAREA' ||
@@ -2495,6 +2545,7 @@ if (window.ResizeObserver) new ResizeObserver(() => document.documentElement.sty
 ui.slot = clamp(ui.slot | 0, 0, P().patterns.length - 1);
 if (!TRACKS.includes(ui.track)) ui.track = 'bass';
 push(P());
+setAdvanced(advanced, false);
 if (store.get('zik.help') !== 'vu') showIntro();
 conflictBanner();
 goTo('groovebox');

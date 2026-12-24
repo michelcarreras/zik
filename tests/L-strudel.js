@@ -151,6 +151,7 @@ async function browserTests() {
   const errors = [], outside = [];
   const open = async (opts) => {
     const ctx = await browser.newContext(opts);
+    await ctx.addInitScript(() => localStorage.setItem('zik.avance', '1'));   // l’onglet Code est derrière « Avancé »
     const page = await ctx.newPage();
     page.on('pageerror', (e) => errors.push(e.message));
     page.on('console', (m) => { if (m.type() === 'error' && !/fonts\.g|Failed to load resource/.test(m.text())) errors.push(m.text()); });

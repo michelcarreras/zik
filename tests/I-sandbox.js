@@ -47,6 +47,7 @@ async function scenario(browser, hostUrl, { same, downloads }) {
   const name = (same ? 'allow-same-origin' : 'origine opaque') + (downloads ? '' : ', sans downloads');
   const ctx = await browser.newContext({ viewport: { width: 1200, height: 800 } });
   await ctx.addInitScript(hooks, downloads);
+  await ctx.addInitScript(() => { try { localStorage.setItem('zik.avance', '1'); } catch (e) { /* stockage refusé */ } });
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push('pageerror ' + String(e)));
@@ -110,6 +111,19 @@ async function scenario(browser, hostUrl, { same, downloads }) {
     await frame.evaluate(async () => { const s = await Zik.library.add(new Blob([await (await fetch('samples/' + window.__eng.manifest.irs[0].file)).arrayBuffer()]), { name: 'essai', kind: 'hit' }); await Zik.library.list(); await Zik.library.remove(s.id); });
   });
   const tab = async (name_) => { await frame.click(`#tablist [role=tab]:text-is("${name_}")`); await page.waitForTimeout(600); };
+  await step('mode avancé', async () => {
+    if (await frame.getAttribute('#advanced', 'aria-checked') === 'true') return 'déjà actif';
+    await frame.click('#advanced');
+    await frame.click('dialog[open] .btn.accent');
+  });
+  await step('mentions légales et contact sans PHP', async () => {
+    await frame.click('#lk-legal');
+    need(/Michel Carreras/.test(await frame.locator('dialog[open]').innerText()), 'mentions absentes');
+    await page.keyboard.press('Escape');
+    await frame.click('#lk-contact');
+    await frame.waitForSelector('#contactbox a[href="https://zik.tarkalys.com"]');
+    await frame.click('dialog[open] .dlg-head .btn');
+  });
   await step('onglet Sons', () => tab('Sons'));
   await step('onglet Synthé', async () => {
     await tab('Synthé');

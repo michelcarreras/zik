@@ -61,7 +61,7 @@ fs.mkdirSync(SHOTS, { recursive: true });
     Zik.state.saveAs('Premier', p);
     Zik.state.saveAs('Second', Object.assign(structuredClone(p), { bpm: 102 }));
     Zik.app.history.commit('essai', d => { d.name = 'En chantier'; d.bpm = 133; d.voices.kick.sample = 'user:' + kickId; d.kit = kit.id; });
-    for (const [k, v] of Object.entries({ 'zik.theme': 'dark', 'zik.skin': 'sable', 'zik.synthview': 'cables', 'zik.miditarget': 'drums' })) localStorage.setItem(k, v);
+    for (const [k, v] of Object.entries({ 'zik.theme': 'dark', 'zik.skin': 'sable', 'zik.synthview': 'cables', 'zik.miditarget': 'drums', 'zik.avance': '1' })) localStorage.setItem(k, v);
     localStorage.setItem('zik.metro', JSON.stringify({ on: true, vol: 0.25, countIn: true }));
   }, [kickId, kitSound]);
   const file = path.join(SHOTS, 'sauvegarde.zip');
@@ -91,6 +91,7 @@ fs.mkdirSync(SHOTS, { recursive: true });
   await B.waitForSelector('#view-groovebox .slot');
   const set = await B.evaluate(() => [document.documentElement.dataset.theme, document.documentElement.dataset.skin, localStorage.getItem('zik.synthview'), localStorage.getItem('zik.miditarget'), JSON.parse(localStorage.getItem('zik.metro')).vol]);
   ok(set.join() === 'dark,sable,cables,drums,0.25', 'réglages appliqués : ' + set.join());
+  ok(await B.getAttribute('#advanced', 'aria-checked') === 'true' && await B.locator('#tabbtn-code').isVisible(), 'mode avancé restauré');
   ok((await state(B)).projects.length === 3, 'projets toujours là après rechargement');
 
   /* ---------- deux fois le même fichier ---------- */
@@ -211,7 +212,7 @@ fs.mkdirSync(SHOTS, { recursive: true });
     return { title: document.title, brand: b.textContent, lines: Math.max(...mids) - Math.min(...mids), h: top.offsetHeight, over: document.documentElement.scrollWidth - innerWidth, sign: !!document.querySelector('.sign') };
   });
   await N.screenshot({ path: path.join(SHOTS, 'entete.png') });
-  ok(head.title === 'Zik byMdS' && head.brand === 'Zik byMdS' && !head.sign, 'nom du site : titre et en-tête, sans doublon');
+  ok(head.title === 'Zik byMdS' && head.brand === 'Zik byMdS' && head.sign, 'nom du site : titre, en-tête et signature en bas à gauche');
   ok(head.lines < 6 && head.over <= 0, 'en-tête sur une ligne à 1280 px : ' + JSON.stringify(head));
   await settings(N);
   await N.screenshot({ path: path.join(SHOTS, 'reglages.png') });

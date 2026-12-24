@@ -6,6 +6,7 @@ const serve = require('./E-server');
   const b = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
   for (const [w, h, theme] of [[1440, 900, 'light'], [390, 844, 'dark'], [390, 844, 'light']]) {
     const page = await b.newPage({ viewport: { width: w, height: h }, colorScheme: theme, hasTouch: w < 500, isMobile: w < 500 });
+    await page.addInitScript(() => localStorage.setItem('zik.avance', '1'));
     page.on('pageerror', e => console.log('ERREUR', e.message));
     page.on('console', m => { if (m.type() === 'error' || m.type() === 'warning') console.log('CONSOLE', m.text()); });
     await page.goto(url); await page.waitForTimeout(700);

@@ -23,6 +23,8 @@ def main():
         g = DIST / 'samples' / group
         if g.exists() and not any(g.iterdir()):
             g.rmdir()
+    # le script du formulaire reste hors d'app/ : un hôte sans PHP n'en a que faire
+    shutil.copy2(ROOT / 'deploy' / 'contact.php', DIST / 'contact.php')
     out = DIST / 'samples' / 'packs'
     out.mkdir()
     index = {}

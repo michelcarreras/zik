@@ -99,7 +99,7 @@ Le projet précédent de l'utilisateur a déçu par le son. C'est LA priorité.
 
 ## Interface
 Sobre, comme une vraie machine : aplat gris acier clair #d5dbe0, noir #111, blanc, un seul accent rouge #e8251a. Inter Tight 600 pour les titres et Inter pour le texte (Google Fonts, avec repli). Pas de dégradés, pas de cartes arrondies, pas d'icônes décoratives, pas de texte marketing, pas de capitales espacées. Rayons 2 px max. Thème sombre #16191c selon prefers-color-scheme et `data-theme` sur la racine.
-Conçu d'abord pour l'ordinateur (la version téléphone est abandonnée). Onglets en colonne à gauche. Réglages en haut à droite. Bouton « Une remarque ? ». Signature « byMdS » discrète.
+Conçu d'abord pour l'ordinateur (la version téléphone est abandonnée). Onglets en colonne à gauche. Réglages en haut à droite. Bouton « Une remarque ? ». Signature « byMdS » discrète en bas à gauche, à côté des mentions légales, des crédits et du contact.
 La liste des onglets est donnée plus bas. Rien pour les fonctions non codées.
 
 # Révision 2 : les cinq outils dans la même version (prime sur ce qui précède en cas d'écart)
@@ -257,3 +257,9 @@ Uniquement des variables CSS ; contraste d'au moins 4,5 vérifié par `tests/Q-t
 Un `.zip` sans compression : `sauvegarde.json` (`{app:'zik', type:'sauvegarde', v:1, date, current, projects:[{name,date,data}], sounds, defs, settings, left}`) et `sons/<id>` (octets bruts). `left` nomme ce qui n'a pas pu entrer. Le fichier est lu par tranches et traité comme non fiable : projets par `Zik.state.parse`, kits par `Zik.banks.checkDef`, CRC de chaque entrée, réglages limités à la liste `SETTINGS`.
 
 La restauration n'écrase aucun projet ni son : sons identiques réutilisés (octets comparés), identifiants pris remplacés et références recâblées, noms pris suivis de « (restauré) », travail en cours ajouté comme projet. Les réglages (`localStorage`) sont remplacés. Ordre d'écriture : sons, kits, projets, réglages ; chaque échec est nommé dans le bilan.
+
+## Mode avancé, pages et formulaire de contact
+
+- `ui.js` : `setAdvanced` pose la classe `avance` sur `<html>`, émet `zik:avance` sur `window` et mémorise `zik.avance` (repris par la sauvegarde complète). En mode simple, `style.css` cache `#tabbtn-code`, `[data-view="cables"]` et `.adv-only` ; le synthé montre la façade sans oublier la vue mémorisée ; un bandeau `#strudelnote` signale un code Strudel encore appliqué.
+- `pages.js` : fenêtres « Mentions légales » et « Contact ».
+- `deploy/contact.php` : POST seulement, même origine, réponses JSON `{zik:'contact', ok, message}`. `action=ouvrir` donne un jeton daté et signé (délai minimal) ; champ piège `site_web` ; 5 messages par heure et par visiteur, 30 par jour, empreintes dans `contact-debit.dat`. Configuration : `contact-config.php`, écrit par `deploy/config-contact.py`. Les deux fichiers sont refusés par `.htaccess` et connus de `envoyer.sh`. Sans ce script (autre hôte), la page renvoie vers zik.tarkalys.com.

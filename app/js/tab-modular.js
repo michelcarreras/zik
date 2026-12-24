@@ -299,9 +299,18 @@
       S.untidy = true;
     }
   };
+  // En mode simple la vue câbles est cachée : la façade la remplace, sans oublier le choix mémorisé.
+  function allowed(mode) { return mode === 'cables' && !document.documentElement.classList.contains('avance') ? 'facade' : mode; }
+  function chooseView(mode) {
+    S.want = mode;
+    try { localStorage.setItem('zik.synthview', mode); } catch (x) { /* stockage fermé */ }
+    setView(mode);
+  }
+  function followMode() {
+    if (allowed(S.want) !== S.mode) setView(allowed(S.want));
+  }
   function setView(mode) {
     S.mode = mode;
-    try { localStorage.setItem('zik.synthview', mode); } catch (x) { /* stockage fermé */ }
     els.viewbtns.forEach(function (b) {
       var on = b.dataset.view === mode;
       b.classList.toggle('on', on);
@@ -994,7 +1003,7 @@
       els.keys);
 
     els.viewbtns = VIEWS.map(function (v) {
-      return btn(v[1], function () { setView(v[0]); }, { 'data-view': v[0], 'aria-pressed': 'false' });
+      return btn(v[1], function () { chooseView(v[0]); }, { 'data-view': v[0], 'aria-pressed': 'false' });
     });
     var switcher = h('div', { class: 'mo-views', role: 'group', 'aria-label': 'Façon de voir le synthé' });
     els.viewbtns.forEach(function (b) { switcher.append(b); });
@@ -1027,6 +1036,7 @@
       window.addEventListener('keyup', onKey, true);
       window.addEventListener('blur', function () { if (!S.hold) allOff(); });
       PHONE.addEventListener('change', layout);
+      window.addEventListener('zik:avance', function () { if (visible) followMode(); });
       app.history.on(function () { sync(); });
       if (window.ResizeObserver) new ResizeObserver(function () { if (visible) drawCables(); }).observe(els.world);
     },
@@ -1036,10 +1046,12 @@
         S.shown = true;
         // premier affichage : le patch d'origine sera rangé avec les vraies hauteurs
         S.untidy = !stored();
-        setView(savedView());
+        S.want = savedView();
+        setView(allowed(S.want));
       } else {
         S.sig = '';
         sync();
+        followMode();
       }
       // les polices et la mise en page peuvent encore bouger
       requestAnimationFrame(drawCables);

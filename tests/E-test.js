@@ -17,6 +17,7 @@ function wavFile() {
   const { url, server, mocked } = await serve();
   const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true, permissions: ['clipboard-read', 'clipboard-write'] });
+  await ctx.addInitScript(() => localStorage.setItem('zik.avance', '1'));   // tous les onglets
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));

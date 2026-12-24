@@ -22,6 +22,7 @@ async function open(app = path.join(__dirname, '..', 'app'), viewport = { width:
   const ctx = await browser.newContext({ viewport, acceptDownloads: true });
   await ctx.route(/fonts\.(googleapis|gstatic)/, r => r.abort());
   await ctx.addInitScript(() => { try { localStorage.setItem('zik.help', 'vu'); } catch (e) { /* rien */ } });
+  await ctx.addInitScript(() => { try { localStorage.setItem('zik.avance', '1'); } catch (e) { /* stockage refusé */ } });
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));

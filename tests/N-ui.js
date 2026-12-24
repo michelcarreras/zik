@@ -30,7 +30,11 @@ const D = (letter, octave) => octave * 7 + 'CDEFGAB'.indexOf(letter);
   const { url, server } = await serve();
   const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
   const errors = [];
-  const context = async (vp = { width: 1440, height: 900 }) => browser.newContext({ viewport: vp, acceptDownloads: true });
+  const context = async (vp = { width: 1440, height: 900 }) => {
+    const ctx = await browser.newContext({ viewport: vp, acceptDownloads: true });
+    await ctx.addInitScript(() => localStorage.setItem('zik.avance', '1'));   // tous les onglets
+    return ctx;
+  };
   const open = async ctx => {
     const p = await ctx.newPage();
     p.setDefaultTimeout(6000);

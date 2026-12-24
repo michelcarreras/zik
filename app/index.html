@@ -64,6 +64,7 @@
     <button id="help" class="btn" type="button" aria-label="Aide : premiers pas" title="Premiers pas">?</button>
     <button id="remark" class="btn" type="button">Une remarque ?</button>
     <button id="settings" class="btn" type="button">Réglages</button>
+    <button id="advanced" class="adv" type="button" role="switch" aria-checked="false" title="Onglet Code et câbles du synthé">Avancé<i aria-hidden="true"></i></button>
   </div>
 </header>
 <nav id="tabs" class="tabs" aria-label="Outils">
@@ -73,6 +74,12 @@
     <svg class="i-play" viewBox="0 0 12 12" width="14" height="14" aria-hidden="true"><path d="M2 1l9 5-9 5z"/></svg>
     <svg class="i-stop" viewBox="0 0 12 12" width="14" height="14" aria-hidden="true"><path d="M2 2h8v8H2z"/></svg>
   </button>
+  <div class="foot">
+    <button id="lk-legal" class="link" type="button">Mentions légales</button>
+    <button id="lk-credits" class="link" type="button">Crédits</button>
+    <button id="lk-contact" class="link" type="button">Contact</button>
+    <span class="sign">byMdS</span>
+  </div>
 </nav>
 <main id="main"></main>
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
@@ -101,6 +108,7 @@
 <script src="js/tab-score.js"></script>
 <script src="js/midi.js"></script>
 <script src="js/arrange.js"></script>
+<script src="js/pages.js"></script>
 <script src="js/ui.js"></script>
 </body>
 </html>

@@ -53,6 +53,7 @@ function wavFile() {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true, ignoreHTTPSErrors: true });
   await ctx.grantPermissions(['microphone', 'midi'], { origin: new URL(url).origin });
   await ctx.addInitScript(() => {
+    localStorage.setItem('zik.avance', '1');
     window.__csp = []; window.__workers = 0;
     document.addEventListener('securitypolicyviolation', e => window.__csp.push(e.violatedDirective + ' ' + e.blockedURI));
     const W = window.Worker;

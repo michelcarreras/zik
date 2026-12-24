@@ -21,6 +21,8 @@ Sur chaque pas : une chance de jouer, un roulement, « une fois sur ». Un clavi
 Dans Réglages, « Tout sauvegarder » réunit projets, travail en cours, sons, kits et réglages dans un .zip ; « Tout restaurer » les ajoute sur un autre
 ordinateur sans rien écraser (les réglages, eux, sont remplacés).
 
+L'interrupteur « Avancé », en haut à droite, ajoute l'onglet Code et les câbles du synthé.
+
 Export en WAV, MIDI, SVG et MusicXML. « Boucle exacte » donne un WAV de motif à la mesure près, prêt à boucler ;
 « Pistes séparées » donne un .zip avec un WAV par piste (sans compresseur ni limiteur généraux ; Strudel n'y est pas).
 
@@ -35,7 +37,9 @@ L'organisation du code est décrite dans `ARCHITECTURE.md`.
 
 ## Mise en ligne
 
-Chaque envoi sur `main` qui touche le site déclenche `.github/workflows/mise-en-ligne.yml`, qui dépose `dist/` dans le dossier `zik` de l'hébergement. Secrets du dépôt : `FTP_SERVER`, `FTP_USER`, `FTP_PASSWORD`. Rien n'est supprimé sur le serveur.
+Chaque envoi sur `main` qui touche le site déclenche `.github/workflows/mise-en-ligne.yml`, qui dépose `dist/` dans le dossier `zik` de l'hébergement. Secrets du dépôt : `FTP_SERVER`, `FTP_USER`, `FTP_PASSWORD` et `CONTACT_EMAIL` (adresse qui reçoit le formulaire de contact). Rien n'est supprimé sur le serveur.
+
+Le formulaire de contact est un petit script PHP (`deploy/contact.php`, copié dans `dist/` par `tools/pack.py`). L'adresse de réception est écrite au déploiement dans un fichier que le serveur ne sert pas ; elle n'est jamais dans le dépôt.
 
 ## Licences
 
