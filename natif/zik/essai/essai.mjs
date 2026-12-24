@@ -21,6 +21,9 @@ $i.Save('${path.join(sortie, nom)}')`);
 /* Tape un chemin dans la fenêtre « Ouvrir » ou « Enregistrer » qui vient de s'ouvrir. */
 async function dialogue(chemin, capture) {
   await pause(2500);
+  /* une fenêtre de VST qui se ferme peut laisser le clavier à un autre programme */
+  ps(`(New-Object -ComObject WScript.Shell).AppActivate(${programme.pid}) | Out-Null`);
+  await pause(500);
   if (capture) ecran(capture);
   ps(`Add-Type -AssemblyName System.Windows.Forms
 [Windows.Forms.SendKeys]::SendWait('%n'); Start-Sleep -Milliseconds 300

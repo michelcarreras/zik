@@ -177,7 +177,7 @@ function peindre() {
   dessin = sig;
   const chercher = el('button', { type: 'button', className: 'btn', textContent: 'Chercher à nouveau' });
   chercher.onclick = () => { liste = null; dessin = ''; envoyer({ t: 'vst_liste', relire: true }); peindre(); };
-  corps.replaceChildren(
+  corps.replaceChildren(...[
     el('p', { textContent: 'Un VST est un instrument ou un effet installé sur l’ordinateur, comme Vital ou Surge XT. Choisissez-en un dans une liste : il remplace le son Zik de la piste, ou traite ce son. Ses boutons sont dans sa propre fenêtre.' }),
     !liste ? el('p', { textContent: 'Recherche des VST sur cet ordinateur…' }) :
       !liste.length ? el('p', { textContent: 'Aucun VST trouvé pour l’instant.' }) : null,
@@ -186,7 +186,7 @@ function peindre() {
     el('p', { className: 'lbl', textContent: 'Zik cherche la version « VST3 » dans ces dossiers, là où les installateurs la mettent d’eux-mêmes : ' + (dossiers.join(' et ') || '…') + '.' }),
     refuses.length ? el('p', { className: 'lbl', textContent: 'Illisibles, laissés de côté : ' + refuses.join(', ') + '.' }) : null,
     el('p', { className: 'lbl', textContent: 'Les patchs du synthé, Strudel et la Découpe gardent leur son habituel, sans VST tant qu’ils jouent.' }),
-    chercher);
+    chercher].filter(Boolean));
 }
 
 function ouvrir() {
