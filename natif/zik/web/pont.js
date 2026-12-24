@@ -155,7 +155,9 @@ window.addEventListener('keydown', (e) => {
     if (!(Zik.natif && Zik.vst.actifs()) || (o && o.context)) return rendre.call(this, projet, o);
     clearTimeout(retour);
     await Zik.vst.collecter();
-    try { return await rendre.call(this, projet, Object.assign({}, o, { context: (l, sr) => Zik.natif.horsLigne(l, sr) })); }
+    /* le rendu aligne ses pistes sur le retard de la saturation du contexte qu'on lui donne */
+    const contexte = Object.assign((l, sr) => Zik.natif.horsLigne(l, sr), { shaperLatency: natif.etat.retard });
+    try { return await rendre.call(this, projet, Object.assign({}, o, { context: contexte })); }
     catch (e) { console.warn('export avec VST : ' + ((e && e.stack) || e)); throw e; }
     finally { retour = setTimeout(() => app.resetAudio(), 800); }     // le son en direct reprend
   };
