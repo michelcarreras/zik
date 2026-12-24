@@ -107,6 +107,26 @@ const D = (letter, octave) => octave * 7 + 'CDEFGAB'.indexOf(letter);
     }
   });
 
+  await step('2 bis. cadre de focus : clavier seulement', async page => {
+    await closeIntro(page);
+    const ring = () => page.evaluate(() => getComputedStyle(document.activeElement).outlineStyle);
+    const tag = () => page.evaluate(() => document.activeElement.tagName);
+    await page.click('#tabbtn-synthe'); await page.locator('#view-synthe button:visible:text-is("Carré")').click();
+    await page.click('.sv-start button');
+    const sel = 'select[aria-label="Son du coin haut droite"]';
+    await page.click(sel);
+    check(await ring() === 'none', 'liste ouverte à la souris : pas de cadre', await ring());
+    const next = await page.$eval(sel, s => s.options[(s.selectedIndex + 1) % s.options.length].value);
+    await page.selectOption(sel, next); await page.waitForTimeout(200);
+    check(await tag() === 'BODY', 'après le choix, la liste reconstruite rend le focus', await tag());
+    await page.click('#scale'); await page.keyboard.press('Escape'); await page.keyboard.press('Space'); await page.keyboard.press('Space');
+    check(await ring() === 'none', 'liste refermée sans choix puis Espace : pas de cadre', await ring());
+    await page.keyboard.press('Tab');
+    check(await ring() === 'solid', 'Tab : le cadre revient', await ring());
+    await page.focus(sel); await page.selectOption(sel, { index: 0 }); await page.waitForTimeout(200);
+    check(await tag() === 'SELECT' && await ring() === 'solid', 'choix au clavier : focus et cadre gardés', await tag());
+  });
+
   await step('3. le .json emporte les sons personnels', async (page, ctx) => {
     await closeIntro(page);
     await page.click('[aria-label="Réglages du son : Caisse"]');

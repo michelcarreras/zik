@@ -2307,7 +2307,9 @@ function settingsPanel() {
       h('section', null, h('h3', { text: 'Logiciels libres' }),
         h('p', null, 'Zik byMdS est sous licence AGPL 3.0. Le langage Strudel et le moteur de son superdough (AGPL 3.0 ou ultérieure) sont l\u2019œuvre des contributeurs de Strudel : ',
           h('a', { href: 'https://codeberg.org/uzu/strudel', target: '_blank', rel: 'noopener noreferrer', text: 'codeberg.org/uzu/strudel' }), '.'),
-        h('p', { class: 'lbl', text: 'Aussi : VexFlow (MIT), police Bravura (SIL OFL), acorn, tonal, fraction.js et nanostores (MIT), chord-voicings (ISC).' })));
+        h('p', { class: 'lbl', text: 'Aussi : VexFlow (MIT), police Bravura (SIL OFL), acorn, tonal, fraction.js et nanostores (MIT), chord-voicings (ISC).' }),
+        h('p', { class: 'lbl' }, 'Polices Inter et Inter Tight, des auteurs du projet Inter (SIL OFL 1.1) : ',
+          h('a', { href: 'fonts/LICENSE.txt', target: '_blank', rel: 'noopener', text: 'texte de la licence' }), '.')));
     fill(); fillCredits(); manifestReady.then(fillCredits);
   });
 }
@@ -2435,8 +2437,18 @@ document.addEventListener('pointerdown', e => { mouseSelect = e.target.closest ?
 document.addEventListener('keydown', e => { if (e.target === mouseSelect && e.code !== 'Space' && !e.ctrlKey && !e.metaKey) mouseSelect = null; }, true);
 document.addEventListener('change', e => {
   const el = e.target;
-  if (el === mouseSelect && !el.closest('dialog')) setTimeout(() => el.blur(), 0);
+  if (el !== mouseSelect || el.closest('dialog')) return;
+  /* certaines vues reconstruisent la liste et lui rendent le focus : on libère aussi sa remplaçante */
+  setTimeout(() => {
+    const a = document.activeElement;
+    if (a === el || (a && a.tagName === 'SELECT' && !el.isConnected)) a.blur();
+  }, 0);
 }, true);
+/* Le cadre de focus ne sert qu'à la navigation au clavier : on le masque (style.css) après un usage de la souris,
+   sans toucher au focus. Espace et les lettres sont des raccourcis et ne le font pas revenir. */
+const NAV_KEYS = ['Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown'];
+document.addEventListener('pointerdown', () => document.documentElement.classList.add('souris'), true);
+document.addEventListener('keydown', e => { if (NAV_KEYS.includes(e.key)) document.documentElement.classList.remove('souris'); }, true);
 document.addEventListener('keydown', e => {
   if (e.defaultPrevented || document.querySelector('dialog[open]')) return;
   const mod = e.ctrlKey || e.metaKey, key = e.key.toLowerCase();

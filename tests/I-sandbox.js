@@ -4,11 +4,11 @@
 const http = require('http'), fs = require('fs'), path = require('path');
 const { chromium } = require('/opt/node-tools/node_modules/playwright');
 const APP = path.resolve(__dirname, '..', process.argv[2] || 'app');
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json', '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.css': 'text/css' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json', '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.css': 'text/css', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8' };
 
 let HOST = '';
 const csp = () => [`default-src 'self' ${HOST}`, `script-src 'self' 'unsafe-inline' blob: https://cdnjs.cloudflare.com ${HOST}`,
-  `style-src 'self' 'unsafe-inline' https://fonts.googleapis.com ${HOST}`, `connect-src ${HOST}`, 'media-src data: blob:', 'img-src data: blob:'].join('; ');
+  `style-src 'self' 'unsafe-inline' ${HOST}`, `connect-src ${HOST}`, 'media-src data: blob:', 'img-src data: blob:'].join('; ');
 
 const files = http.createServer((req, res) => {
   const f = path.join(APP, path.normalize(decodeURIComponent(req.url.split('?')[0])));
@@ -46,7 +46,6 @@ function hooks(withDownloads) {
 async function scenario(browser, hostUrl, { same, downloads }) {
   const name = (same ? 'allow-same-origin' : 'origine opaque') + (downloads ? '' : ', sans downloads');
   const ctx = await browser.newContext({ viewport: { width: 1200, height: 800 } });
-  await ctx.route(/fonts\.(googleapis|gstatic)\.com/, (r) => r.fulfill({ status: 200, contentType: 'text/css', body: '' }));
   await ctx.addInitScript(hooks, downloads);
   const page = await ctx.newPage();
   const errors = [];
@@ -168,7 +167,7 @@ function inventory() {
       const f = path.join(d, e.name);
       if (e.isDirectory()) { walk(f); continue; }
       n++; size += fs.statSync(f).size;
-      if (!/\.(html|css|js|json|wav|mp3)$/.test(e.name)) bad.push(path.relative(APP, f));
+      if (!/\.(html|css|js|json|wav|mp3|woff2|txt)$/.test(e.name)) bad.push(path.relative(APP, f));
     }
   })(APP);
   console.log((bad.length ? 'ÉCHEC ' : 'OK   ') + 'fichiers : ' + n + ', ' + (size / 1048576).toFixed(2) + ' Mio' + (bad.length ? ', extensions refusées : ' + bad.join(', ') : ''));

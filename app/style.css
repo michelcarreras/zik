@@ -27,6 +27,8 @@ p{margin:0 0 8px}
 .mono{font-variant-numeric:tabular-nums}
 .lbl{font-size:12px;color:var(--ink2)}
 :focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+/* après un clic, pas de cadre (classe posée par ui.js) ; les champs de saisie et les contours d'état le gardent */
+.souris :is(select,button,summary,a,[tabindex]:not(textarea),input[type=range],input[type=checkbox],input[type=radio],input[type=file],input[type=color]):not(.sel,.mo-ok,.midi-pick,.drop):focus-visible{outline:none}
 
 /* Commandes partagées */
 .btn{font:600 12px/1 var(--font);color:var(--ink);background:var(--panel2);border:1px solid var(--line);border-radius:2px;

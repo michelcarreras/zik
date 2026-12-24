@@ -4,11 +4,27 @@ RewriteEngine On
 RewriteCond %{HTTPS} off
 RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
 </IfModule>
+# Pas de liste des fichiers d'un dossier
+<IfModule mod_autoindex.c>
+Options -Indexes
+</IfModule>
+<IfModule mod_mime.c>
+AddType font/woff2 .woff2
+</IfModule>
 <IfModule mod_headers.c>
 <FilesMatch "\.(html|js|css|json)$">
 Header set Cache-Control "no-cache"
 </FilesMatch>
-<FilesMatch "\.(wav|mp3)$">
+<FilesMatch "\.(wav|mp3|woff2)$">
 Header set Cache-Control "public, max-age=86400"
 </FilesMatch>
+# Protections. Essai avec ces en-têtes exacts : tests/T-headers.js
+# 'unsafe-inline' ne vaut que pour les styles (posés par le script) ; blob: sert aux Workers et aux AudioWorklets de secours.
+Header always set Content-Security-Policy "default-src 'self'; script-src 'self' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' data: blob:; connect-src 'self' data: blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+Header always set X-Content-Type-Options "nosniff"
+Header always set X-Frame-Options "DENY"
+Header always set Referrer-Policy "strict-origin-when-cross-origin"
+Header always set Permissions-Policy "microphone=(self), midi=(self), camera=(), geolocation=(), payment=(), usb=()"
+# Six mois, pour ce nom de site seulement (ni les sous-domaines ni la liste de préchargement)
+Header always set Strict-Transport-Security "max-age=15552000"
 </IfModule>
