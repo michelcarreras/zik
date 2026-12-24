@@ -117,7 +117,7 @@ Zik.knob = function (o) {
 /* ---------- Données ---------- */
 const S = Zik.state, G = Zik.generator;
 if (!S || !G) {
-  $('#main').append(h('p', { class: 'panel', text: 'Zik ne peut pas démarrer : un fichier du programme est manquant. Rechargez la page.' }));
+  $('#main').append(h('p', { class: 'panel', text: 'Zik byMdS ne peut pas démarrer : un fichier du programme est manquant. Rechargez la page.' }));
   return;
 }
 const VOICES = S.VOICES && S.VOICES.length ? S.VOICES.map(v => typeof v === 'string' ? v : v.id) : ['kick', 'snare', 'clap', 'chh', 'ohh', 'tom', 'perc', 'ride'];
@@ -1766,7 +1766,7 @@ async function resample(o) {
   const peak = Zik.export.peakOf(chans);
   if (peak > 0.99) for (const d of chans) for (let i = 0; i < n; i++) d[i] *= 0.99 / peak;
   const label = what === 'all' ? 'Boucle' : what === 'drums' ? 'Batterie' : TNAME[what];
-  const name = (o.name || '').trim() || label + ' ' + LETTERS[slot] + ' de ' + (p.name || 'Zik') + ', ' + Math.round(p.bpm) + ' BPM';
+  const name = (o.name || '').trim() || label + ' ' + LETTERS[slot] + ' de ' + (p.name || 'Zik byMdS') + ', ' + Math.round(p.bpm) + ' BPM';
   const meta = await Zik.library.add(Zik.library.wav(chans, sr), { name, kind: 'loop', bpm: p.bpm });
   goTo('decoupe');
   const slicer = tabs.find(t => t.id === 'decoupe');
@@ -2153,6 +2153,25 @@ const app = {
   get engine() { return engine; }, history, ensureAudio, toast, confirm: confirmBox, goTo, save,
   resample: slot => resampleDialog(slot), renderLoop: resample, importSounds: () => Zik.importUI.open()
 };
+/* Sauvegarde complète : après une restauration, ce qui peut suivre tout de suite le fait (le reste au rechargement). */
+if (Zik.backup) Zik.backup.setup({
+  h, btn, dialog, toast, save, current: () => P(),
+  apply(s) {
+    applyTheme();
+    try {
+      if (s['zik.metro']) { Object.assign(metro, JSON.parse(s['zik.metro'])); applyMetro(); }
+      if (s['zik.ui']) {                                 // sinon le prochain saveUi écraserait les valeurs restaurées
+        const v = JSON.parse(s['zik.ui']);
+        for (const k of ['follow', 'mode', 'track', 'chromatic', 'loops']) if (v[k] != null) ui[k] = v[k];
+        render();
+      }
+    } catch (e) { console.warn(e); }
+  },
+  open(id, name) {
+    try { replaceProject(S.openSaved(id), 'Ouvrir un projet'); $$('dialog[open]').forEach(d => d.close()); toast('Projet « ' + name + ' » ouvert.'); }
+    catch (e) { toast(e.message || 'Projet illisible.'); }
+  }
+});
 Zik.importUI.setup({
   h, btn, opt, dialog, toast, refresh: refreshSounds, kits: () => manifest.kits, currentKit: () => P().kit, voiceName: v => VNAME[v], audition: auditionRef,
   useKit: id => { commit('Changer de kit', d => { d.kit = id; VOICES.forEach(v => { d.voices[v].sample = null; }); }); loadSounds(P()); }
@@ -2250,7 +2269,11 @@ function settingsPanel() {
     const imp = h('input', { type: 'file', id: 'importjson', accept: '.json,application/json', hidden: true, onchange: async () => {
       const f = imp.files[0]; if (!f) return;
       try { replaceProject(await importProject(await f.text()), 'Importer un projet'); d.close(); toast('Projet importé.'); }
-      catch (e) { toast(e.message || 'Ce fichier n\u2019est pas un projet Zik.'); }
+      catch (e) { toast(e.message || 'Ce fichier n\u2019est pas un projet Zik byMdS.'); }
+    } });
+    const bak = h('input', { type: 'file', id: 'restorefile', accept: '.zip,application/zip', hidden: true, onchange: () => {
+      const f = bak.files[0]; bak.value = ''; if (!f) return;
+      d.close(); Zik.backup.restoreFile(f);
     } });
     const credits = h('ul', { class: 'list', id: 'credits' });
     const fillCredits = () => {
@@ -2271,6 +2294,10 @@ function settingsPanel() {
           replaceProject(S.create(), 'Nouveau projet'); d.close();
         } }), btn('Exporter en .json', { onclick: exportJson }), btn('Importer un .json', { onclick: () => imp.click() }), imp),
         h('div', { class: 'row' }, pname, btn('Enregistrer sous', { id: 'dosave', onclick: saveAs })), list),
+      Zik.backup && h('section', { id: 'backup' }, h('h3', { text: 'Sauvegarde complète' }),
+        h('div', { class: 'row' }, btn('Tout sauvegarder', { id: 'backupall', onclick: () => { d.close(); Zik.backup.saveAll(); } }),
+          btn('Tout restaurer', { id: 'restoreall', onclick: () => bak.click() }), bak),
+        h('p', { class: 'lbl', text: 'Un fichier .zip avec vos projets, vos sons, vos kits et vos réglages, pour les retrouver sur un autre ordinateur. Restaurer ajoute sans rien écraser.' })),
       Zik.midi && Zik.midi.panel(() => d.close()),
       h('section', { id: 'appearance' }, h('h3', { text: 'Apparence' }), h('div', { class: 'row' }, h('label', { class: 'lbl', for: 'theme', text: 'Clair ou sombre' }), theme),
         h('span', { class: 'lbl', text: 'Couleurs' }), skins),
@@ -2278,7 +2305,7 @@ function settingsPanel() {
         h('div', { class: 'row' }, btn('Relancer l\u2019audio', { onclick: () => { d.close(); resetAudio(); } }), btn('Raccourcis clavier', { onclick: () => { d.close(); helpPanel(); } }), btn('Premiers pas', { onclick: () => { d.close(); showIntro(); } }))),
       h('section', null, h('h3', { text: 'Crédits des sons' }), credits),
       h('section', null, h('h3', { text: 'Logiciels libres' }),
-        h('p', null, 'Zik est sous licence AGPL 3.0. Le langage Strudel et le moteur de son superdough (AGPL 3.0 ou ultérieure) sont l\u2019œuvre des contributeurs de Strudel : ',
+        h('p', null, 'Zik byMdS est sous licence AGPL 3.0. Le langage Strudel et le moteur de son superdough (AGPL 3.0 ou ultérieure) sont l\u2019œuvre des contributeurs de Strudel : ',
           h('a', { href: 'https://codeberg.org/uzu/strudel', target: '_blank', rel: 'noopener noreferrer', text: 'codeberg.org/uzu/strudel' }), '.'),
         h('p', { class: 'lbl', text: 'Aussi : VexFlow (MIT), police Bravura (SIL OFL), acorn, tonal, fraction.js et nanostores (MIT), chord-voicings (ISC).' })));
     fill(); fillCredits(); manifestReady.then(fillCredits);
@@ -2291,7 +2318,7 @@ function remarkPanel() {
     const msg = h('p', { class: 'lbl', role: 'status' });
     const summary = () => {
       const p = P(), st = G.STYLES.find(s => s.id === p.style), tab = tabs.find(t => t.id === ui.tab);
-      return 'Zik : onglet ' + (tab ? tab.name : ui.tab) + ', style ' + (st ? st.name : p.style) + ', kit ' + kitName(p.kit) + ', tempo ' + p.bpm +
+      return 'Zik byMdS : onglet ' + (tab ? tab.name : ui.tab) + ', style ' + (st ? st.name : p.style) + ', kit ' + kitName(p.kit) + ', tempo ' + p.bpm +
         ', fenêtre ' + innerWidth + ' x ' + innerHeight + ', navigateur ' + navigator.userAgent;
     };
     body.append(h('p', { text: 'Rien n\u2019est envoyé automatiquement. Le bouton copie votre texte, à coller ensuite dans la conversation.' }), area,

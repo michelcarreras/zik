@@ -102,7 +102,7 @@ function midi(project, mode = 'pattern', slot = 0) {
   const chunks = [track([
     { t: 0, o: 0, d: [0xff, 0x51, 0x03, (tempo >> 16) & 255, (tempo >> 8) & 255, tempo & 255] },
     { t: 0, o: 0, d: [0xff, 0x58, 0x04, 4, 2, 24, 8] }
-  ], project.name || 'Zik')];
+  ], project.name || 'Zik byMdS')];
   for (const k of ['drums', 'bass', 'chords', 'lead']) {
     chunks.push(track(tracks[k], { drums: 'Batterie', bass: 'Basse', chords: 'Accords', lead: 'Mélodie' }[k]));
   }
@@ -132,27 +132,41 @@ const toBuffer = (chans, sampleRate) => {
 };
 
 const CRC = new Uint32Array(256).map((_, i) => { for (let k = 0; k < 8; k++) i = i & 1 ? 0xEDB88320 ^ (i >>> 1) : i >>> 1; return i; });
-/* .zip sans compression : files = [{name, data: Uint8Array}] ; noms en UTF-8, date fixe */
-function zip(files) {
+const crc32 = (data) => {
+  let crc = -1;
+  for (let i = 0; i < data.length; i++) crc = CRC[(crc ^ data[i]) & 255] ^ (crc >>> 8);
+  return (crc ^ -1) >>> 0;
+};
+/* .zip sans compression, entrée par entrée : add(nom, Uint8Array) recopie aussitôt les octets dans un Blob,
+   pour ne pas garder des centaines de Mo en mémoire vive. Noms en UTF-8, date fixe. */
+function zipper() {
   const record = (size, fields) => {
     const v = new DataView(new ArrayBuffer(size));
     for (const [at, n, x] of fields) v[n === 2 ? 'setUint16' : 'setUint32'](at, x, true);
     return v.buffer;
   };
   const parts = [], dir = [];
-  let offset = 0, dirSize = 0;
-  for (const { name, data } of files) {
-    const id = new TextEncoder().encode(name);
-    let crc = -1;
-    for (let i = 0; i < data.length; i++) crc = CRC[(crc ^ data[i]) & 255] ^ (crc >>> 8);
-    crc = (crc ^ -1) >>> 0;
-    parts.push(record(30, [[0, 4, 0x04034b50], [4, 2, 20], [6, 2, 0x800], [12, 2, 33], [14, 4, crc], [18, 4, data.length], [22, 4, data.length], [26, 2, id.length]]), id, data);
-    dir.push(record(46, [[0, 4, 0x02014b50], [4, 2, 20], [6, 2, 20], [8, 2, 0x800], [14, 2, 33], [16, 4, crc], [20, 4, data.length], [24, 4, data.length], [28, 2, id.length], [42, 4, offset]]), id);
-    offset += 30 + id.length + data.length;
-    dirSize += 46 + id.length;
-  }
-  const end = record(22, [[0, 4, 0x06054b50], [8, 2, files.length], [10, 2, files.length], [12, 4, dirSize], [16, 4, offset]]);
-  return new Blob([...parts, ...dir, end], { type: 'application/zip' });
+  let offset = 0, dirSize = 0, count = 0;
+  return {
+    add(name, data) {
+      const id = new TextEncoder().encode(name), crc = crc32(data);
+      parts.push(record(30, [[0, 4, 0x04034b50], [4, 2, 20], [6, 2, 0x800], [12, 2, 33], [14, 4, crc], [18, 4, data.length], [22, 4, data.length], [26, 2, id.length]]), id, new Blob([data]));
+      dir.push(record(46, [[0, 4, 0x02014b50], [4, 2, 20], [6, 2, 20], [8, 2, 0x800], [14, 2, 33], [16, 4, crc], [20, 4, data.length], [24, 4, data.length], [28, 2, id.length], [42, 4, offset]]), id);
+      offset += 30 + id.length + data.length;
+      dirSize += 46 + id.length;
+      count++;
+    },
+    blob() {
+      const end = record(22, [[0, 4, 0x06054b50], [8, 2, count], [10, 2, count], [12, 4, dirSize], [16, 4, offset]]);
+      return new Blob([...parts, ...dir, end], { type: 'application/zip' });
+    }
+  };
+}
+/* files = [{name, data: Uint8Array}] */
+function zip(files) {
+  const z = zipper();
+  for (const { name, data } of files) z.add(name, data);
+  return z.blob();
 }
 
 /* Pistes séparées : un rendu par piste (et, au choix, par voix de batterie), sans compresseur ni limiteur
@@ -198,5 +212,5 @@ async function stems(engine, project, o = {}, onProgress) {
   return { stems: out.map((s) => ({ name: s.name, track: s.track, voice: s.voice, buffer: toBuffer(s.chans, sr) })), gain, sampleRate: sr };
 }
 
-Zik.export = { wav, midi, zip, foldTail, peakOf, toBuffer, stems };
+Zik.export = { wav, midi, zip, zipper, crc32, foldTail, peakOf, toBuffer, stems };
 })();

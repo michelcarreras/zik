@@ -14,7 +14,7 @@ const HELP = [
     ['s("bd ~ sd ~")', '~ silence ; @3 dure trois fois plus ; !3 répète'],
     ['s("bd(3,8)")', 'trois coups répartis sur huit (euclidien)'],
     ['s("hh*8?")', '? joue une fois sur deux ; | choisit au hasard']]],
-  ['Sons de Zik', [
+  ['Sons de Zik byMdS', [
     ['s("bd sd cp hh oh lt perc rd")', 'batterie du kit du projet'],
     ['s("bd*4").bank("acier")', 'huit, neuf, acier, velours, basse808, club, rouille, poussiere'],
     ['s("bd*4").n("0 1")', 'couche de vélocité : 0 douce, 1 forte'],
@@ -280,7 +280,7 @@ function mount(root, app) {
     ...HELP.map(([title, items]) => el('section', null, el('h3', { text: title }),
       ...items.map(([code, what]) => el('button', { type: 'button', class: 'co-item', onclick: () => insert(code) },
         el('code', { text: code }), el('span', { text: what }))))),
-    el('p', { class: 'lbl', text: 'Dans Zik, les fichiers distants (samples("github:…")), les boucles « for » et « function » ne sont pas pris en charge.' }));
+    el('p', { class: 'lbl', text: 'Dans Zik byMdS, les fichiers distants (samples("github:…")), les boucles « for » et « function » ne sont pas pris en charge.' }));
   help.open = matchMedia('(min-width:1000px)').matches;
 
   root.append(

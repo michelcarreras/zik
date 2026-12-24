@@ -312,7 +312,7 @@
   }
 
   Zik.banks = {
-    LIMITS, VOICES, AUDIO, arrange, fromDrop, readZip, importBank, voiceOf, marks, propose, createKit, checkDef, refsOfDef, merge, removeDef,
+    LIMITS, VOICES, AUDIO, arrange, fromDrop, readZip, inflate, importBank, voiceOf, marks, propose, createKit, checkDef, refsOfDef, merge, removeDef,
     userInstruments: () => instruments
   };
 })();

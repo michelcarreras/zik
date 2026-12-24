@@ -43,7 +43,13 @@
 
   function tx(db, mode, run) {
     return new Promise(function (resolve, reject) {
-      var t = db.transaction(['meta', 'data'], mode), out = run(t.objectStore('meta'), t.objectStore('data'));
+      var t = db.transaction(['meta', 'data'], mode), out;
+      try { out = run(t.objectStore('meta'), t.objectStore('data')); }
+      catch (e) {
+        try { t.abort(); } catch (x) { /* déjà close */ }
+        return reject(new Error(e && e.name === 'QuotaExceededError' ? 'Il n\'y a plus de place pour enregistrer des sons dans ce navigateur.'
+          : 'Le navigateur n\'a pas pu enregistrer le son.'));
+      }
       t.oncomplete = function () { resolve(out && out.result); };
       t.onabort = t.onerror = function () {
         var full = t.error && t.error.name === 'QuotaExceededError';
@@ -297,6 +303,15 @@
         return writeMany([rec]).then(function () { emit(); return copyMeta(rec.meta); });
       });
     },
+
+    // sauvegarde complète : remet un son avec ses réglages et sa date ; changed() à appeler une fois à la fin
+    restore: function (data, m) {
+      return buildRecord(data, { id: m.id, name: m.name, kind: m.kind, root: m.root, bpm: m.bpm, bank: m.bank, cat: m.cat, hidden: m.hidden }, m.type).then(function (rec) {
+        if (Number.isFinite(m.added)) rec.meta.added = m.added;
+        return writeMany([rec]).then(function () { return copyMeta(rec.meta); });
+      });
+    },
+    changed: emit,
 
     // items : [{file, name, bank, cat, hidden, kind, root}] ; un seul avertissement à la fin
     addMany: function (items, onProgress) {

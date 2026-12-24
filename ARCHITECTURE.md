@@ -1,4 +1,4 @@
-# Zik : architecture du site
+# Zik byMdS : architecture du site
 
 Site statique, sans build ; seules bibliothèques : celles de `app/vendor/` (Strudel, VexFlow). Scripts classiques (PAS de modules ES), chacun une IIFE qui ajoute à `window.Zik`.
 Interface en français. Code lisible, non minifié, commentaires brefs en français. Jamais de tiret long dans les textes.
@@ -251,3 +251,9 @@ Analyseur maison (RIFF, phdr à shdr), tout est borné. Repris : notes et forces
 ## Thèmes (`app/themes.css`)
 `data-skin` (acier par défaut, sans attribut ; nuit, sable, foret, craie), `data-shade` = light ou dark réellement affiché, `data-theme` si le choix est explicite.
 Uniquement des variables CSS ; contraste d'au moins 4,5 vérifié par `tests/Q-themes.js`. Choix : `localStorage` `zik.theme`, `zik.skin`.
+
+## Sauvegarde complète (`backup.js`)
+
+Un `.zip` sans compression : `sauvegarde.json` (`{app:'zik', type:'sauvegarde', v:1, date, current, projects:[{name,date,data}], sounds, defs, settings, left}`) et `sons/<id>` (octets bruts). `left` nomme ce qui n'a pas pu entrer. Le fichier est lu par tranches et traité comme non fiable : projets par `Zik.state.parse`, kits par `Zik.banks.checkDef`, CRC de chaque entrée, réglages limités à la liste `SETTINGS`.
+
+La restauration n'écrase aucun projet ni son : sons identiques réutilisés (octets comparés), identifiants pris remplacés et références recâblées, noms pris suivis de « (restauré) », travail en cours ajouté comme projet. Les réglages (`localStorage`) sont remplacés. Ordre d'écriture : sons, kits, projets, réglages ; chaque échec est nommé dans le bilan.

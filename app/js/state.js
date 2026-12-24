@@ -528,13 +528,13 @@
 
   function read(text) {
     if (typeof text !== 'string' || !text.trim()) throw new Error('Fichier vide : aucun projet à ouvrir.');
-    if (text.length > FILE_MAX) throw new Error('Fichier trop volumineux pour un projet Zik.');
+    if (text.length > FILE_MAX) throw new Error('Fichier trop volumineux pour un projet Zik byMdS.');
     let data;
     try { data = JSON.parse(text); }
-    catch (e) { throw new Error('Fichier illisible : ce n’est pas un projet Zik (JSON invalide).'); }
-    if (!isObj(data) || !Array.isArray(data.patterns)) throw new Error('Ce fichier ne contient pas de projet Zik (motifs absents).');
-    if (data.sounds === undefined && text.length > PROJECT_MAX) throw new Error('Fichier trop volumineux pour un projet Zik.');
-    if (typeof data.v === 'number' && data.v > 1) throw new Error('Ce projet vient d’une version plus récente de Zik.');
+    catch (e) { throw new Error('Fichier illisible : ce n’est pas un projet Zik byMdS (JSON invalide).'); }
+    if (!isObj(data) || !Array.isArray(data.patterns)) throw new Error('Ce fichier ne contient pas de projet Zik byMdS (motifs absents).');
+    if (data.sounds === undefined && text.length > PROJECT_MAX) throw new Error('Fichier trop volumineux pour un projet Zik byMdS.');
+    if (typeof data.v === 'number' && data.v > 1) throw new Error('Ce projet vient d’une version plus récente de Zik byMdS.');
     return data;
   }
   const parse = text => normalize(read(text));
@@ -722,7 +722,7 @@
     } catch (e) { return []; }
   }
   /* Un même nom remplace l'enregistrement existant */
-  function saveAs(name, project) {
+  function saveAs(name, project, date) {
     const p = project || current;
     if (!p) throw new Error('Aucun projet à enregistrer.');
     const clean = String(name || p.name || '').trim().slice(0, 80) || 'Sans titre';
@@ -733,11 +733,13 @@
       entry = { id: 'p' + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36), name: clean };
       list.push(entry);
     }
-    entry.date = Date.now();
+    entry.date = date > 0 ? date : Date.now();
+    const fresh = !listSaved().some(e => e.id === entry.id);
     try {
       store().setItem(ITEM_KEY + entry.id, serialize(Object.assign({}, p, { name: clean })));
       store().setItem(INDEX_KEY, JSON.stringify(list));
     } catch (e) {
+      if (fresh) { try { store().removeItem(ITEM_KEY + entry.id); } catch (x) { /* rien à retirer */ } }
       throw new Error('Enregistrement impossible : stockage du navigateur plein ou indisponible.');
     }
     return Object.assign({}, entry);
@@ -747,6 +749,17 @@
     try { t = store().getItem(ITEM_KEY + pid); } catch (e) { /* stockage indisponible */ }
     if (!t) throw new Error('Projet introuvable.');
     return (current = parse(t));
+  }
+  /* lecture sans toucher au projet en cours (sauvegarde complète) */
+  function readSaved(pid) {
+    const t = store().getItem(ITEM_KEY + pid);
+    if (!t) throw new Error('Projet introuvable.');
+    return parse(t);
+  }
+  /* travail enregistré par le dernier onglet qui a écrit, ou null */
+  function shared() {
+    const t = sharedText();
+    return t ? parse(t) : null;
   }
   function removeSaved(pid) {
     try {
@@ -857,6 +870,6 @@
     VOICES, TRACKS, SCALES, NOTE_NAMES, SYNTH_PRESETS, PARAM_DEFS,
     preset: presetById, emptyPattern, blank, create, normalize,
     serialize, parse, parseFile, save, load, flush, history, conflict, RANGES,
-    listSaved, saveAs, openSaved, removeSaved
+    listSaved, saveAs, openSaved, readSaved, shared, removeSaved
   };
 })();

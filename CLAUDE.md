@@ -1,6 +1,6 @@
-# Zik : consignes pour les sessions d'IA
+# Zik byMdS : consignes pour les sessions d'IA
 
-Studio de musique dans le navigateur. **N'ouvre que les fichiers concernés** : trouve l'endroit par recherche ciblée (`grep -n`), lis seulement la zone utile, ne relis pas tout le code. Détails (format du projet, API, moteur) dans `ARCHITECTURE.md`.
+Studio de musique dans le navigateur, affiché « Zik byMdS » (le dépôt, les clés de stockage et `window.Zik` restent « zik »). **N'ouvre que les fichiers concernés** : trouve l'endroit par recherche ciblée (`grep -n`), lis seulement la zone utile, ne relis pas tout le code. Détails (format du projet, API, moteur) dans `ARCHITECTURE.md`.
 
 ## Règles
 - Site statique sans build : scripts classiques (pas de modules ES), une IIFE par fichier sur `window.Zik`, ordre des `<script>` dans `app/index.html`.
@@ -18,6 +18,7 @@ Studio de musique dans le navigateur. **N'ouvre que les fichiers concernés** : 
 - `worklets.js` : synthé `zik-synth`, compresseur, limiteur.
 - `export.js` : fichiers WAV et MIDI.
 - `library.js` : sons de l'utilisateur (IndexedDB, `.zikpack`), banques et définitions des kits et instruments.
+- `backup.js` : « Tout sauvegarder » / « Tout restaurer » (Réglages). Toute nouvelle donnée persistante doit y entrer (liste `SETTINGS` ou contenu).
 - `banks.js` (dossiers, `.zip`, reconnaissance des voix, kits), `sf2.js` (lecture des SoundFont), `import-ui.js` (fenêtres d'importation).
 - `tab-slicer.js` : onglet Découpe.
 - `stretch.js` : calage de durée sans changer la hauteur.
@@ -44,6 +45,7 @@ Ailleurs : `app/style.css`, `app/themes.css` (thèmes de couleur, variables seul
 - Projet et générateur : `D-test.mjs`, `M-steps.mjs`. Étirement : `M-stretch.mjs`.
 - Moteur : `C-run.js` (filtre possible), `C-bench.js`. Niveaux et stéréo : `O-mix.js`.
 - Découpe et bibliothèque : `F-app.js`, `F-ui.js`, `F-library.js`, `F-onsets.js`.
+- Sauvegarde complète et restauration : `S-backup.js`.
 - Banques, `.zip`, kits, SoundFont : `P-banks.js`. Thèmes et contraste : `Q-themes.js`.
 - Synthé : `G-audio.js`, `G-ui.js`, `G-views.js`. Code : `H-code.js`, `H-ui.js`. Strudel : `L-strudel.js` (`--node` : interprète seul).
 - Partition : `K-score.mjs`, `K-ui.js`.

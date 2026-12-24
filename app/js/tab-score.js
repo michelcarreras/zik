@@ -769,7 +769,7 @@
       body += ser.serializeToString(copy);
       y += sys.h + 10;
     }
-    const title = (project().name || 'Zik').replace(/[<>&]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;' }[c]));
+    const title = (project().name || 'Zik byMdS').replace(/[<>&]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;' }[c]));
     return '<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="' + NS + '" width="' + W + '" height="' + y + '" viewBox="0 0 ' + W + ' ' + y + '" color="#000">' +
       '<style>' + css + '</style><rect width="100%" height="100%" fill="#fff"/><text x="' + W / 2 + '" y="34" text-anchor="middle" font-family="sans-serif" font-size="20">' + title + '</text>' + body + '</svg>\n';
   }

@@ -68,8 +68,9 @@ progress{height:6px;width:100%;accent-color:var(--ink)}
 .top{grid-area:top;display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;padding:6px 10px;background:var(--panel);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:20}
 .top-g{display:flex;align-items:center;gap:6px;min-width:0}
 .top-end{margin-left:auto}
-.brand{font:600 20px/1 var(--font-title)}
+.brand{font:600 20px/1 var(--font-title);white-space:nowrap}
 /* le nom se saisit : un champ creux, pas un bouton */
+.brand small{font-size:13px;color:var(--ink2)}
 #pname{width:124px;background:var(--cell);border-color:var(--hair);border-bottom:2px solid var(--line);cursor:text}
 #help{min-width:28px}
 #scale{width:104px}
@@ -93,7 +94,6 @@ progress{height:6px;width:100%;accent-color:var(--ink)}
 .tab[aria-selected="true"]{background:var(--ink);color:var(--panel2)}
 .play-m{display:none}
 #importbtn{position:sticky;top:calc(var(--toph,49px) + 320px);margin:8px 4px;min-height:44px;white-space:normal;text-align:center;line-height:1.2;padding:4px}
-.sign{margin-top:auto;padding:8px;font-size:11px;color:var(--ink2);text-align:center;position:sticky;bottom:0}
 main{grid-area:main;padding:8px;min-width:0}
 .view{display:flex;flex-direction:column;gap:8px;min-width:0}
 
@@ -264,6 +264,15 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
   .strips{grid-template-columns:repeat(3,minmax(0,1fr));row-gap:14px}
   .ch:nth-child(4){border-left:0;padding-left:0}
 }
+/* en-tête sur une seule ligne à partir de 1280 px */
+@media (min-width:760px) and (max-width:1500px){
+  .top{column-gap:4px;padding-left:6px;padding-right:6px}
+  .top-g{gap:4px}
+  .top .btn{padding-left:6px;padding-right:6px}
+  .top label[for="pname"],.top label[for="root"],#swingv{display:none}
+  #pname{width:104px}
+  #meter{width:32px}
+}
 @media (max-width:1100px){
   .drow{grid-template-columns:206px minmax(0,1fr)}
   .dhead input[type=range]{display:none}
@@ -284,7 +293,6 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
   .tab{flex:1 1 0;min-width:0;border-bottom:0;border-right:1px solid var(--line);height:55px;padding:0;font-size:11px}
   #importbtn{display:none}
   .play-m{display:inline-flex;min-width:54px;width:54px;height:55px;border-width:0;border-radius:0}
-  .sign{position:fixed;bottom:58px;right:4px;padding:0 3px;background:var(--bg);font-size:10px;pointer-events:none}
   main{padding:6px 6px 22px}
   .panel{padding:8px}
   .drow{grid-template-columns:minmax(0,1fr);gap:3px;padding:4px 0;border-bottom:1px solid var(--hair)}
@@ -330,3 +338,5 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
 .kit-map .select{min-width:130px}
 .sf-list li>label{flex:1 1 200px}
 .list li.bank-head{padding-top:8px}
+
+.backup-list{max-height:180px;overflow:auto}

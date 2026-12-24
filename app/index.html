@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width">
-<title>Zik</title>
-<meta name="claude:search" content="Zik est une boîte à rythmes et un petit studio de musique dans le navigateur. On y compose batterie, basse, accords et mélodie, on écoute et remplace les sons, puis on exporte en WAV ou en MIDI.">
+<title>Zik byMdS</title>
+<meta name="claude:search" content="Zik byMdS est une boîte à rythmes et un petit studio de musique dans le navigateur. On y compose batterie, basse, accords et mélodie, on écoute et remplace les sons, puis on exporte en WAV ou en MIDI.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600&family=Inter:wght@400;500;600&display=swap">
@@ -20,7 +20,7 @@
 <body>
 <header id="top" class="top">
   <div class="top-g top-id">
-    <span class="brand">Zik</span>
+    <span class="brand">Zik <small>byMdS</small></span>
     <label class="lbl" for="pname">Morceau :</label>
     <input id="pname" class="field" type="text" maxlength="60" aria-label="Nom du morceau" autocomplete="off" spellcheck="false" placeholder="Nom du morceau">
   </div>
@@ -75,7 +75,6 @@
     <svg class="i-play" viewBox="0 0 12 12" width="14" height="14" aria-hidden="true"><path d="M2 1l9 5-9 5z"/></svg>
     <svg class="i-stop" viewBox="0 0 12 12" width="14" height="14" aria-hidden="true"><path d="M2 2h8v8H2z"/></svg>
   </button>
-  <span class="sign">byMdS</span>
 </nav>
 <main id="main"></main>
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
@@ -90,6 +89,7 @@
 <script src="js/stretch.js"></script>
 <script src="js/engine.js"></script>
 <script src="js/export.js"></script>
+<script src="js/backup.js"></script>
 <script src="js/tab-slicer.js"></script>
 <script src="js/synth-model.js"></script>
 <script src="js/synth-views.js"></script>

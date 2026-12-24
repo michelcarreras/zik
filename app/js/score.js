@@ -232,8 +232,8 @@
     const x = ['<?xml version="1.0" encoding="UTF-8"?>',
       '<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 3.1 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">',
       '<score-partwise version="3.1">',
-      '<work><work-title>' + esc(o.title || 'Zik') + '</work-title></work>',
-      '<identification><encoding><software>Zik</software></encoding></identification>',
+      '<work><work-title>' + esc(o.title || 'Zik byMdS') + '</work-title></work>',
+      '<identification><encoding><software>Zik byMdS</software></encoding></identification>',
       '<part-list><score-part id="P1"><part-name>' + esc(o.part || 'Mélodie') + '</part-name></score-part></part-list>',
       '<part id="P1">'];
     let number = 0;

@@ -137,7 +137,7 @@ function build(code, lib, opts) {
       if (VISUALS.has(k)) return () => obj;
       if (k === 'slider') return () => obj;
       if (NETWORK.has(k)) throw new ZikError(NETWORK_MSG, node);
-      if (NO_METHOD.has(k) || k[0] === '_' || /^[dpq]\d+$/.test(k)) throw new ZikError('« .' + k + ' » n’est pas disponible dans Zik.', node);
+      if (NO_METHOD.has(k) || k[0] === '_' || /^[dpq]\d+$/.test(k)) throw new ZikError('« .' + k + ' » n’est pas disponible dans Zik byMdS.', node);
       if (!(k in Pattern.prototype)) throw new ZikError('« .' + k + ' » n’existe pas.', node);
       return safe(obj[k], node);
     }
@@ -229,7 +229,7 @@ function build(code, lib, opts) {
     if (NETWORK.has(name)) throw new ZikError(NETWORK_MSG, node);
     if (special.has(name)) return special.get(name);
     if (env.globals.has(name)) return env.globals.get(name);
-    throw new ZikError('« ' + name + ' » est inconnu ou n’est pas disponible dans Zik.', node);
+    throw new ZikError('« ' + name + ' » est inconnu ou n’est pas disponible dans Zik byMdS.', node);
   }
 
   const unsupported = (node) => new ZikError('Non pris en charge : ' + (UNSUPPORTED[node.type] || '« ' + node.type + ' »') + '.', node);

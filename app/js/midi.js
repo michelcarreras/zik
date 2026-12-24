@@ -168,7 +168,7 @@
       const n = inputs().length;
       return n ? (n > 1 ? n + ' entrées branchées. Jouez.' : 'Une entrée branchée. Jouez.') : 'Accès autorisé, aucun clavier détecté. Branchez-en un : il sera reconnu tout seul.';
     }
-    return 'Zik ne touche à vos appareils MIDI qu’après votre accord.';
+    return 'Zik byMdS ne touche à vos appareils MIDI qu’après votre accord.';
   }
 
   /* panneau des Réglages ; close() ferme la boîte pour associer un bouton */

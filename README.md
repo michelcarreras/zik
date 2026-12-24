@@ -1,4 +1,4 @@
-# Zik
+# Zik byMdS
 
 Un studio de création musicale dans le navigateur, surtout pour l'électro, mais pas seulement. Rien à installer.
 
@@ -12,11 +12,14 @@ Un studio de création musicale dans le navigateur, surtout pour l'électro, mai
 - **Synthé** : fabriquer un son, au choix sur une façade à potentiomètres, en tirant des courbes, en enchaînant des
   effets, en mélangeant quatre sons dans un carré ou en branchant des câbles.
 - **Code** : écrire la musique en petites lignes, au choix dans le langage de Zik ou en [Strudel](https://strudel.cc/learn),
-  joué avec les sons de Zik, au même tempo que la groovebox et repris dans l'export WAV.
+  joué avec les sons du site, au même tempo que la groovebox et repris dans l'export WAV.
 
 Sur chaque pas : une chance de jouer, un roulement, « une fois sur ». Un clavier MIDI peut jouer le site
 (Réglages ; Chrome, Edge ou Firefox, pas Safari). Une boucle suit le tempo sans changer de hauteur, et
 « Réenregistrer la boucle » transforme un motif en son à redécouper.
+
+Dans Réglages, « Tout sauvegarder » réunit projets, travail en cours, sons, kits et réglages dans un .zip ; « Tout restaurer » les ajoute sur un autre
+ordinateur sans rien écraser (les réglages, eux, sont remplacés).
 
 Export en WAV, MIDI, SVG et MusicXML. « Boucle exacte » donne un WAV de motif à la mesure près, prêt à boucler ;
 « Pistes séparées » donne un .zip avec un WAV par piste (sans compresseur ni limiteur généraux ; Strudel n'y est pas).
@@ -45,11 +48,9 @@ Le code est sous licence AGPL 3.0 (voir `LICENSE`).
 | Cordes | VSCO 2 Community Edition | CC0 |
 | Basse | Swagbass (D. Smolken, Karoryfer) | CC0 |
 | Rhodes | [jRhodes3d](https://github.com/sfzinstruments/jlearman.jRhodes3d), Jeff Learman, convertis et raccourcis | CC BY 4.0 |
-| Kits Huit, Neuf, Acier, Velours, Trap et réverbérations | Fabriqués pour Zik (`tools/render_electronic.py`) | AGPL 3.0 |
+| Kits Huit, Neuf, Acier, Velours, Trap et réverbérations | Fabriqués pour Zik byMdS (`tools/render_electronic.py`) | AGPL 3.0 |
 | Langage Strudel et moteur de son superdough (`app/vendor/strudel/`) | [Strudel](https://codeberg.org/uzu/strudel), contributeurs de Strudel | AGPL 3.0 ou ultérieure |
 | Embarqués avec Strudel | acorn, @tonaljs/tonal, fraction.js, nanostores ; chord-voicings | MIT ; ISC |
 | Gravure musicale | [VexFlow](https://github.com/0xfe/vexflow), police Bravura | MIT, SIL OFL |
 
-La musique faite avec Zik appartient à la personne qui l'a faite.
-
-byMdS
+La musique faite avec Zik byMdS appartient à la personne qui l'a faite.
