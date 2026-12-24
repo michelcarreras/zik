@@ -162,6 +162,7 @@ class ZikSynth extends AudioWorkletProcessor {
     this.qi = 0;
     this.voices = []; for (let i = 0; i < SLOTS; i++) this.voices.push(new Voice());
     this.count = 0; this.held = []; this.seed = 0x2545F491; this.bend = 0;
+    this.poly = o.poly || POLY;       // moins de voix en mode Léger
     this.oL = new Float64Array(CTRL * 2); this.oR = new Float64Array(CTRL * 2);
     this.mod = new Float64Array(CTRL * 2);
     this.bL = new Float64Array(HB_N - 1 + CTRL * 2); this.bR = new Float64Array(HB_N - 1 + CTRL * 2);
@@ -211,7 +212,7 @@ class ZikSynth extends AudioWorkletProcessor {
       const s = (v.gate ? 0 : 1e9) + (this.count - v.age);
       if (s > score) { score = s; victim = v; }
     }
-    if (audible >= POLY && victim) this.fadeVoice(victim);
+    if (audible >= this.poly && victim) this.fadeVoice(victim);
     for (let i = 0; i < SLOTS; i++) if (!this.voices[i].active) return this.voices[i];
     let low = this.voices[0];
     for (let i = 1; i < SLOTS; i++) if (this.voices[i].fading && this.voices[i].kill < low.kill) low = this.voices[i];

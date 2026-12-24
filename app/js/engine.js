@@ -167,11 +167,23 @@ function shapeIR(ctx, src, revTime) {
   return b;
 }
 
+/* Mode Léger : réponse impulsionnelle écourtée, avec un fondu de fin */
+function trimIR(ctx, ir, seconds) {
+  const len = Math.round(seconds * ctx.sampleRate);
+  if (ir.length <= len) return ir;
+  const b = ctx.createBuffer(ir.numberOfChannels, len, ctx.sampleRate), fade = Math.round(0.25 * ctx.sampleRate);
+  for (let c = 0; c < ir.numberOfChannels; c++) {
+    const s = ir.getChannelData(c), d = b.getChannelData(c);
+    for (let i = 0; i < len; i++) d[i] = s[i] * Math.min(1, (len - i) / fade);
+  }
+  return b;
+}
+
 /* Étage de saturation. Sans drive : un simple retard égal à celui du WaveShaper
    (moins coûteux, pistes toujours alignées). Les deux chemins se croisent sans clic. */
 class Stage {
-  constructor(ctx, latency, offline) {
-    this.ctx = ctx; this.offline = offline; this.latency = latency;
+  constructor(ctx, latency, offline, light) {
+    this.ctx = ctx; this.offline = offline; this.latency = latency; this.oversample = light ? 'none' : '4x';
     this.input = ctx.createGain(); this.input.channelCount = 2; this.input.channelCountMode = 'explicit';
     this.output = ctx.createGain();
     this.amount = null; this.on = null; this.clean = null; this.drive = null;
@@ -180,7 +192,7 @@ class Stage {
     const ctx = this.ctx, g = ctx.createGain();
     if (on) {
       const pre = ctx.createGain(); pre.gain.value = 0.25;
-      const sh = ctx.createWaveShaper(); sh.oversample = '4x';
+      const sh = ctx.createWaveShaper(); sh.oversample = this.oversample;
       this.input.connect(pre); pre.connect(sh); sh.connect(g); g.connect(this.output);
       return { g, head: pre, nodes: [pre, sh, g], shaper: sh };
     }
@@ -214,19 +226,21 @@ class Stage {
 
 /* ------------------------------------------------------------------ graphe */
 class Graph {
-  constructor(ctx, offline, onMeter, latency) {
+  /* light : mode Léger, en direct seulement (voir perf.js) */
+  constructor(ctx, offline, onMeter, latency, light) {
+    this.light = !!light;
     this.ctx = ctx; this.offline = offline; this.synth = {}; this.strip = {}; this.latency = latency;
     this.irKey = null; this.conv = null;
     this.auto = new Set(); this.stem = null;
     const G = (v = 1) => { const n = ctx.createGain(); n.gain.value = v; return n; };
     const F = (type, f, q = 0.707) => { const n = ctx.createBiquadFilter(); n.type = type; n.frequency.value = f; n.Q.value = q; return n; };
-    const S = (c, os = '4x') => { const n = ctx.createWaveShaper(); n.curve = c; n.oversample = os; return n; };
+    const S = (c, os = light ? 'none' : '4x') => { const n = ctx.createWaveShaper(); n.curve = c; n.oversample = os; return n; };
     const chain = (...n) => { for (let i = 1; i < n.length; i++) n[i - 1].connect(n[i]); return n[n.length - 1]; };
 
     // sortie
     this.sum = G(1);
     this.djLP = F('lowpass', ctx.sampleRate / 2, 0); this.djHP = F('highpass', 10, 0);
-    this.mStage = new Stage(ctx, latency, offline);
+    this.mStage = new Stage(ctx, latency, offline, light);
     this.master = new AudioWorkletNode(ctx, 'zik-master', {
       numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit',
       processorOptions: { meter: !offline, params: { glue: 0.3, vol: 1 } }
@@ -274,7 +288,7 @@ class Graph {
 
     for (const name of TRACKS) {
       const s = this.strip[name] = {
-        stage: new Stage(ctx, latency, offline), cut: F('lowpass', ctx.sampleRate / 2, 0), duck: G(1),
+        stage: new Stage(ctx, latency, offline, light), cut: F('lowpass', ctx.sampleRate / 2, 0), duck: G(1),
         pan: ctx.createStereoPanner(), vol: G(1), rev: G(0), dly: G(0)
       };
       s.input = s.stage.input; s.input.gain.value = LEVEL[name];
@@ -286,7 +300,7 @@ class Graph {
         chain(s.stage.output, s.glue, s.cut);
       } else s.stage.output.connect(s.cut);
       chain(s.cut, s.duck, s.pan, s.vol, this.tracks);
-      if (WIDEN_HP[name]) s.wide = this.widener(s.pan, s.vol, WIDEN_HP[name], name === 'lead' ? 1 : 0);
+      if (WIDEN_HP[name] && !light) s.wide = this.widener(s.pan, s.vol, WIDEN_HP[name], name === 'lead' ? 1 : 0);
       chain(s.vol, s.rev, this.revIn);
       chain(s.vol, s.dly, this.dlyIn);
     }
@@ -332,7 +346,7 @@ class Graph {
   makeSynth(track, params, events) {
     const n = new AudioWorkletNode(this.ctx, 'zik-synth', {
       numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2],
-      processorOptions: { params: params || {}, events: events || [] }
+      processorOptions: { params: params || {}, events: events || [], poly: this.light ? Zik.perf.LIGHT.poly : 0 }
     });
     n.connect(this.strip[track].input);
     this.synth[track] = n;
@@ -673,7 +687,7 @@ class Player {
 
   duck(p, t) {
     if (this.only === 'synth') return;
-    const lat = (this.engine.latency.get(this.ctx.sampleRate) || 0) / this.ctx.sampleRate;
+    const lat = this.g.latency / this.ctx.sampleRate;
     const rel = clamp(0.18 * 124 / num(p.bpm, 124), 0.09, 0.3);
     for (const name of TRACKS) {
       if (name === 'drums') continue;
@@ -854,7 +868,8 @@ class Engine {
       throw new Error('Ce navigateur ne permet pas de produire le son (AudioWorklet absent). ' +
         'Utilisez une version récente de Chrome, Edge, Firefox ou Safari, sur une page en https.');
     }
-    const ctx = new AC({ latencyHint: 'interactive' });
+    this.light = !!(Zik.perf && Zik.perf.light());
+    const ctx = this.light ? Zik.perf.context(AC) : new AC({ latencyHint: 'interactive' });
     this.ctx = ctx;
     this._resume();
     try {                                   // déblocage du son sur iOS
@@ -865,11 +880,11 @@ class Engine {
     this._sent = {};
     this._ready = (async () => {
       await addWorklet(ctx, this.workletUrl);
-      this.latency.set(ctx.sampleRate, await shaperLatency(ctx.sampleRate));
+      const latency = this.light ? 0 : await shaperLatency(ctx.sampleRate);   // Léger : pas de suréchantillonnage
       await this.loadManifest();
       await this._packIndex().catch(() => null);
       this._watchLibrary();
-      this.graph = new Graph(ctx, false, (m) => { this._meter = m; }, this.latency.get(ctx.sampleRate));
+      this.graph = new Graph(ctx, false, (m) => { this._meter = m; }, latency, this.light);
       this.graph.mods = {};
       this.graph.extSolo = this._extSolo;
       for (const tr of MELODIC) this.graph.makeSynth(tr, {}, []);
@@ -1126,7 +1141,9 @@ class Engine {
     const src = need.ir ? this.cached(need.ir, graph.ctx.sampleRate) : null;
     const t = Math.round(num(p.fx && p.fx.revTime, 0.6) * 50) / 50;
     const key = (src ? need.ir : 'secours') + '|' + t;
-    if (graph.irKey !== key) graph.setIR(shapeIR(graph.ctx, src, t), key);
+    if (graph.irKey === key) return;
+    const ir = shapeIR(graph.ctx, src, t);
+    graph.setIR(graph.light ? trimIR(graph.ctx, ir, Zik.perf.LIGHT.reverb) : ir, key);
   }
 
   _reload() {
@@ -1177,7 +1194,7 @@ class Engine {
     const ctx = this.ctx;
     if (!this._metroOut) { this._metroOut = ctx.createGain(); this._metroOut.connect(ctx.destination); }
     this._metroOut.gain.value = Math.pow(clamp(num(this.metronome.vol, 0.6), 0, 1), 2);
-    const at = t + (2 * (this.latency.get(ctx.sampleRate) || 0) + limiterLatency(ctx.sampleRate)) / ctx.sampleRate;   // calé sur la musique
+    const at = t + (2 * this.graph.latency + limiterLatency(ctx.sampleRate)) / ctx.sampleRate;   // calé sur la musique
     const o = ctx.createOscillator(), g = ctx.createGain();
     o.frequency.value = accent ? 1760 : 1175;
     g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(accent ? 0.6 : 0.36, at + 0.001);
@@ -1201,7 +1218,9 @@ class Engine {
     const p = this.project;
     this._sent = this._sent || {};
     for (const tr of MELODIC) {
-      const params = (p.params && p.params[tr]) || {}, json = JSON.stringify(params);
+      let params = (p.params && p.params[tr]) || {};
+      if (this.light && params.uni > Zik.perf.LIGHT.unison) params = Object.assign({}, params, { uni: Zik.perf.LIGHT.unison });
+      const json = JSON.stringify(params);
       if (this._sent[tr] !== json) {
         this._sent[tr] = json;
         this.graph.synth[tr].port.postMessage({ type: 'params', p: params });
@@ -1275,7 +1294,8 @@ class Engine {
   _tick() {
     if (!this.playing || !this.project) return;
     const ctx = this.ctx, p = this.project, now = ctx.currentTime;
-    const horizon = document.hidden ? 0.6 : 0.12;
+    const horizon = document.hidden ? 0.6 : this.light ? Zik.perf.LIGHT.horizon : 0.12;
+    if (this._next < now && !document.hidden) this.late = (this.late || 0) + 1;     // note en retard (voir perf.js)
     if (this._next < now - 0.05) this._next = now + 0.02;      // reprise après un blocage
     let guard = 0;
     while (this._next < now + horizon && guard++ < 64) {
@@ -1381,7 +1401,7 @@ class Engine {
     const out = { slot: this.slot, step: 0, chainIndex: this.chainIndex, playing: this.playing };
     if (!this.playing || !this._pos.length) return out;
     const c = this.ctx;
-    const lat = (this.latency.get(c.sampleRate) || 0) * 2 + limiterLatency(c.sampleRate);
+    const lat = (this.graph ? this.graph.latency : 0) * 2 + limiterLatency(c.sampleRate);
     const heard = c.currentTime - (c.outputLatency || c.baseLatency || 0) - lat / c.sampleRate;
     let cur = this._pos[0];
     for (const q of this._pos) { if (q.time <= heard) cur = q; else break; }

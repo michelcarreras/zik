@@ -42,7 +42,7 @@ const HEAVY = p => {
   }
 };
 
-async function run(url, label, rate, oneCore, light) {
+async function run(url, label, rate, oneCore, light, quality) {
   const opts = { ignoreDefaultArgs: ['--mute-audio'], args: ['--enable-blink-features=AudioContextPlayoutStats,AudioContextPlaybackStats'] };
   if (oneCore) {
     const wrap = path.join(tmp, 'un-coeur.sh');
@@ -59,6 +59,7 @@ async function run(url, label, rate, oneCore, light) {
   let bytes = 0;
   cdp.on('Network.loadingFinished', e => { bytes += e.encodedDataLength; });
   await cdp.send('Emulation.setCPUThrottlingRate', { rate });
+  await page.addInitScript(q => { localStorage.setItem('zik.qualite', q); localStorage.setItem('zik.qualite.non', '1'); }, quality || 'complet');
   await page.addInitScript(() => {
     localStorage.setItem('zik.help', 'vu');
     window.__long = [];
@@ -133,6 +134,9 @@ async function run(url, label, rate, oneCore, light) {
     await run(url, 'un seul cœur, morceau de départ', 1, true, true);
     await run(url, 'un seul cœur et 4x, morceau de départ', 4, true, true);
     await run(url, 'un seul cœur et 4x, morceau lourd', 4, true);
+    await run(url, '6x plus lent, mode Léger', 6, false, false, 'leger');
+    await run(url, 'un seul cœur, morceau lourd, mode Léger', 1, true, false, 'leger');
+    await run(url, 'un seul cœur et 4x, morceau lourd, mode Léger', 4, true, false, 'leger');
   } finally { if (apache) apache.kill(); }
   console.log(fails ? fails + ' échec(s)' : 'Tout passe.');
   process.exit(fails ? 1 : 0);

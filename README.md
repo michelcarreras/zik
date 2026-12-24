@@ -21,6 +21,9 @@ désactiver. « à confirmer » : les valeurs ne viennent pas du fabricant (sour
 « Détecter pads et potards » permet de les taper et de les tourner soi-même ; les boutons sans fin à pas relatifs ne sont pas suivis. Une boucle suit le tempo sans changer de hauteur, et
 « Réenregistrer la boucle » transforme un motif en son à redécouper.
 
+« Qualité du son » (Réglages) : Automatique, Léger ou Complet. Léger saccade moins sur un téléphone ou un ordinateur modeste
+(aigus un peu moins ouverts, réverbe plus courte, son moins large) ; les exports restent en pleine qualité.
+
 Dans Réglages, « Tout sauvegarder » réunit projets, travail en cours, sons, kits et réglages dans un .zip ; « Tout restaurer » les ajoute sur un autre
 ordinateur sans rien écraser (les réglages, eux, sont remplacés).
 
