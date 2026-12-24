@@ -118,6 +118,23 @@ jobs:
         if: ${{ !cancelled() }}
         run: Get-ChildItem resultats -Recurse -Filter zik-essai-journal.txt | ForEach-Object { "=== $($_.FullName)"; Get-Content $_ | Select-String -NotMatch '\[lib\] DEBUG' }
 
+      # Vignettes en base64 dans le journal, pour relire les captures sans télécharger l'archive.
+      - name: Vignettes des captures
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          Get-ChildItem resultats -Recurse -Filter *.png | ForEach-Object {
+            $image = [Drawing.Image]::FromFile($_.FullName)
+            $l = [Math]::Min(1000, $image.Width)
+            $petite = [Drawing.Bitmap]::new($image, $l, [int]($image.Height * $l / $image.Width))
+            $flux = [IO.MemoryStream]::new()
+            $petite.Save($flux, [Drawing.Imaging.ImageFormat]::Jpeg)
+            "VIGNETTE $($_.Directory.Name)-$($_.BaseName)"
+            [Convert]::ToBase64String($flux.ToArray(), 'InsertLineBreaks')
+            "FIN"
+          }
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ always() }}
         with:
