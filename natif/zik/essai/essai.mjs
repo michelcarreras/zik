@@ -208,8 +208,8 @@ try {
   console.log(`moteur ${pidAvant} puis ${processus()}\n${messages.join('\n')}`);
   if (fs.existsSync(path.join(sortie, 'moteur.log'))) console.log('journal du moteur :\n' + fs.readFileSync(path.join(sortie, 'moteur.log'), 'utf8').slice(-4000));
   if (calcule) await dialogue(wavVst);
-  const creteWav = () => { const o = fs.readFileSync(wavVst); let max = 0; for (let i = 44; i + 2 < o.length; i += 100) max = Math.max(max, Math.abs(o.readInt16LE(i))); return max; };
-  verifier('export WAV avec les VST', await attendre(() => fs.existsSync(wavVst) && fs.statSync(wavVst).size > 100000, 90000) && creteWav() > 300, fs.existsSync(wavVst) ? `${fs.statSync(wavVst).size} octets, crête ${creteWav()}` : 'pas de fichier');
+  const creteWav = () => { const o = fs.readFileSync(wavVst); let max = 0; for (let i = 44; i + 3 <= o.length; i += 99) max = Math.max(max, Math.abs(o.readIntLE(i, 3))); return max; };
+  verifier('export WAV avec les VST', await attendre(() => fs.existsSync(wavVst) && fs.statSync(wavVst).size > 100000, 90000) && creteWav() > 80000, fs.existsSync(wavVst) ? `${fs.statSync(wavVst).size} octets, crête ${creteWav()}` : 'pas de fichier');
   await pause(4000);
   /* le moteur plante, puis se fige : le morceau reste, Zik continue */
   const sain = async () => await page.evaluate(() => !!(Zik.natif && Zik.app.engine.ctx && Zik.app.engine.ctx.createWorklet));
