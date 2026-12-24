@@ -17,7 +17,9 @@ impl Moteur {
             Ok(exe) => Command::new(exe),
             Err(_) => return Moteur { enfant: None, entree: None },
         };
-        commande.arg("--moteur").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
+        // ZIK_JOURNAL : garder les messages d'erreur du moteur (essai automatique, dépannage)
+        let journal = std::env::var_os("ZIK_JOURNAL").and_then(|f| std::fs::OpenOptions::new().create(true).append(true).open(f).ok());
+        commande.arg("--moteur").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(journal.map_or_else(Stdio::null, Stdio::from));
         let Ok(mut enfant) = commande.spawn() else { return Moteur { enfant: None, entree: None } };
         let entree = enfant.stdin.take().map(|mut tuyau| {
             let (envoi, lignes) = channel::<String>();

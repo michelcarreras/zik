@@ -156,6 +156,7 @@ window.addEventListener('keydown', (e) => {
     clearTimeout(retour);
     await Zik.vst.collecter();
     try { return await rendre.call(this, projet, Object.assign({}, o, { context: (l, sr) => Zik.natif.horsLigne(l, sr) })); }
+    catch (e) { console.warn('export avec VST : ' + ((e && e.stack) || e)); throw e; }
     finally { retour = setTimeout(() => app.resetAudio(), 800); }     // le son en direct reprend
   };
 
