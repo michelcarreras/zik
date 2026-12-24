@@ -102,6 +102,7 @@ const collecter = () => Promise.all(places().map(([place]) => place).filter(pret
 })));
 
 /* ---------- le fichier du morceau ---------- */
+const valide = (e) => typeof e === 'string' && e.length < 32e6 && /^[A-Za-z0-9+/]+={0,2}$/.test(e);
 async function joindre(texte) {
   const d = JSON.parse(texte), etats = {};
   for (const x of Object.values(d.vst || {})) {
@@ -116,10 +117,39 @@ async function detacher(texte) {
   try { d = JSON.parse(texte); } catch (e) { return texte; }
   if (!d || typeof d !== 'object' || !d.vstEtats) return texte;
   for (const e of Object.values(d.vstEtats).slice(0, 80)) {
-    if (typeof e === 'string' && e.length < 32e6 && /^[A-Za-z0-9+/]+={0,2}$/.test(e)) await ranger(e);
+    if (valide(e)) await ranger(e);
   }
   delete d.vstEtats;
   return JSON.stringify(d);
+}
+
+/* ---------- « Tout sauvegarder » et « Tout restaurer » : les réglages des VST voyagent avec ---------- */
+if (Zik.backup) {
+  Zik.backup.ext.sauvegarder = async (morceaux, ajouterFichier, manque) => {
+    await collecter();
+    const cles = new Set();
+    for (const m of morceaux) for (const x of Object.values((m && m.vst) || {})) if (x.etat) cles.add(x.etat);
+    // le travail en cours a pu changer en redemandant les réglages
+    for (const x of Object.values(voulu())) if (x.etat) cles.add(x.etat);
+    for (const cle of cles) {
+      const e = await relire(cle);
+      if (e) ajouterFichier('vst/' + cle, new TextEncoder().encode(e));
+      else manque.push('Réglages d’un VST : introuvables, absents du fichier.');
+    }
+  };
+  Zik.backup.ext.restaurer = async (info) => {
+    const rates = [];
+    let n = 0, total = 0;
+    for (const [nom, entree] of info.entries) {
+      if (!nom.startsWith(info.root + 'vst/') || ++n > 2000 || (total += entree.size) > 512e6) continue;
+      try {
+        const e = new TextDecoder().decode(await info.read(entree, 32e6));
+        if (!valide(e)) throw new Error('illisibles');
+        await ranger(e);     // rangés sous leur propre empreinte : un fichier trafiqué ne remplace rien
+      } catch (x) { rates.push('Réglages d’un VST : illisibles dans le fichier.'); }
+    }
+    return rates;
+  };
 }
 
 /* ---------- la fenêtre « VST » ---------- */
@@ -138,7 +168,7 @@ function etatDe(place) {
   if (s && s.uid === x.uid && !s.ok) return 'Ne se charge pas (' + s.message + ') : le son Zik joue à la place.';
   if (!pret(place)) return 'Chargement…';
   const ms = Math.round((s.latence || 0) / 48);
-  return ms > 2 ? 'Chargé. Il retarde sa piste d’environ ' + ms + ' ms.' : 'Chargé.';
+  return ms > 2 ? 'Chargé. Son retard d’environ ' + ms + ' ms est compensé à la lecture et à l’export ; au clavier, il reste.' : 'Chargé.';
 }
 
 function ligne(place, nom, instrument) {
@@ -215,6 +245,7 @@ document.querySelector('#top .top-end').insertBefore(bouton, document.querySelec
 
 Zik.vst = {
   pret, collecter, joindre, detacher, ouvrir,
+  latence: (place) => (statut[place] && statut[place].latence) || 0,
   actifs: () => !!prets(),
   brancher(f) { envoyer = f; },
   tourner() { synchroniser(); peindre(); },

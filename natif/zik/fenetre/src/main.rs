@@ -76,7 +76,11 @@ fn servir(chemin: &str) -> http::Response<Cow<'static, [u8]>> {
 fn ecrire(chemin: &Path, contenu: &[u8]) -> io::Result<()> {
     let mut provisoire = chemin.as_os_str().to_owned();
     provisoire.push(".tmp");
-    fs::write(&provisoire, contenu)?;
+    let mut f = fs::File::create(&provisoire)?;
+    io::Write::write_all(&mut f, contenu)?;
+    // sur le disque avant de prendre la place de l'ancien : une coupure de courant ne laisse pas un fichier vide
+    f.sync_all()?;
+    drop(f);
     fs::rename(&provisoire, chemin)
 }
 
@@ -140,6 +144,19 @@ impl Fichiers {
                     }
                     Err(e) => erreur(format!("Enregistrement impossible : {e}")),
                 })
+            }
+            // copie de secours du travail en cours, à un endroit que le navigateur intégré ne gère pas
+            "reprise" => {
+                let copie = json!({ "date": m.get("date"), "texte": texte("texte") });
+                let dossier = systeme::dossier_donnees();
+                let _ = fs::create_dir_all(&dossier).and_then(|_| ecrire(&dossier.join("reprise.json"), copie.to_string().as_bytes()));
+                None
+            }
+            "reprise_lire" => {
+                let lu = fs::read_to_string(systeme::dossier_donnees().join("reprise.json")).ok()?;
+                let mut copie: Value = serde_json::from_str(&lu).ok()?;
+                copie["t"] = "reprise".into();
+                Some(copie)
             }
             // les exports de la page (WAV, MIDI, paquets, sauvegarde complète)
             "exporter" => {

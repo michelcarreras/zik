@@ -163,6 +163,9 @@
     return out;
   }
 
+  /* le programme Windows y dit ce que le lien ne porte pas (natif/zik/web/pistes.js) ; vide sur le site */
+  const ext = {};
+
   async function open() {
     if (!supported()) return u.toast('Ce navigateur est trop ancien pour créer un lien : envoyez le fichier du projet.');
     const p = Zik.state.normalize(u.current());
@@ -193,10 +196,15 @@
         if (long) body.append(long);
         copy.focus();
       };
-      if (!mine.length) return showLink();
-      body.append(
+      const lost = ext.pertes ? ext.pertes(p) : [];
+      if (!mine.length && !lost.length) return showLink();
+      if (lost.length) body.append(
+        h('p', { id: 'sharelost', text: 'Le lien ouvre le morceau sur le site, qui n’a pas tout ce que sait faire le programme. Ne suivront pas : ' + lost.join(', ') + '.' }),
+        h('p', { text: 'Pour tout garder, envoyez le fichier du morceau à quelqu’un qui a Zik pour Windows.' }));
+      if (mine.length) body.append(
         h('p', { id: 'sharewarn', text: 'Vos sons personnels ne tiennent pas dans un lien. Pistes concernées : ' + mine.join(', ') + '.' }),
-        h('p', { text: 'La personne qui reçoit le lien entendra un son de remplacement, ou rien. Le fichier du projet, lui, emporte vos sons.' }),
+        h('p', { text: 'La personne qui reçoit le lien entendra un son de remplacement, ou rien. Le fichier du projet, lui, emporte vos sons.' }));
+      body.append(
         h('div', { class: 'row' }, btn('Fichier du projet (.json)', { id: 'sharefile', class: 'btn accent', onclick: u.exportFile }),
           btn('Partager quand même', { id: 'shareanyway', onclick: showLink })));
     });
@@ -274,5 +282,5 @@
     check();
   }
 
-  Zik.share = { init, open, encode, decode, link, slim, isLink, replaceMissing, LINK_MAX, JSON_MAX };
+  Zik.share = { init, open, encode, decode, link, slim, isLink, replaceMissing, LINK_MAX, JSON_MAX, ext };
 })();

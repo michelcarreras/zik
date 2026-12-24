@@ -4,7 +4,7 @@ name: zik-windows
 
 on:
   push:
-    branches: [claude/project-thread-mt1qsi]
+    branches: [claude/project-thread-ff8pyg]
     paths: ['natif/zik/**', 'app/**', '.github/workflows/windows.yml']
   workflow_dispatch:
 
@@ -51,6 +51,37 @@ jobs:
           Copy-Item $exe livraison\Zik.exe
           Copy-Item LISEZMOI.txt livraison
           "Taille de l'exe : $((Get-Item $exe).Length) octets"
+          $sortie = Join-Path (Get-Location) 'Zik-byMdS-installer.exe'
+          & "${env:ProgramFiles(x86)}\NSIS\makensis.exe" /V2 /INPUTCHARSET UTF8 "/DSOURCE=$(Join-Path (Get-Location) 'livraison')" "/DSORTIE=$sortie" installeur.nsi
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Move-Item $sortie livraison
+
+      - name: Essais unitaires (même son avec des aides, au bit près)
+        run: cargo test --release --locked --target $env:CIBLE -p zik-son -p zik-calcul
+
+      - name: Installer, lancer, désinstaller
+        timeout-minutes: 8
+        run: |
+          $dossier = "$env:LOCALAPPDATA\Programs\Zik byMdS"
+          $donnees = "$env:LOCALAPPDATA\Zik byMdS"
+          $cle = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Zik byMdS'
+          $raccourci = "$([Environment]::GetFolderPath('Programs'))\Zik byMdS.lnk"
+          New-Item -ItemType Directory -Force $donnees | Out-Null
+          Set-Content "$donnees\temoin.txt" "à garder"
+          Start-Process livraison\Zik-byMdS-installer.exe -ArgumentList '/S' -Wait
+          foreach ($f in "$dossier\Zik.exe", "$dossier\Desinstaller.exe", $raccourci, "$([Environment]::GetFolderPath('Desktop'))\Zik byMdS.lnk", $cle) {
+            if (-not (Test-Path $f)) { Write-Error "Absent après installation : $f"; exit 1 }
+          }
+          $p = Start-Process "$dossier\Zik.exe" -PassThru
+          Start-Sleep 8
+          if ($p.HasExited) { Write-Error "Zik installé s'arrête tout seul"; exit 1 }
+          Get-Process Zik | Stop-Process -Force
+          Start-Sleep 2
+          Start-Process "$dossier\Desinstaller.exe" -ArgumentList '/S' -Wait
+          Start-Sleep 8
+          foreach ($f in "$dossier\Zik.exe", $raccourci, $cle) { if (Test-Path $f) { Write-Error "Resté après désinstallation : $f"; exit 1 } }
+          if (-not (Test-Path "$donnees\temoin.txt")) { Write-Error "La désinstallation a touché aux morceaux"; exit 1 }
+          "Installation et désinstallation sans administrateur : ok"
 
       # Carte son virtuelle VB-CABLE : sans elle, ce Windows n'a pas de sortie son.
       - name: Sortie son virtuelle
@@ -125,10 +156,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           DEPOT: ${{ github.repository }}
         run: |
-          cd livraison && zip -9 ../Zik-Windows-etape4.zip Zik.exe LISEZMOI.txt && cd ..
-          if gh release view windows-etape4 -R "$DEPOT" >/dev/null 2>&1; then
-            gh release upload windows-etape4 Zik-Windows-etape4.zip --clobber -R "$DEPOT"
+          cd livraison && zip -9 ../Zik-Windows-etape5.zip Zik.exe LISEZMOI.txt && cd ..
+          if gh release view windows-etape5 -R "$DEPOT" >/dev/null 2>&1; then
+            gh release upload windows-etape5 Zik-Windows-etape5.zip livraison/Zik-byMdS-installer.exe --clobber -R "$DEPOT"
           else
-            gh release create windows-etape4 Zik-Windows-etape4.zip -R "$DEPOT" --target "$GITHUB_SHA" --prerelease \
-              --title "Zik pour Windows, étape 4 (essai)" --notes "Zik dans une fenêtre Windows, avec les claviers MIDI, les VST3, autant de pistes que voulu et des effets à empiler. Décompresser, puis lancer Zik.exe."
+            gh release create windows-etape5 Zik-Windows-etape5.zip livraison/Zik-byMdS-installer.exe -R "$DEPOT" --target "$GITHUB_SHA" --prerelease \
+              --title "Zik pour Windows, étape 5 (essai)" --notes "Zik pour Windows avec les claviers MIDI, les VST3, les pistes et effets. Installateur (sans droits d'administrateur) ou zip à décompresser."
           fi

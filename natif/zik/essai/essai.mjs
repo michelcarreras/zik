@@ -32,6 +32,24 @@ async function dialogue(chemin, capture) {
 }
 
 let programme;
+/* Un WAV 24 bits stéréo exporté : durée, fenêtres muettes hors de la queue, échantillons saturés, largeur stéréo. */
+function analyser(fichier) {
+  const o = fs.readFileSync(fichier), sr = o.readUInt32LE(24), n = Math.floor(o.readUInt32LE(40) / 6);
+  const fenetre = Math.round(sr / 2), rms = [];
+  let somme = 0, satures = 0, largeur = 0, g = new Float64Array(n), d = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    g[i] = o.readIntLE(44 + i * 6, 3) / 8388608; d[i] = o.readIntLE(47 + i * 6, 3) / 8388608;
+    if (Math.abs(g[i]) > 0.99999 || Math.abs(d[i]) > 0.99999) satures++;
+    somme += g[i] * g[i] + d[i] * d[i]; largeur += Math.abs(g[i] - d[i]);
+    if ((i + 1) % fenetre === 0) { rms.push(Math.sqrt(somme / (2 * fenetre))); somme = 0; }
+  }
+  /* les deux dernières secondes et demie sont la queue */
+  const muettes = rms.slice(0, -5).filter((x) => x < 0.001).length;
+  return { duree: +(n / sr).toFixed(2), muettes, satures, largeur: +(largeur / n).toFixed(4), crete: +Math.max(...rms).toFixed(3), g };
+}
+const resume = ({ g, ...r }) => JSON.stringify(r);
+const sainWav = (a) => a.duree > 3 && a.muettes === 0 && a.satures < 10 && a.crete > 0.02 && a.largeur > 0;
+
 async function ouvrirZik() {
   programme = spawn(exe, [], { env: { ...process.env, ZIK_ARGS_NAVIGATEUR: '--remote-debugging-port=9222', ZIK_GEL: '20', ZIK_JOURNAL: path.join(sortie, 'moteur.log') }, stdio: 'ignore' });
   let nav;
@@ -214,6 +232,8 @@ try {
   if (calcule) await dialogue(wavVst);
   const creteWav = () => { const o = fs.readFileSync(wavVst); let max = 0; for (let i = 44; i + 3 <= o.length; i += 99) max = Math.max(max, Math.abs(o.readIntLE(i, 3))); return max; };
   verifier('export WAV avec les VST', await attendre(() => fs.existsSync(wavVst) && fs.statSync(wavVst).size > 100000, 90000) && creteWav() > 80000, fs.existsSync(wavVst) ? `${fs.statSync(wavVst).size} octets, crête ${creteWav()}` : 'pas de fichier');
+  await pause(2000);
+  if (fs.existsSync(wavVst)) { const a = analyser(wavVst); verifier('export avec VST : pas de trou ni de saturation, stéréo', sainWav(a), resume(a)); }
   await pause(4000);
   /* le moteur plante, puis se fige : le morceau reste, Zik continue */
   const sain = async () => await page.evaluate(() => !!(Zik.natif && Zik.app.engine.ctx && Zik.app.engine.ctx.createWorklet));
@@ -292,6 +312,25 @@ try {
   if (calcule4) await dialogue(wav4);
   verifier('export WAV avec pistes et effets', await attendre(() => fs.existsSync(wav4) && fs.statSync(wav4).size > 100000, 90000), fs.existsSync(wav4) ? `${fs.statSync(wav4).size} octets` : 'pas de fichier');
   await pause(3000);
+  if (fs.existsSync(wav4)) {
+    const a = analyser(wav4);
+    verifier('export avec effets : pas de trou ni de saturation, stéréo', sainWav(a), resume(a));
+    /* le même sans les effets doit sonner autrement, sinon l'export les a oubliés */
+    await page.evaluate(() => Zik.app.history.commit('essai sec', (d) => { delete d.fxchain; delete d.vst; }, { raw: true }));
+    await pause(2000);
+    const sec4 = path.join(sortie, 'sec.wav');
+    await page.click('#expwav');
+    await pause(8000);
+    await dialogue(sec4);
+    verifier('export sans effets', await attendre(() => fs.existsSync(sec4) && fs.statSync(sec4).size > 100000, 60000));
+    await pause(1500);
+    if (fs.existsSync(sec4)) {
+      const b = analyser(sec4);
+      let ecart = 0, total = 0;
+      for (let i = 0; i < Math.min(a.g.length, b.g.length); i++) { ecart += (a.g[i] - b.g[i]) ** 2; total += b.g[i] ** 2; }
+      verifier('les effets s’entendent dans l’export', ecart / total > 0.01, `écart ${(ecart / total).toFixed(3)}, sans effets ${resume(b)}`);
+    }
+  }
 
   /* un morceau de l'étape 3, avec ses VST et sans piste en plus */
   const avant3 = fs.readFileSync(trois, 'utf8');
@@ -299,9 +338,21 @@ try {
   await dialogue(trois);
   verifier('un morceau de l’étape 3 s’ouvre avec ses VST', await attendre(async () => { const p = await projet(); return !p.tracks && !p.fxchain && !!p.vst?.bass; }));
   verifier('et son fichier n’est pas modifié', fs.readFileSync(trois, 'utf8') === avant3);
+  /* « Tout sauvegarder » emporte les réglages des VST, et la relecture les accepte */
+  const sauvegarde = await page.evaluate(async () => {
+    const o = await Zik.backup.collect(Zik.app.history.get());
+    const info = await Zik.backup.inspect(new File([o.blob], 's.zip'));
+    const vst = [...info.entries.keys()].filter((n) => n.startsWith('vst/')).length;
+    return { vst, manque: o.left, rates: await Zik.backup.ext.restaurer(info) };
+  });
+  verifier('« Tout sauvegarder » prend les réglages des VST', sauvegarde.vst >= 1 && !sauvegarde.rates.length, JSON.stringify(sauvegarde));
   await page.keyboard.press('Control+o');
   await dialogue(quatre);
   verifier('pistes et effets retrouvés à l’ouverture', await attendre(async () => { const p = await projet(); return p.tracks?.length === 1 && p.fxchain?.t1?.filter((e) => e.type !== 'vst').length === 3; }));
+  await page.click('#share');
+  const perdu = await page.locator('#sharelost').textContent({ timeout: 10000 }).catch(() => '');
+  verifier('« Partager » dit ce que le lien ne porte pas', perdu.includes('piste') && perdu.includes('effets') && perdu.includes('VST'), perdu);
+  await fermerDialogue();
 
   /* charge : des pistes en plus qui jouent toutes, trois effets chacune, sans VST. 8 pistes en plus
      doivent passer ; 20 ne sont que mesurées, pour connaître la limite. */
@@ -345,6 +396,25 @@ try {
   ({ nav, page } = await ouvrirZik());
   verifier('le morceau en cours est retrouvé', await page.inputValue('#bpm') === '124', await page.inputValue('#bpm'));
   verifier('les pistes en plus sont retrouvées', (await page.evaluate(() => Zik.app.history.get().tracks?.length)) === 1);
+
+  /* arrêt brutal : le programme est tué en plein travail */
+  await tempo(117);
+  await pause(4000);
+  const copie = path.join(process.env.LOCALAPPDATA, 'Zik byMdS', 'reprise.json');
+  verifier('copie de reprise tenue à jour', fs.existsSync(copie) && JSON.parse(JSON.parse(fs.readFileSync(copie, 'utf8')).texte).bpm === 117);
+  await nav.close();
+  ps(`Stop-Process -Id ${programme.pid} -Force`);
+  await pause(5000);
+  ({ nav, page } = await ouvrirZik());
+  verifier('après un arrêt brutal, le travail est là', await attendre(async () => await page.inputValue('#bpm') === '117'), await page.inputValue('#bpm'));
+  await fermerZik(nav);
+  await pause(3000);
+  /* le navigateur intégré a perdu ses dernières écritures : la copie de la fenêtre est plus récente */
+  const lue = JSON.parse(fs.readFileSync(copie, 'utf8')), morceau = JSON.parse(lue.texte);
+  morceau.bpm = 99;
+  fs.writeFileSync(copie, JSON.stringify({ date: Date.now() + 60000, texte: JSON.stringify(morceau) }));
+  ({ nav, page } = await ouvrirZik());
+  verifier('travail perdu par le navigateur : repris depuis la copie', await attendre(async () => await page.inputValue('#bpm') === '99'), await page.inputValue('#bpm'));
   await fermerZik(nav);
 } catch (e) {
   verifier('essai interrompu', false, String(e.stack || e));

@@ -23,8 +23,53 @@ async function enregistrer(sous) {
   finally { enCours = false; }
 }
 
+/* ce qu'un lien de partage perd : le site ne connaît ni les pistes en plus, ni les effets, ni les VST */
+if (Zik.share) Zik.share.ext.pertes = (p) => {
+  const perdu = Zik.pistes.pistes(p).map((t) => 'la piste « ' + t.name + ' »');
+  if (Zik.pistes.aDesEffets(p)) perdu.push('les effets ajoutés');
+  if (p.vst && Object.keys(p.vst).length) perdu.push('les instruments et effets VST');
+  return perdu;
+};
+
+/* ---------- Reprise après un arrêt brutal ----------
+   La page garde déjà le travail en cours (localStorage), mais le navigateur intégré ne l'écrit sur le
+   disque qu'avec du retard. La fenêtre en tient une copie ; la date notée des deux côtés dit si la page
+   a perdu quelque chose. */
+const DATE_REPRISE = 'zik.reprise';
+let attente = null, repriseLue = false;
+function copier() {
+  clearTimeout(attente);
+  attente = setTimeout(async () => {
+    try {
+      const texte = await Zik.vst.joindre(Zik.state.serialize(app.history.get())), date = Date.now();
+      localStorage.setItem(DATE_REPRISE, String(date));
+      envoyer({ t: 'reprise', date, texte });
+    } catch (e) { console.warn(e); }
+  }, 2000);
+}
+async function reprendre(m) {
+  if (repriseLue) return;
+  repriseLue = true;
+  let vue = 0;
+  try { vue = +localStorage.getItem(DATE_REPRISE) || 0; } catch (e) { return; }
+  if (m.date > vue && typeof m.texte === 'string') {
+    try {
+      const texte = await Zik.vst.detacher(m.texte);
+      if (Zik.state.serialize(Zik.state.parse(texte)) !== Zik.state.serialize(app.history.get())) {
+        await app.files.open(texte);
+        app.toast('Travail repris après un arrêt brutal. « Annuler » revient à la version précédente.');
+      }
+    } catch (e) { console.warn(e); }
+  }
+  app.history.on(copier);
+  copier();
+}
+/* sans copie à relire (premier lancement), on commence à copier */
+setTimeout(() => { if (!repriseLue) { repriseLue = true; app.history.on(copier); copier(); } }, 3000);
+
 Zik.pont = {
   async recu(m) {
+    if (m.t === 'reprise') return reprendre(m);
     if (m.t === 'ouvert') {
       try {
         await app.files.open(await Zik.vst.detacher(m.texte));
@@ -156,8 +201,15 @@ window.addEventListener('keydown', (e) => {
     clearTimeout(retour);
     await Zik.vst.collecter();
     /* le rendu aligne ses pistes sur le retard de la saturation du contexte qu'on lui donne */
-    const contexte = Object.assign((l, sr) => Zik.natif.horsLigne(l, sr), { shaperLatency: natif.etat.retard });
-    try { return await rendre.call(this, projet, Object.assign({}, o, { context: contexte })); }
+    let ctx = null;
+    const contexte = Object.assign((l, sr) => (ctx = Zik.natif.horsLigne(l, sr)), { shaperLatency: natif.etat.retard });
+    try {
+      const son = await rendre.call(this, projet, Object.assign({}, o, { context: contexte }));
+      /* le retard des VST compensés décale tout le morceau : on le retire du début du fichier */
+      const n = Math.min((ctx && ctx.decalage) || 0, son.length);
+      if (n) for (let c = 0; c < son.numberOfChannels; c++) { const d = son.getChannelData(c); d.copyWithin(0, n); d.fill(0, d.length - n); }
+      return son;
+    }
     catch (e) { console.warn('export par le moteur : ' + ((e && e.stack) || e)); throw e; }
     finally { retour = setTimeout(() => app.resetAudio(), 800); }     // le son en direct reprend
   };
@@ -213,4 +265,5 @@ window.addEventListener('keydown', (e) => {
 
 /* page neuve (ou rechargée après une restauration) : aucun fichier n'est considéré comme ouvert */
 envoyer({ t: 'oublier' });
+envoyer({ t: 'reprise_lire' });
 })();

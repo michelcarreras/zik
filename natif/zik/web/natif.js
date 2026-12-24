@@ -220,16 +220,33 @@ function creer(envoyer, reglages) {
       graphe.chaines.push({ piste: 'master', entree, sortie: graphe.djLP, noeuds: [], forme: '', reglages: '' });
     }
 
+    /* Compensation de latence des VST : chaque piste est retardée de ce qui lui manque pour arriver
+       en même temps que la plus lente. Le général, après le mélange, retarde tout le monde pareil. */
+    retards(graphe) {
+      const de = (place) => (Zik.vst && Zik.vst.pret(place) && Zik.vst.latence ? Zik.vst.latence(place) : 0);
+      const par = new Map(graphe.chaines.filter((c) => c.piste !== 'master').map((c) => [c.piste, de(c.piste) + de('fx:' + c.piste)]));
+      const max = Math.max(0, ...par.values());
+      for (const [piste, l] of par) par.set(piste, Math.min(max - l, this.sampleRate - 1));
+      return par;
+    }
+    /* retard de tout le morceau dû aux VST, en échantillons : l'export le retire du début */
+    avance(graphe) {
+      const de = (place) => (Zik.vst && Zik.vst.pret(place) && Zik.vst.latence ? Zik.vst.latence(place) : 0);
+      return Math.max(0, ...graphe.chaines.filter((c) => c.piste !== 'master').map((c) => de(c.piste) + de('fx:' + c.piste))) + de('fx:master');
+    }
+
     /* appelé par engine.apply : met les chaînes d'accord avec le morceau */
     effets(graphe, p) {
-      const bpm = p.bpm || 120;
+      const bpm = p.bpm || 120, retards = this.retards(graphe);
+      this.decalage = this.avance(graphe);
       for (const c of graphe.chaines) {
         // l'export d'une piste seule se fait sans les effets du général
         const liste = c.piste === 'master' && graphe.stem ? [] : ((p.fxchain && p.fxchain[c.piste]) || []).slice();
         const place = 'fx:' + c.piste, vst = !!(Zik.vst && Zik.vst.pret(place));
         if (vst && !liste.some((e) => e.type === 'vst')) liste.unshift({ type: 'vst' });
         const actifs = liste.filter((e) => (e.type === 'vst' ? vst : e.on));
-        const forme = actifs.map((e) => e.type).join();
+        const retard = retards.get(c.piste) || 0;
+        const forme = actifs.map((e) => e.type).join() + (retard ? '|' + retard : '');
         const reglages = JSON.stringify([bpm, actifs.map((e) => e.p)]);
         if (forme !== c.forme) {
           c.entree.disconnect();
@@ -237,7 +254,9 @@ function creer(envoyer, reglages) {
           c.noeuds = actifs.map((e) => (e.type === 'vst'
             ? new Worklet(this, 'zik-vst', { processorOptions: { slot: place, instrument: false } })
             : new Worklet(this, 'zik-fx', { processorOptions: { type: e.type, p: e.p, bpm } })));
-          c.noeuds.concat(c.sortie).reduce((a, b) => (a.connect(b), b), c.entree);
+          if (c.retard) { c.retard.disconnect(); c.retard = null; }
+          if (retard) { c.retard = this.createDelay(1); c.retard.delayTime.value = retard / this.sampleRate; }
+          [c.entree, ...(c.retard ? [c.retard] : []), ...c.noeuds, c.sortie].reduce((a, b) => (a.connect(b), b));
           c.forme = forme;
         } else if (reglages !== c.reglages) {
           actifs.forEach((e, i) => { if (e.type !== 'vst') c.noeuds[i].port.postMessage({ type: 'params', p: e.p, bpm }); });

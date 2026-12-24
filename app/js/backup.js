@@ -12,6 +12,8 @@
   const SOUND_ID = /^[a-z0-9]{4,32}$/;
   const KINDS = ['hit', 'loop', 'tone'];
   const fail = m => new Error(m);
+  /* le programme Windows y ajoute ce que le site n'a pas (natif/zik/web/vst.js) ; vide sur le site */
+  const ext = {};
   const mo = n => (n < 1048576 ? Math.max(1, Math.round(n / 1024)) + ' Ko' : Math.round(n / 1048576) + ' Mo');
   const isObj = o => o !== null && typeof o === 'object' && !Array.isArray(o);
   const text = (x, max) => (typeof x === 'string' ? x.slice(0, max) : '');
@@ -127,6 +129,8 @@
       if (v !== null) settings[key] = v;
     }
 
+    if (ext.sauvegarder) await ext.sauvegarder([current, ...projects.map(x => x.data)], (nom, u8) => z.add(nom, u8), left);
+
     const main = new TextEncoder().encode(JSON.stringify({ app: 'zik', type: 'sauvegarde', v: 1, date: Date.now(), current, projects, sounds, defs, settings, left }));
     if (main.length > LIMITS.main) throw fail('Sauvegarde impossible : les projets pèsent plus de ' + mo(LIMITS.main) + '. Supprimez des projets enregistrés.');
     z.add(MAIN, main);
@@ -187,7 +191,7 @@
       data.projects.length > LIMITS.projects || data.sounds.length > LIMITS.sounds || data.defs.length > LIMITS.defs)
       throw fail('Sauvegarde abîmée ou hors limites. Rien n’a été restauré.');
 
-    const info = { read: zip.read, date: data.date > 0 && data.date < 1e14 ? data.date : Date.now(), current: null, projects: [], sounds: [], defs: [], settings: {}, rejected: [], bytes: 0 };
+    const info = { read: zip.read, entries: zip.entries, root, date: data.date > 0 && data.date < 1e14 ? data.date : Date.now(), current: null, projects: [], sounds: [], defs: [], settings: {}, rejected: [], bytes: 0 };
     info.left = (Array.isArray(data.left) ? data.left : []).slice(0, 500).map(x => text(x, 300)).filter(Boolean);
     const project = p => {
       if (!isObj(p)) throw fail('absent');
@@ -275,7 +279,9 @@
 
   async function restore(info, current, onProgress) {
     const S = Zik.state, lib = Zik.library;
+    const notesExt = ext.restaurer ? await ext.restaurer(info) : [];
     const report = { added: { sounds: 0, defs: 0, projects: 0 }, same: { sounds: 0, defs: 0, projects: 0 }, renamed: [], failed: [], notes: [], currentName: null, currentId: null, settings: {} };
+    report.failed.push(...notesExt);
     await lib.ready();
 
     /* 1. les sons : d'abord ceux déjà là, à l'identique ; chacun ne sert qu'une fois */
@@ -474,5 +480,5 @@
     }
   }
 
-  Zik.backup = { collect, inspect, restore, saveAll, restoreFile, setup: x => { ui = x; }, LIMITS };
+  Zik.backup = { collect, inspect, restore, saveAll, restoreFile, setup: x => { ui = x; }, LIMITS, ext };
 })();
