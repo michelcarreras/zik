@@ -8,7 +8,7 @@
   var HELP = {
     facade: 'Tous les réglages sur un panneau, dans le sens du son. Les courbes se tirent à la souris.',
     courbes: 'Tirez les points : le filtre change la couleur du son, l’enveloppe sa forme dans le temps.',
-    chaine: 'Le son va de gauche à droite. Ajoutez, retirez ou déplacez les effets comme des pédales.',
+    chaine: 'Le son va de gauche à droite. Glissez un effet par son titre pour le déplacer, tirez le fond pour défiler.',
     carre: 'Un son dans chaque coin. Déplacez le point pour les mélanger, en tenant une note.'
   };
   var TITLES = { filtre: 'Filtre', vca: 'Volume (VCA)', disto: 'Distorsion', chorus: 'Chorus', delai: 'Délai', reverbe: 'Réverbe' };
@@ -309,9 +309,10 @@
         });
         return sel;
       }
+      function movePedal(id, by) { ctx.edit('déplacer un effet', function (patch) { Model.movePedal(patch, id, by, c); }); }
       a.chain.forEach(function (m, i) {
         row.append(adder(i));
-        var move = function (by) { ctx.edit('déplacer un effet', function (patch) { Model.movePedal(patch, m.id, by, c); }); };
+        var move = function (by) { movePedal(m.id, by); };
         var bar = h('div', { class: 'sv-moves' },
           btn('◀', function () { move(-1); }, { 'aria-label': 'Avancer ' + title(m), disabled: i === 0, 'data-key': 'v:left:' + m.id }),
           btn('▶', function () { move(1); }, { 'aria-label': 'Reculer ' + title(m), disabled: i === a.chain.length - 1, 'data-key': 'v:right:' + m.id }),
@@ -323,10 +324,111 @@
         row.append(el);
       });
       row.append(adder(a.chain.length), h('div', { class: 'sv-end', text: 'Sortie' }));
+      chainPointer(row, movePedal);
       box.append(row);
+      // le curseur en main n'est montré que s'il y a de quoi défiler
+      if (window.ResizeObserver) new ResizeObserver(function () { row.classList.toggle('sv-can', overflows(row)); }).observe(row);
       var others = a.others.filter(function (m) { return m.type !== 'clavier' && a.chain.indexOf(m) < 0; });
       var s = section('Ce qui les fait bouger', others);
       if (s) box.append(s);
+    }
+
+    /* ---------------- chaîne : défiler à la souris, déplacer un module par son titre ---------------- */
+    function room(el, d) { return d > 0 ? el.scrollTop + el.clientHeight < el.scrollHeight - 1 : el.scrollTop > 0; }
+    function overflows(el) { return el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1; }
+
+    // La molette fait défiler la chaîne en largeur, sauf s'il reste à descendre (ou monter) pour la voir en entier
+    function chainWheel(row, e) {
+      if (e.defaultPrevented || e.ctrlKey || e.metaKey) return; // un bouton rotatif a déjà pris la molette
+      if (!e.shiftKey && Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return; // pavé tactile horizontal : natif
+      var d = e.deltaY || e.deltaX; // avec Maj, certains systèmes donnent deltaX
+      if (!e.shiftKey) {
+        if (room(row, d)) return;
+        var r = row.getBoundingClientRect(), v = host.getBoundingClientRect(), page = document.scrollingElement;
+        var hidden = d > 0 ? r.bottom > Math.min(v.bottom, window.innerHeight) + 1 : r.top < Math.max(v.top, 0) - 1;
+        if (hidden && (room(host, d) || room(page, d))) return;
+      }
+      if (d > 0 ? row.scrollLeft + row.clientWidth >= row.scrollWidth - 1 : row.scrollLeft <= 0) return;
+      e.preventDefault();
+      row.scrollLeft += d * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? row.clientWidth : 1);
+    }
+
+    // move(id, pas) : la même règle que les flèches ◀ ▶
+    function chainPointer(row, move) {
+      var NOPAN = 'button,select,input,textarea,label,a,.knob,.sv-curve,.sv-moves,[role="slider"],[tabindex]';
+      row.addEventListener('wheel', function (e) { chainWheel(row, e); }, { passive: false });
+      row.addEventListener('pointerdown', function (e) {
+        if (e.button !== 0) return;
+        var head = e.target.closest('.sv-pedal:not(.sv-source) > h4');
+        if (head) return lift(e, head.parentNode);
+        // au doigt, le défilement natif suffit ; un clic sur la barre de défilement reste au navigateur
+        if (e.pointerType === 'touch' || e.target.closest(NOPAN) || !overflows(row)) return;
+        var r = row.getBoundingClientRect();
+        if (e.clientX - r.left > row.clientWidth || e.clientY - r.top > row.clientHeight) return;
+        var x = e.clientX + row.scrollLeft, y = e.clientY + row.scrollTop;
+        follow(e, function (ev) { row.scrollLeft = x - ev.clientX; row.scrollTop = y - ev.clientY; }, function () {});
+        row.classList.add('sv-panning');
+      });
+
+      // suit le pointeur jusqu'au relâchement ; end(false) si le geste est abandonné
+      function follow(e, moved, end) {
+        e.preventDefault();
+        var id = e.pointerId;
+        try { row.setPointerCapture(id); } catch (x) { /* pointeur déjà relâché */ }
+        function onMove(ev) { if (ev.pointerId === id) moved(ev); }
+        function stop(ok) {
+          row.removeEventListener('pointermove', onMove);
+          row.removeEventListener('pointerup', onUp);
+          row.removeEventListener('pointercancel', onCancel);
+          row.removeEventListener('lostpointercapture', onCancel);
+          window.removeEventListener('keydown', onEsc, true);
+          row.classList.remove('sv-panning');
+          end(ok && row.isConnected);
+        }
+        function onUp(ev) { if (ev.pointerId === id) stop(true); }
+        function onCancel(ev) { if (ev.pointerId === id) stop(false); }
+        function onEsc(ev) { if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); stop(false); } }
+        row.addEventListener('pointermove', onMove);
+        row.addEventListener('pointerup', onUp);
+        row.addEventListener('pointercancel', onCancel);
+        row.addEventListener('lostpointercapture', onCancel);
+        window.addEventListener('keydown', onEsc, true);
+      }
+
+      function lift(e, el) {
+        var pedals = Array.from(row.querySelectorAll('.sv-pedal:not(.sv-source)')), gaps = row.querySelectorAll('.sv-add');
+        var from = pedals.indexOf(el), to = from, x0 = e.clientX, y0 = e.clientY, x = x0, on = false, frame = 0;
+        function aim() {
+          // la place visée : autant de modules à gauche que de centres dépassés par le pointeur
+          var gap = pedals.filter(function (m) { var r = m.getBoundingClientRect(); return r.left + r.width / 2 < x; }).length;
+          to = gap > from ? gap - 1 : gap;
+          gaps.forEach(function (g, i) { g.classList.toggle('sv-drop', to !== from && i === gap); });
+        }
+        // près d'un bord, la chaîne défile toute seule
+        function auto() {
+          var r = row.getBoundingClientRect(), edge = 60;
+          var v = x < r.left + edge ? x - r.left - edge : x > r.right - edge ? x - r.right + edge : 0;
+          if (v) { row.scrollLeft += clamp(v / 4, -18, 18); aim(); }
+          frame = requestAnimationFrame(auto);
+        }
+        follow(e, function (ev) {
+          x = ev.clientX;
+          if (!on) {
+            if (Math.hypot(x - x0, ev.clientY - y0) < 6) return;
+            on = true;
+            el.classList.add('sv-lifted');
+            row.classList.add('sv-lifting');
+            frame = requestAnimationFrame(auto);
+          }
+          aim();
+        }, function (ok) {
+          cancelAnimationFrame(frame);
+          el.classList.remove('sv-lifted');
+          row.classList.remove('sv-lifting');
+          gaps.forEach(function (g) { g.classList.remove('sv-drop'); });
+          if (ok && on && to !== from) move(el.dataset.id, to - from);
+        });
+      }
     }
 
     /* ---------------- carré de sons ---------------- */
@@ -412,6 +514,7 @@
     function render() {
       var focus = host.contains(document.activeElement) && document.activeElement.closest('[data-key]');
       var key = focus && focus.getAttribute('data-key'), top = host.scrollTop, left = host.querySelector('.sv-chain');
+      var down = left ? left.scrollTop : 0;
       left = left ? left.scrollLeft : 0;
       binds = {}; vals = {}; scope = null; shown = null;
       host.textContent = '';
@@ -429,7 +532,7 @@
       }
       host.scrollTop = top;
       var row = host.querySelector('.sv-chain');
-      if (row) row.scrollLeft = left;
+      if (row) { row.scrollLeft = left; row.scrollTop = down; }
       if (key) {
         var again = host.querySelector('[data-key="' + key + '"]');
         if (again) (again.matches('button,select,circle') ? again : again.querySelector('[tabindex],input') || again).focus({ preventScroll: true });

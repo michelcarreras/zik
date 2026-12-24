@@ -532,7 +532,7 @@
       e.preventDefault();
       var r = view.getBoundingClientRect();
       if (e.ctrlKey || e.metaKey) zoomAt(S.view.z * Math.exp(-e.deltaY * 0.004), e.clientX - r.left, e.clientY - r.top);
-      else { S.view.x -= e.shiftKey ? e.deltaY : e.deltaX; S.view.y -= e.shiftKey ? 0 : e.deltaY; applyView(); }
+      else { S.view.x -= e.shiftKey ? e.deltaY || e.deltaX : e.deltaX; /* avec Maj, certains systèmes donnent deltaX */ S.view.y -= e.shiftKey ? 0 : e.deltaY; applyView(); }
     }, { passive: false });
   }
 

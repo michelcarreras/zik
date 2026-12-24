@@ -84,6 +84,88 @@ const check = (ok, msg) => { console.log((ok ? 'ok   ' : 'FAIL ') + msg); if (!o
   await page.getByRole('button', { name: 'Retirer', exact: true }).last().click();
   check(!(await draft()).modules.some((m) => m.type === 'reverbe'), 'réverbe retirée');
 
+  // à la souris, à 1280x720 : molette, fond tiré, module glissé par son titre
+  await page.setViewportSize({ width: 1280, height: 720 });
+  for (const t of ['reverbe', 'delai']) await page.locator('.sv-add').last().selectOption(t);
+  await page.waitForTimeout(300);
+  const row = () => page.evaluate(() => {
+    const e = document.querySelector('.sv-chain'), r = e.getBoundingClientRect();
+    return { x: e.scrollLeft, y: e.scrollTop, max: e.scrollWidth - e.clientWidth, top: r.top, bottom: r.bottom, left: r.left, right: r.right,
+      seen: Math.min(innerHeight, document.querySelector('.mo-panel').getBoundingClientRect().bottom) };
+  });
+  const order = () => page.locator('.sv-chain .sv-pedal:not(.sv-source)').evaluateAll((l) => l.map((e) => e.dataset.id).join());
+  const center = async (loc) => { const b = await loc.boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
+  const to = async (x) => { await page.evaluate((v) => { const e = document.querySelector('.sv-chain'); e.scrollLeft = v; e.scrollTop = 0; document.querySelector('.mo-panel').scrollTop = 0; scrollTo(0, 0); }, x); await page.waitForTimeout(100); };
+  const wheel = async (dx, dy) => { await page.mouse.wheel(dx, dy); await page.waitForTimeout(200); };
+  let r = await row();
+  check(r.max > 100 && r.bottom <= r.seen, 'la barre horizontale est en vue : bas de la chaîne ' + Math.round(r.bottom) + ' sur ' + Math.round(r.seen));
+  await shot('chaine-720');
+  await page.mouse.move(r.left + 3, r.top + 3);
+  await wheel(0, 2000);
+  r = await row();
+  check(r.y > 0 && r.x === 0, 'molette : un module trop haut se parcourt d’abord vers le bas');
+  await wheel(0, 200);
+  r = await row();
+  check(r.x > 100, 'molette en bas : la chaîne défile en largeur (' + r.x + ')');
+  await to(0);
+  await page.keyboard.down('Shift');
+  await wheel(0, 150);
+  await page.keyboard.up('Shift');
+  check((await row()).x > 50, 'Maj + molette');
+  await to(0);
+  await wheel(150, 0);
+  check((await row()).x > 50, 'pavé tactile horizontal');
+  await to(0);
+  const gap = await center(page.locator('.sv-add').nth(1)), bg = [gap[0], gap[1] + 90];   // le fond, sous un « + »
+  await page.mouse.move(...bg);
+  await page.mouse.down();
+  await page.mouse.move(bg[0] - 200, bg[1], { steps: 6 });
+  await page.mouse.up();
+  r = await row();
+  check(Math.abs(r.x - Math.min(200, r.max)) < 3, 'fond tiré : ' + r.x);
+
+  // un bouton rotatif tiré ne fait ni défiler ni déplacer
+  await to(0);
+  const knob = page.locator('.sv-pedal:not(.sv-source) .knob svg').first();
+  await knob.scrollIntoViewIfNeeded();
+  const kp = await center(knob), before = [(await row()).x, await order(), JSON.stringify((await draft()).modules)];
+  await page.mouse.move(...kp);
+  await page.mouse.down();
+  await page.mouse.move(kp[0] - 120, kp[1] - 40, { steps: 6 });
+  await page.mouse.up();
+  check((await row()).x === before[0] && await order() === before[1] && JSON.stringify((await draft()).modules) !== before[2], 'bouton rotatif : il tourne, rien ne bouge');
+
+  await to(0);
+  const ids = (await order()).split(',');
+  const head = (id) => page.locator('.sv-pedal[data-id="' + id + '"] > h4');
+  let h0 = await center(head(ids[0])), h1 = await center(head(ids[1]));
+  await page.mouse.move(...h0);
+  await page.mouse.down();
+  await page.mouse.move(h1[0] + 40, h1[1], { steps: 8 });
+  check(await page.locator('.sv-add.sv-drop').count() === 1, 'la place visée est marquée');
+  await page.mouse.up();
+  check((await order()).split(',').slice(0, 2).join() === [ids[1], ids[0]].join(), 'titre glissé : module déplacé');
+  await page.evaluate(() => __app.history.undo());
+  await page.waitForTimeout(200);
+  check(await order() === ids.join(), 'déplacement annulé');
+
+  // près du bord droit, la chaîne défile toute seule ; la position reste après la reconstruction
+  await to(0);
+  h0 = await center(head(ids[0]));
+  await page.mouse.move(...h0);
+  await page.mouse.down();
+  r = await row();
+  await page.mouse.move(r.right - 8, h0[1], { steps: 8 });
+  await page.waitForTimeout(1500);
+  r = await row();
+  await page.mouse.up();
+  check(r.x >= r.max - 2 && (await order()).split(',').pop() === ids[0], 'défilement près du bord, module amené au bout');
+  check(Math.abs((await row()).x - r.x) < 3, 'défilement conservé après reconstruction');
+  await shot('chaine-glisse');
+  await page.evaluate(() => __app.history.undo());
+  for (let i = 0; i < 2; i++) { await to(5000); await page.getByRole('button', { name: 'Retirer', exact: true }).last().click(); }
+  await page.setViewportSize({ width: 1440, height: 900 });
+
   await view('Carré');
   await shot('carre-avant');
   await page.getByRole('button', { name: 'Mélanger ces quatre sons' }).click();
