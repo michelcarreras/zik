@@ -191,6 +191,8 @@ main{grid-area:main;padding:8px;min-width:0}
 /* Clavier MIDI : association d'un bouton */
 .midi-learn{position:fixed;left:8px;right:8px;bottom:64px;z-index:45;display:flex;gap:10px;align-items:center;justify-content:space-between;max-width:560px;margin:0 auto;padding:8px 12px;background:var(--panel2);border:2px solid var(--accent);border-radius:2px}
 .midi-learn .btn{min-height:44px}
+#midiinputs .midi-preset{flex-basis:100%}
+#midiinputs li{flex-wrap:wrap}
 #midiinputs li.midi-joue{outline:2px solid var(--accent);outline-offset:-2px}
 .knob.midi-pick{outline:2px solid var(--accent);outline-offset:2px}
 

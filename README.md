@@ -15,7 +15,8 @@ Un studio de création musicale dans le navigateur, surtout pour l'électro, mai
   joué avec les sons du site, au même tempo que la groovebox et repris dans l'export WAV.
 
 Sur chaque pas : une chance de jouer, un roulement, « une fois sur ». Un clavier MIDI peut jouer le site
-(Réglages ; Chrome, Edge ou Firefox, pas Safari) ; avec deux claviers branchés, chacun peut jouer sa piste. Une boucle suit le tempo sans changer de hauteur, et
+(Réglages ; Chrome, Edge ou Firefox, pas Safari) ; avec deux claviers branchés, chacun peut jouer sa piste.
+Quelques claviers courants (Arturia, Novation Launchkey) sont reconnus à leur nom et préréglés ; on peut le désactiver. Une boucle suit le tempo sans changer de hauteur, et
 « Réenregistrer la boucle » transforme un motif en son à redécouper.
 
 Dans Réglages, « Tout sauvegarder » réunit projets, travail en cours, sons, kits et réglages dans un .zip ; « Tout restaurer » les ajoute sur un autre

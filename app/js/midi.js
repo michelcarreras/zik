@@ -27,13 +27,13 @@
   } catch (e) { /* associations illisibles : on repart de zéro */ }
   let target = isTarget(read(TARGET_KEY)) ? read(TARGET_KEY) : 'auto';   // pour un appareil sans choix
 
-  /* appareils déjà vus : {k: repère stable, id, name, maker, target (null : la valeur par défaut)} */
+  /* appareils déjà vus : {k: repère stable, id, name, maker, target (null : la valeur par défaut), preset (false : préréglage désactivé)} */
   let devices = [];
   try {
     const list = JSON.parse(read(DEV_KEY) || '[]'), str = v => (typeof v === 'string' ? v.slice(0, 200) : '');
     for (const d of Array.isArray(list) ? list.slice(0, MAX_DEVICES) : []) {
       if (!d || !/^[a-z0-9]{1,12}$/.test(d.k) || devices.some(x => x.k === d.k)) continue;
-      devices.push({ k: d.k, id: str(d.id), name: str(d.name), maker: str(d.maker), target: isTarget(d.target) ? d.target : null });
+      devices.push({ k: d.k, id: str(d.id), name: str(d.name), maker: str(d.maker), target: isTarget(d.target) ? d.target : null, preset: d.preset !== false });
     }
   } catch (e) { /* liste illisible : on repart de zéro */ }
   const saveDevices = () => write(DEV_KEY, JSON.stringify(devices));
@@ -53,6 +53,9 @@
   function releaseWhere(test) { for (const [id, n] of Array.from(held)) if (test(n)) release(id); }
 
   const targetOf = input => { const d = plugged.get(input); return (d && d.target) || target; };
+  /* préréglage connu pour un appareil, d'après son nom (midi-presets.js) */
+  const presetFor = d => (d && (Zik.midiPresets || []).find(p => p.match.test(d.name) && !(p.skip && p.skip.test(d.name)))) || null;
+  const presetOf = input => { const d = plugged.get(input); return d && d.preset ? presetFor(d) : null; };
   function unbend(input) {
     if (!bent.has(input)) return;
     host.bend(0, bent.get(input));
@@ -76,11 +79,11 @@
       let d = devices.find(x => same(x, i) && free(x));
       if (!d) {
         if (devices.length >= MAX_DEVICES) {
-          const used = x => x.target || Object.keys(map).some(key => key.endsWith('@' + x.k));
+          const used = x => x.target || !x.preset || Object.keys(map).some(key => key.endsWith('@' + x.k));
           const old = devices.find(x => free(x) && !used(x)) || devices.find(free);
           if (old) devices.splice(devices.indexOf(old), 1);
         }
-        d = { k: Math.random().toString(36).slice(2, 10), id: '', name: String(i.name || '').slice(0, 200), maker: String(i.manufacturer || '').slice(0, 200), target: null };
+        d = { k: Math.random().toString(36).slice(2, 10), id: '', name: String(i.name || '').slice(0, 200), maker: String(i.manufacturer || '').slice(0, 200), target: null, preset: true };
         devices.push(d);
       }
       d.id = String(i.id).slice(0, 200);
@@ -113,7 +116,10 @@
     if (status === 0x90 && b > 0) {
       release(id);
       held.set(id, { input, ch, sustained: false });
-      host.noteOn(id, a, b / 127, ch, targetOf(input));
+      /* pad reconnu par le préréglage : son canal (et ses notes, si elles sont documentées) */
+      const pre = presetOf(input), pads = pre && pre.pads;
+      const pad = pads && ch === pads.ch && (!pads.notes || pads.notes[a]) ? { voice: pads.notes ? pads.notes[a] : null } : null;
+      host.noteOn(id, a, b / 127, ch, targetOf(input), pad);
       blink(input);
     } else if (status === 0x80 || status === 0x90) {
       const n = held.get(id);
@@ -152,6 +158,8 @@
       if (el && el.midi) el.midi(value / 127);
       return;
     }
+    const pre = presetOf(input), set = pre && pre.knobs && pre.knobs[cc];   // une association à la main passe avant
+    if (set) { host.param(set, value / 127, targetOf(input)); return; }
     if (cc === 1) host.mod(value / 127, targetOf(input));                   // molette de modulation
   }
 
@@ -272,8 +280,15 @@
       const rows = inputs().map(i => {
         const d = plugged.get(i.id);
         if (!d) return null;
+        const pre = presetFor(d);
+        let toggle = null;
+        if (pre) {
+          const box = el('input', { type: 'checkbox', onchange: () => { d.preset = box.checked; saveDevices(); } });
+          box.checked = d.preset;
+          toggle = el('label', { class: 'check midi-preset' }, box, el('span', { text: 'Préréglage : ' + pre.name }));
+        }
         return el('li', { 'data-dev': d.k }, el('span', { text: label(d) }),
-          choice(d.target || target, { 'aria-label': 'Piste jouée par ' + label(d) }, v => { unbend(i.id); d.target = v; saveDevices(); }));
+          choice(d.target || target, { 'aria-label': 'Piste jouée par ' + label(d) }, v => { unbend(i.id); d.target = v; saveDevices(); }), toggle);
       });
       const owner = k => {
         const dev = k.split('@')[1], d = dev && devices.find(x => x.k === dev);
@@ -294,7 +309,7 @@
         state === 'ready' ? el('div', { class: 'row' }, el('label', { class: 'lbl', for: 'miditarget', text: 'Un nouveau clavier joue' }), select) : null,
         state === 'ready' ? el('div', { class: 'row' }, el('button', { type: 'button', class: 'btn', id: 'midilearn', text: 'Associer un bouton', onclick: () => { close(); learn(); } })) : null,
         bound.length ? el('ul', { class: 'list', id: 'midimap' }, ...bound) : null,
-        state === 'ready' ? el('p', { class: 'lbl', text: 'Avec « Ce que je regarde », le canal 10 joue la batterie ; une piste choisie reçoit tous les canaux. Pads à partir de la note 36 : batterie ou tranches. La pédale tient les notes, la molette ouvre le filtre.' }) : null
+        state === 'ready' ? el('p', { class: 'lbl', text: 'Avec « Ce que je regarde », le canal 10 joue la batterie ; une piste choisie reçoit tous les canaux. Pads à partir de la note 36 : batterie ou tranches. La pédale tient les notes, la molette ouvre le filtre. Un clavier reconnu reçoit un préréglage : ses pads jouent la batterie, parfois ses potards règlent le mixage. Les boutons associés à la main passent avant.' }) : null
       ].filter(Boolean));
     };
     paint();

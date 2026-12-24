@@ -47,7 +47,7 @@
       const a = JSON.parse(raw), str = v => (typeof v === 'string' ? v.slice(0, 200) : '');
       if (!Array.isArray(a)) return null;
       return JSON.stringify(a.slice(0, 32).filter(d => isObj(d) && typeof d.k === 'string' && /^[a-z0-9]{1,12}$/.test(d.k))
-        .map(d => ({ k: d.k, id: str(d.id), name: str(d.name), maker: str(d.maker), target: word(d.target) ? d.target : null })));
+        .map(d => ({ k: d.k, id: str(d.id), name: str(d.name), maker: str(d.maker), target: word(d.target) ? d.target : null, preset: d.preset !== false })));
     },
     'zik.metro': raw => json(raw, { on: bool, vol: between(0, 1), countIn: bool }),
     'zik.ui': raw => json(raw, { slot: between(0, 15), follow: bool, mode: x => x === 'pattern' || x === 'song', track: x => ['bass', 'chords', 'lead'].includes(x), chromatic: bool, loops: between(1, 64) }),

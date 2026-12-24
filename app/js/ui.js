@@ -1436,10 +1436,11 @@ function recordGrid(at, key, value) {
 }
 const melodicShown = () => (ui.tab === 'partition' ? scoreTrack() : ui.track);
 const midiTrack = to => (TRACKS.includes(to) ? to : melodicShown());
-function midiNoteOn(id, note, vel, ch, want) {
-  const to = midiTarget(ch, want), rec = ui.rec && playing() && !tooEarly(), v = Math.round(vel * 100) / 100;
+/* pad : le préréglage de l'appareil a reconnu un pad ; il joue la batterie même si les touches jouent une piste */
+function midiNoteOn(id, note, vel, ch, want, pad) {
+  const to = pad && want !== 'slices' ? 'drums' : midiTarget(ch, want), rec = ui.rec && playing() && !tooEarly(), v = Math.round(vel * 100) / 100;
   if (to === 'drums') {
-    const voice = GM_PADS[note];
+    const voice = (pad && pad.voice) || GM_PADS[note];
     if (!voice) return;
     const at = rec ? nowStep() : null;
     withAudio(() => engine.trigger(voice, vel));
@@ -1480,8 +1481,22 @@ function midiMod(x, want) {
   clearTimeout(wheelTimers[t]);
   wheelTimers[t] = setTimeout(() => commit('Molette de filtre', apply), 400);
 }
+/* potard d'un préréglage (midi-presets.js) : x de 0 à 1 ; une seule entrée dans l'historique par geste */
+function midiParam(name, x, want) {
+  const t = want === 'drums' || want === 'slices' ? want : midiTrack(want);
+  if (name === 'cut' && TRACKS.includes(t)) { midiMod(x, want); return; }
+  const v = Math.round(x * 100) / 100;
+  const [kind, key] = name.split(/[.:]/);
+  const apply = kind === 'master' ? p => { p.master[key] = v; }
+    : kind === 'vol' ? p => setMix(p, key, 'vol', v)
+      : p => setMix(p, t, name, name === 'pan' ? Math.round((x * 2 - 1) * 100) / 100 : v);
+  const slot = kind === 'master' || kind === 'vol' ? name : name + t;
+  preview(apply);
+  clearTimeout(wheelTimers[slot]);
+  wheelTimers[slot] = setTimeout(() => commit('Potard du clavier', apply), 400);
+}
 if (Zik.midi) Zik.midi.init({
-  toast, noteOn: midiNoteOn, noteOff: midiNoteOff, mod: midiMod,
+  toast, noteOn: midiNoteOn, noteOff: midiNoteOff, mod: midiMod, param: midiParam,
   bend: (semis, want) => {
     if (want === 'drums' || want === 'slices') return null;
     const t = midiTrack(want);

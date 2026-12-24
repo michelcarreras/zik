@@ -140,6 +140,44 @@ function hooks() {
   await page.screenshot({ path: '/tmp/aa-midi.png' });
   await close();
 
+  /* préréglages : claviers reconnus au nom */
+  await page.evaluate(() => { localStorage.clear(); localStorage.setItem('zik.help', 'vu'); });
+  await start();
+  await page.evaluate(() => { __out('a'); __out('b'); __in('a', 'p1', 'Minilab3 MIDI'); __in('b', 'p2', 'Clavier inconnu'); });
+  await settings();
+  const li = name => page.locator('#midiinputs li').filter({ has: page.getByText(name, { exact: true }) });
+  ok(await li('Minilab3 MIDI').getByText('Préréglage : Arturia MiniLab 3').count() === 1 && await li('Clavier inconnu').locator('.midi-preset').count() === 0, 'préréglage affiché pour le seul clavier reconnu');
+  await row('Minilab3 MIDI').selectOption('bass'); await row('Clavier inconnu').selectOption('bass'); await close();
+  await page.click('#play'); await page.waitForFunction(() => window.__eng && __eng.playing, null, { timeout: 20000 }); await page.click('#play');
+  await spy();
+  const hit = async (k, status, note) => { await m(k, status, note, 90); await m(k, status - 16, note, 0); return (await notes()).join(' '); };
+  let got = await hit('a', 0x99, 37);
+  ok(got.includes('trigger,snare') && !got.includes('noteOn'), 'pad reconnu : batterie, même si le clavier joue la basse ' + got);
+  ok((await hit('a', 0x99, 48)).includes('trigger,ohh'), 'seconde banque de pads');
+  ok((await hit('a', 0x90, 37)).includes('noteOn,bass,37'), 'les touches gardent la piste choisie');
+  got = await hit('b', 0x99, 37);
+  ok(got.includes('noteOn,bass,37') && !got.includes('trigger'), 'appareil inconnu : comme avant ' + got);
+  const turn = async (k, cc, v) => { await m(k, 0xb0, cc, v); await page.waitForTimeout(700); return project(); };
+  const base = await project();
+  let q = await turn('b', 16, 127);
+  ok(q.mix.bass.rev === base.mix.bass.rev, 'appareil inconnu : potards sans effet');
+  await turn('a', 16, 127); q = await turn('a', 82, 0);
+  ok(q.mix.bass.rev === 1 && q.mix.drums.vol === 0, 'potard et curseur préréglés');
+  await page.evaluate(() => localStorage.setItem('zik.midimap', JSON.stringify({ '0:19': 'view-groovebox|bass|Réverbe' })));
+  const replug = () => page.evaluate(() => { __out('a'); __in('a', 'p1', 'Minilab3 MIDI'); });
+  await start(); await replug(); await settings(); await close();
+  q = await turn('a', 19, 0);
+  ok(q.mix.bass.rev === 0 && q.mix.bass.dly === base.mix.bass.dly, 'association à la main : passe avant le préréglage');
+  await settings(); await li('Minilab3 MIDI').getByRole('checkbox').uncheck(); await close();
+  q = await turn('a', 82, 127);
+  ok(q.mix.drums.vol === 0 && (await stored('zik.mididevices')).some(d => d.preset === false), 'préréglage désactivé et mémorisé');
+  await start(); await replug(); await settings();
+  ok(!(await li('Minilab3 MIDI').getByRole('checkbox').isChecked()), 'désactivation retrouvée après rechargement');
+  const names = await page.evaluate(() => ['MiniLab 3 DIN Thru', 'Minilab37 MIDI', 'Launchkey Mini MK3 MIDI', 'Launchkey MK3 49', 'Launchkey Mini MK4 25', 'KeyLab Essential 49 mk3', 'Arturia KeyLab Essential 61', 'MPK mini 3']
+    .map(n => { const p = Zik.midiPresets.find(p => p.match.test(n) && !(p.skip && p.skip.test(n))); return p ? p.name : '-'; }).join('|'));
+  ok(names === '-|-|-|Novation Launchkey MK3|Novation Launchkey MK4|-|Arturia KeyLab Essential|-', 'reconnaissance des noms ' + names);
+  await close();
+
   /* données abîmées */
   await page.evaluate(() => { localStorage.setItem('zik.mididevices', '[null,{"k":"<x>"},{"k":"ab","name":5,"target":"evil"}]'); localStorage.setItem('zik.miditarget', 'evil'); });
   await start(); await settings();
