@@ -589,6 +589,7 @@
   function drawCables() {
     if (PHONE.matches || !els.world.offsetParent) return;
     els.svg.textContent = '';
+    els.hits.textContent = '';
     var p = patch(), used = {};
     p.cables.forEach(function (c) {
       var a = jackEl(c.from[0], c.from[1], 'out'), b = jackEl(c.to[0], c.to[1], 'in');
@@ -603,7 +604,8 @@
       hit.append(t);
       hit.addEventListener('click', function () { unplug(c.to); });
       var pa = center(a), pb = center(b);
-      g.append(line, hit, svg('circle', { cx: pa.x, cy: pa.y, r: 6, class: 'mo-plug' }), svg('circle', { cx: pb.x, cy: pb.y, r: 6, class: 'mo-plug' }));
+      els.hits.append(hit);
+      g.append(line, svg('circle', { cx: pa.x, cy: pa.y, r: 6, class: 'mo-plug' }), svg('circle', { cx: pb.x, cy: pb.y, r: 6, class: 'mo-plug' }));
       els.svg.append(g);
     });
     els.world.querySelectorAll('.mo-jack').forEach(function (j) {
@@ -976,8 +978,9 @@
 
     els.help = h('p', { class: 'mo-help', 'aria-live': 'polite', text: HELP });
     els.svg = svg('svg', { class: 'mo-svg', 'aria-hidden': 'true' });
+    els.hits = svg('svg', { class: 'mo-svg mo-hits', 'aria-hidden': 'true' });   // sous les prises branchées
     els.world = h('div', { class: 'mo-world' });
-    els.world.append(els.svg);
+    els.world.append(els.hits, els.svg);
     els.view = h('div', { class: 'mo-view' }, els.world);
     els.armedtxt = h('span', {});
     els.armed = h('div', { class: 'mo-armedbar', role: 'status' }, els.armedtxt, btn('Annuler', function () { arm(null); }));

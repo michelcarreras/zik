@@ -17,7 +17,10 @@
   border: 1px solid var(--line); border-radius: 2px; touch-action: none; cursor: grab; }
 .mo-view:active { cursor: grabbing; }
 .mo-world { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; cursor: default; }
-.mo-svg { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; z-index: 1; }
+.mo-svg { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; z-index: 3; }
+/* Ordre des couches : zones cliquables des câbles (1), prises branchées (2), câbles dessinés (3), le reste (4).
+   Une prise reste ainsi toujours cliquable, même sous un câble. */
+.mo-hits { z-index: 1; }
 
 .mo-mod { position: absolute; width: 232px; background: var(--panel); border: 1px solid var(--line); border-radius: 2px; padding-bottom: 6px; }
 .mo-t-seq { width: 472px; }
@@ -25,19 +28,19 @@
 .mo-bar { display: flex; align-items: stretch; border-bottom: 1px solid var(--line); background: var(--panel2); }
 .mo-head { flex: 1; min-width: 0; margin: 0; padding: 6px 8px; font-size: 13px; cursor: move; touch-action: none; user-select: none; -webkit-user-select: none;
   overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.mo-bar .mo-small { position: relative; z-index: 2; border-width: 0 0 0 1px; border-radius: 0; min-height: 28px; font-weight: 500; font-size: 11px; padding: 0 6px; background: transparent; }
+.mo-bar .mo-small { position: relative; z-index: 4; border-width: 0 0 0 1px; border-radius: 0; min-height: 28px; font-weight: 500; font-size: 11px; padding: 0 6px; background: transparent; }
 .mo-choices { display: flex; flex-wrap: wrap; gap: 4px 6px; padding: 6px 8px 0; }
 .mo-choice { display: flex; flex-direction: column; gap: 2px; flex: 1 1 90px; min-width: 0; font-size: 11px; color: var(--ink2); }
-.mo-choice .select { position: relative; z-index: 2; width: 100%; font-size: 12px; min-height: 26px; }
+.mo-choice .select { position: relative; z-index: 4; width: 100%; font-size: 12px; min-height: 26px; }
 .mo-params { display: flex; flex-wrap: wrap; justify-content: space-around; gap: 6px 4px; padding: 6px 6px 0; }
-.mo-params > * { position: relative; z-index: 2; }
+.mo-params > * { position: relative; z-index: 4; }
 .mo-params .knob { width: 68px; }
 .mo-slider { display: flex; flex-direction: column; align-items: center; width: 68px; font-size: 11px; color: var(--ink2); }
 .mo-slider input { width: 66px; }
 .mo-slider output { color: var(--ink); font-variant-numeric: tabular-nums; }
 .mo-steps { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 4px; padding: 6px 8px 0; }
 .mo-step { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.mo-step > * { position: relative; z-index: 2; min-width: 0; width: 100%; padding: 0; }
+.mo-step > * { position: relative; z-index: 4; min-width: 0; width: 100%; padding: 0; }
 .mo-step .select { font-size: 11px; }
 
 .mo-ins, .mo-outs { padding: 6px 8px 0; display: flex; flex-direction: column; gap: 4px; }
@@ -46,16 +49,16 @@
 .mo-io > span { flex: 0 0 72px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .mo-out { justify-content: flex-end; }
 .mo-out > span { flex: 0 1 auto; }
-.mo-io .mo-src { position: relative; z-index: 2; flex: 1; width: 0; min-height: 26px; font-size: 11px; font-weight: 400; background: transparent; border-color: var(--hair); }
+.mo-io .mo-src { position: relative; z-index: 4; flex: 1; width: 0; min-height: 26px; font-size: 11px; font-weight: 400; background: transparent; border-color: var(--hair); }
 
 /* Jack : bague et trou */
-.mo-jack { position: relative; z-index: 3; flex: none; width: 24px; height: 24px; padding: 0; border-radius: 50%; border: 2px solid var(--line);
+.mo-jack { position: relative; z-index: 4; flex: none; width: 24px; height: 24px; padding: 0; border-radius: 50%; border: 2px solid var(--line);
   background: var(--panel2); cursor: crosshair; touch-action: none; }
 .mo-jack::after { content: ""; position: absolute; inset: 5px; border-radius: 50%; background: var(--ink); }
-.mo-jack.mo-used { z-index: 0; }
-.mo-jack.mo-ok { outline: 3px solid var(--accent); outline-offset: 1px; z-index: 3; }
+.mo-jack.mo-used { z-index: 2; }
+.mo-jack.mo-ok { outline: 3px solid var(--accent); outline-offset: 1px; z-index: 4; }
 .mo-jack.mo-no { opacity: .35; }
-.mo-jack.mo-armed { background: var(--accent); border-color: var(--accent); z-index: 3; }
+.mo-jack.mo-armed { background: var(--accent); border-color: var(--accent); z-index: 4; }
 
 /* Câbles : quatre couleurs selon le signal */
 .mo-cable .mo-line { opacity: .92; }
