@@ -16,7 +16,9 @@ Un studio de création musicale dans le navigateur, surtout pour l'électro, mai
 
 Sur chaque pas : une chance de jouer, un roulement, « une fois sur ». Un clavier MIDI peut jouer le site
 (Réglages ; Chrome, Edge ou Firefox, pas Safari) ; avec deux claviers branchés, chacun peut jouer sa piste.
-Quelques claviers courants (Arturia, Novation Launchkey) sont reconnus à leur nom et préréglés ; on peut le désactiver. Une boucle suit le tempo sans changer de hauteur, et
+Des claviers courants (Akai, Arturia, Novation, Korg, Alesis, M-Audio) sont reconnus à leur nom et préréglés ; on peut le
+désactiver. « à confirmer » : les valeurs ne viennent pas du fabricant (sources dans `app/js/midi-presets.js`). Pour tout clavier,
+« Détecter pads et potards » permet de les taper et de les tourner soi-même ; les boutons sans fin à pas relatifs ne sont pas suivis. Une boucle suit le tempo sans changer de hauteur, et
 « Réenregistrer la boucle » transforme un motif en son à redécouper.
 
 Dans Réglages, « Tout sauvegarder » réunit projets, travail en cours, sons, kits et réglages dans un .zip ; « Tout restaurer » les ajoute sur un autre

@@ -1513,7 +1513,7 @@ function midiParam(name, x, want) {
   wheelTimers[slot] = setTimeout(() => commit('Potard du clavier', apply), 400);
 }
 if (Zik.midi) Zik.midi.init({
-  toast, noteOn: midiNoteOn, noteOff: midiNoteOff, mod: midiMod, param: midiParam,
+  toast, hush: () => { if (playing()) stop(); }, noteOn: midiNoteOn, noteOff: midiNoteOff, mod: midiMod, param: midiParam,
   bend: (semis, want) => {
     if (want === 'drums' || want === 'slices') return null;
     const t = midiTrack(want);
