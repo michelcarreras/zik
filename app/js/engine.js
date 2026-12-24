@@ -24,6 +24,9 @@ const STYLE_WIDTH = { ambient: { drums: 0.15, chords: 0, lead: 0, rev: 0.45 } };
 /* Réglages de niveau (mesurés sur les kits et presets fournis) */
 const LEVEL = { master: 1.33, drums: 1, bass: 0.9, chords: 0.65, lead: 1, slices: 1, sample: 1.3, slice: 0.9 };
 
+/* pistes en plus du programme Windows (jamais sur le site) : [{ id, role }] */
+const extraOf = (p) => ((p && p.tracks) || []).map((t) => ({ id: t.id, role: t.kind === 'accords' ? 'chords' : 'lead' }));
+const melodicOf = (p) => MELODIC.concat(extraOf(p).map((t) => t.id));
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const num = (v, d) => (typeof v === 'number' && isFinite(v) ? v : d);
 const fader = (v) => { const x = num(v, 0.8) / 0.8; return x * x; };
@@ -230,8 +233,11 @@ class Stage {
 /* ------------------------------------------------------------------ graphe */
 class Graph {
   /* light : mode Léger, en direct seulement (voir perf.js) */
-  constructor(ctx, offline, onMeter, latency, light) {
+  constructor(ctx, offline, onMeter, latency, light, extra = []) {
     this.light = !!light;
+    this.extra = extra;                                        // liste figée à la construction
+    this.melodic = MELODIC.concat(extra.map((t) => t.id));
+    this.names = TRACKS.concat(extra.map((t) => t.id));
     this.ctx = ctx; this.offline = offline; this.synth = {}; this.strip = {}; this.latency = latency;
     this.irKey = null; this.conv = null;
     this.auto = new Set(); this.stem = null;
@@ -289,12 +295,13 @@ class Graph {
     chain(this.tracks, this.throwRev, this.revIn);
     chain(this.tracks, this.throwDly, this.dlyIn);
 
-    for (const name of TRACKS) {
+    for (const name of this.names) {
+      const role = (this.extra.find((t) => t.id === name) || { role: name }).role;
       const s = this.strip[name] = {
         stage: new Stage(ctx, latency, offline, light), cut: F('lowpass', ctx.sampleRate / 2, 0), duck: G(1),
         pan: ctx.createStereoPanner(), vol: G(1), rev: G(0), dly: G(0)
       };
-      s.input = s.stage.input; s.input.gain.value = LEVEL[name];
+      s.input = s.stage.input; s.input.gain.value = LEVEL[role];
       if (name === 'drums') {
         // saturation parallèle (même suréchantillonnage, donc alignée) puis compression
         s.glue = worklet(ctx, 'zik-glue', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit' });
@@ -303,11 +310,12 @@ class Graph {
         chain(s.stage.output, s.glue, s.cut);
       } else s.stage.output.connect(s.cut);
       chain(s.cut, s.duck, s.pan, s.vol, this.tracks);
-      if (WIDEN_HP[name] && !light) s.wide = this.widener(s.pan, s.vol, WIDEN_HP[name], name === 'lead' ? 1 : 0);
+      s.role = role;
+      if (WIDEN_HP[role] && !light) s.wide = this.widener(s.pan, s.vol, WIDEN_HP[role], role === 'lead' ? 1 : 0);
       chain(s.vol, s.rev, this.revIn);
       chain(s.vol, s.dly, this.dlyIn);
     }
-    if (ctx.inserts) ctx.inserts(this);      // programme Windows : les effets VST
+    if (ctx.brancher) ctx.brancher(this);    // programme Windows : effets et vumètres
   }
 
   /* côté = copie mono filtrée, déphasée par des passe-tout et légèrement retardée */
@@ -379,7 +387,7 @@ class Graph {
   apply(p, immediate) {
     this.first = immediate;
     const mix = p.mix || {}, fx = p.fx || {}, m = p.master || {}, ny = this.ctx.sampleRate / 2;
-    for (const name of TRACKS) {
+    for (const name of this.names) {
       const s = this.strip[name], x = mix[name] || {};
       const audible = this.audible(p, name);
       if (!audible || !this.auto.has(name + '.vol')) this.set(s.vol.gain, audible ? fader(x.vol) : 0);
@@ -393,12 +401,12 @@ class Graph {
     }
     // largeur selon le style ; un son déjà large par l'unisson est moins élargi
     const w = Object.assign({ rev: 1 }, WIDTH, STYLE_WIDTH[p.style]);
-    for (const name of TRACKS) {
+    for (const name of this.names) {
       const s = this.strip[name];
       if (!s.wide) continue;
       const q = p.params && p.params[name], sound = String((p.sound && p.sound[name]) || '');
       const native = q && !/^(smp|user|mod):/.test(sound) && q.uni > 1 ? clamp(num(q.width, 0), 0, 1) : 0;
-      this.set(s.wide.gain, w[name] * (1 - 0.4 * native));
+      this.set(s.wide.gain, w[s.role] * (1 - 0.4 * native));
     }
     for (let c = 0; c < 2; c++) { this.set(this.revDirect[c].gain, (1 + w.rev) / 2); this.set(this.revCross[c].gain, (1 - w.rev) / 2); }
     const sd = stepDuration(p);
@@ -417,11 +425,12 @@ class Graph {
     const pp = { glue: clamp(num(m.glue, 0.3), 0, 1), vol: fader(m.vol) * LEVEL.master };
     if (this.offline || immediate) this.masterParams = pp;
     this.master.port.postMessage({ type: 'params', p: pp });
+    if (this.ctx.effets) this.ctx.effets(this, p);
     this.first = false;
   }
 
   audible(p, name) {
-    const mix = p.mix || {}, x = mix[name] || {}, solo = TRACKS.some((t) => mix[t] && mix[t].solo);
+    const mix = p.mix || {}, x = mix[name] || {}, solo = this.names.some((t) => mix[t] && mix[t].solo);
     return !this.extSolo && !x.mute && (!solo || !!x.solo) && (!this.stem || !this.stem.track || this.stem.track === name);
   }
 
@@ -429,6 +438,8 @@ class Graph {
   /* retard entre un évènement et son passage dans les nœuds automatisés */
   autoLag(key) { return (key === 'vol' ? 2 : 1) * this.latency / this.ctx.sampleRate; }
   autoParams(p, key, v) {
+    const cible = Zik.song.TARGETS[key];
+    if (cible && cible.track && !this.strip[cible.track]) return [];
     const ny = this.ctx.sampleRate / 2;
     if (key === 'dj') {
       const f = djValues(v, ny);
@@ -455,8 +466,8 @@ class Graph {
         a.cancelScheduledValues(now); a.setValueAtTime(-1, now);
       } else if (key === 'dj') for (const a of [this.djLP.frequency, this.djHP.frequency, this.djLP.Q, this.djHP.Q]) this.hold(a, now);
       else {
-        const T = Zik.song.TARGETS[key], s = this.strip[T.track];
-        this.hold(T.key === 'cut' ? s.cut.frequency : s.vol.gain, now);
+        const T = Zik.song.TARGETS[key], s = T && this.strip[T.track];
+        if (s) this.hold(T.key === 'cut' ? s.cut.frequency : s.vol.gain, now);
       }
     }
     for (const key of next) {
@@ -511,7 +522,8 @@ Zik.refOf = refOf;
 class Player {
   constructor(engine, graph) {
     this.engine = engine; this.g = graph; this.ctx = graph.ctx;
-    this.active = new Set(); this.groups = {}; this.events = { bass: [], chords: [], lead: [] };
+    this.active = new Set(); this.groups = {}; this.events = {};
+    for (const tr of graph.melodic) this.events[tr] = [];
     this.reset();
   }
   reset() { this.rand = rng(1234); this.rr = new Map(); this.slide = false; }
@@ -693,7 +705,7 @@ class Player {
     if (this.only === 'synth') return;
     const lat = this.g.latency / this.ctx.sampleRate;
     const rel = clamp(0.18 * 124 / num(p.bpm, 124), 0.09, 0.3);
-    for (const name of TRACKS) {
+    for (const name of this.g.names) {
       if (name === 'drums') continue;
       const d = clamp(num(p.mix && p.mix[name] && p.mix[name].duck, 0), 0, 1);
       if (d < 0.01) continue;
@@ -721,7 +733,7 @@ class Player {
       if (off != null) m.inst.noteOff(off);
       return;
     }
-    if (this.only === 'rest') return;
+    if (this.only === 'rest' || !this.events[track]) return;
     const early = 11.5 / this.ctx.sampleRate;             // retard du décimateur du synthé
     this.events[track].push({ type: 'on', t: Math.max(0, t - early), n: midi, v: vel,
       end: off == null ? null : Math.max(0, off - early), legato: !!(opts && opts.legato) });
@@ -735,7 +747,7 @@ class Player {
     const t = grid + swingOffset(p, step, sd);
     const maxLen = (opts && opts.maxLen) || 64;
     const at = (n) => grid + n * sd + swingOffset(p, step + n, sd);   // temps n pas plus loin
-    const mix = p.mix || {}, solo = TRACKS.some((k) => mix[k] && mix[k].solo);
+    const mix = p.mix || {}, solo = this.g.names.some((k) => mix[k] && mix[k].solo);
     const audible = (k) => !(mix[k] && mix[k].mute) && (!solo || (mix[k] && mix[k].solo));
     // détails du pas : chance et « une fois sur », tirés de (motif, piste, pas, passage)
     const loop = (opts && opts.loop) || 0, St = Zik.steps;
@@ -779,6 +791,16 @@ class Player {
     }
     const l = pat.lead && pat.lead[s];
     if (l && plays('lead', s)) this.note(p, 'lead', l.n, num(l.v, 0.8), t, at(Math.min(maxLen, Math.max(1, l.len || 1))) - 0.006);
+    for (const { id, role } of this.g.extra) {
+      const e = pat[id] && pat[id][s];
+      if (!e || !plays(id, s)) continue;
+      const off = at(Math.min(maxLen, Math.max(1, e.len || 1))) - 0.007;
+      if (role !== 'chords') this.note(p, id, e.n, num(e.v, 0.8), t, off);
+      else {
+        const notes = String((p.sound && p.sound[id]) || '').startsWith('mod:') ? [Math.max(...e.n)] : e.n;
+        for (const n of notes) this.note(p, id, n, num(e.v, 0.7), t, off);
+      }
+    }
     const sl = pat.slices && pat.slices[s];
     if (sl && plays('slices', s)) {
       const m = mod('slices', s), dur = Math.min(maxLen, sl.len || 1) * sd;
@@ -793,7 +815,7 @@ class Player {
 
   /* envoie les évènements de synthé au worklet (direct) */
   flush() {
-    for (const tr of MELODIC) {
+    for (const tr of this.g.melodic) {
       const ev = this.events[tr];
       if (ev.length && this.g.synth[tr]) this.g.synth[tr].port.postMessage({ type: 'events', events: ev });
       this.events[tr] = [];
@@ -807,7 +829,7 @@ class Player {
       else this.cut(v, now, 0.015);
     }
     this.groups = {}; this.slide = false;
-    for (const tr of MELODIC) {
+    for (const tr of this.g.melodic) {
       this.events[tr] = [];
       if (this.g.synth[tr]) this.g.synth[tr].port.postMessage({ type: 'release' });
       const m = this.g.mods && this.g.mods[tr];
@@ -821,7 +843,7 @@ class Player {
         m.inst.noteOff(now);
       }
     }
-    for (const name of TRACKS) {
+    for (const name of this.g.names) {
       const g = this.g.strip[name].duck.gain;
       g.cancelScheduledValues(now);
       g.setTargetAtTime(1, now, 0.02);
@@ -890,10 +912,10 @@ class Engine {
       await this.loadManifest();
       await this._packIndex().catch(() => null);
       this._watchLibrary();
-      this.graph = new Graph(ctx, false, (m) => { this._meter = m; }, latency, this.light);
+      this.graph = new Graph(ctx, false, (m) => { this._meter = m; }, latency, this.light, extraOf(this.project || this.pistesDe));
       this.graph.mods = {};
       this.graph.extSolo = this._extSolo;
-      for (const tr of MELODIC) this.graph.makeSynth(tr, {}, []);
+      for (const tr of this.graph.melodic) this.graph.makeSynth(tr, {}, []);
       this.player = new Player(this, this.graph);
       this.graph.setIR(shapeIR(ctx, null, 0.6), 'secours');
       if (this.project) { this.graph.apply(this.project, true); this._syncSynths(); await this._syncMods(this.graph, this.project); }
@@ -1095,7 +1117,7 @@ class Engine {
       if (s) refs.add(s);
       else if (kit && kit.voices && kit.voices[v]) for (const l of kit.voices[v].layers) for (const f of l.files) refs.add(refOf(f));
     }
-    for (const tr of MELODIC) {
+    for (const tr of melodicOf(p)) {
       const s = String((p.sound && p.sound[tr]) || '');
       if (s.startsWith('smp:')) {
         const inst = this.instrument(s.slice(4));
@@ -1178,7 +1200,7 @@ class Engine {
       this._kitId = this.kit(project.kit) ? project.kit : this._kitId;
       this._pendingKit = null;
       clearTimeout(this._irT);
-      this._irT = setTimeout(() => this._applyIR(this.graph, this.project, this._needed(this.project)), 60);
+      this._irT = setTimeout(() => { if (this.graph) this._applyIR(this.graph, this.project, this._needed(this.project)); }, 60);
     }
   }
 
@@ -1223,7 +1245,7 @@ class Engine {
   _syncSynths() {
     const p = this.project;
     this._sent = this._sent || {};
-    for (const tr of MELODIC) {
+    for (const tr of this.graph.melodic) {
       let params = (p.params && p.params[tr]) || {};
       if (this.light && params.uni > Zik.perf.LIGHT.unison) params = Object.assign({}, params, { uni: Zik.perf.LIGHT.unison });
       const json = JSON.stringify(params);
@@ -1240,7 +1262,7 @@ class Engine {
   _syncMods(graph, p) {
     graph.mods = graph.mods || {};
     const run = async () => {
-      for (const tr of MELODIC) {
+      for (const tr of graph.melodic) {
         const s = String((p.sound && p.sound[tr]) || '');
         const entry = s.startsWith('mod:') && (p.patches || []).find((q) => 'mod:' + q.id === s);
         let m = graph.mods[tr];
@@ -1553,7 +1575,7 @@ class Engine {
     const length = Math.max(1, Math.round((steps * sd + tail) * sr));
     const ctx = autre ? autre(length + skip, sr) : new OfflineAudioContext(2, length + skip, sr);
     await addWorklet(ctx, this.workletUrl);
-    const graph = new Graph(ctx, true, null, ws);
+    const graph = new Graph(ctx, true, null, ws, false, extraOf(project));
     const ext = opts.external || null;          // { solo, prepare(ctx, entrée), step(index, temps, durée), finish() }
     graph.extSolo = !!(ext && ext.solo);
     graph.stem = stem;
@@ -1607,7 +1629,7 @@ class Engine {
     };
     // les synthés sont calculés à part, en parallèle (un Worker par piste, même code),
     // puis mixés à l'identique ; sans Worker, ils sont calculés dans le graphe
-    await Promise.all(MELODIC.filter((tr) => synths.events[tr].length && (!stem || !stem.track || stem.track === tr)).map(async (tr) => {
+    await Promise.all(graph.melodic.filter((tr) => synths.events[tr].length && (!stem || !stem.track || stem.track === tr)).map(async (tr) => {
       const params = (project.params && project.params[tr]) || {};
       let stem;
       if (ctx.createWorklet) { graph.makeSynth(tr, params, synths.events[tr]); return; }

@@ -122,8 +122,10 @@ if (!S || !G) {
 }
 const VOICES = S.VOICES && S.VOICES.length ? S.VOICES.map(v => typeof v === 'string' ? v : v.id) : ['kick', 'snare', 'clap', 'chh', 'ohh', 'tom', 'perc', 'ride'];
 const VNAME = { kick: 'Kick', snare: 'Caisse', clap: 'Clap', chh: 'Charley', ohh: 'Ouvert', tom: 'Tom', perc: 'Perc', ride: 'Ride' };
-const TRACKS = ['bass', 'chords', 'lead'];
-const TNAME = { drums: 'Batterie', bass: 'Basse', chords: 'Accords', lead: 'Mélodie', slices: 'Tranches' };
+/* listes partagées : le programme Windows peut y ajouter des pistes (voir state.js) */
+const TRACKS = S.live;
+const TNAME = S.names;
+const roleOf = t => S.roles[t] || t;
 const PARTS = [['kick', 'Kick'], ['tops', 'Autres percussions'], ['bass', 'Basse'], ['chords', 'Accords'], ['lead', 'Mélodie']];
 const SCALE_FR = { minor: 'mineur', major: 'majeur', dorian: 'dorien', phrygian: 'phrygien', mixolydian: 'mixolydien', minorPent: 'pentatonique mineure' };
 const SCALE_STEPS = { minor: [0, 2, 3, 5, 7, 8, 10], major: [0, 2, 4, 5, 7, 9, 11], dorian: [0, 2, 3, 5, 7, 9, 10], phrygian: [0, 1, 3, 5, 7, 8, 10], mixolydian: [0, 2, 4, 5, 7, 9, 10], minorPent: [0, 3, 5, 7, 10] };
@@ -249,6 +251,7 @@ function ensureAudio() {
   if (!engine) { toast('Le moteur audio est absent : rechargez la page.'); return Promise.reject(new Error('moteur absent')); }
   const eng = engine;
   status('Démarrage du son', null);
+  eng.pistesDe = P();                       // le graphe se construit avec les pistes du morceau
   const init = eng.init();
   audioPromise = (async () => {
     await init;
@@ -1049,9 +1052,20 @@ function chordFrom(midi, type) {
 }
 const notesOf = ev => ev ? (Array.isArray(ev.n) ? ev.n : [ev.n]) : [];
 const trackArr = () => P().patterns[ui.slot][ui.track];
+function makeTrackBtns() {
+  R.trackSig = TRACKS.map(t => t + TNAME[t]).join();
+  R.trackBtns = TRACKS.map(t => btn(TNAME[t], { 'data-track': t, onclick: () => { endHeldNotes(); ui.track = t; ui.sel = null; saveUi(); render(); scrollRoll(); } }));
+  R.trackSeg.replaceChildren(...R.trackBtns);
+}
+/* une piste en plus prend l'octave et la tessiture de son rôle */
+function checkTrack() {
+  if (!TRACKS.includes(ui.track)) ui.track = 'bass';
+  if (ui.oct[ui.track] == null) ui.oct[ui.track] = ui.oct[roleOf(ui.track)];
+}
 
 function buildMelodic() {
-  R.trackBtns = TRACKS.map(t => btn(TNAME[t], { 'data-track': t, onclick: () => { endHeldNotes(); ui.track = t; ui.sel = null; saveUi(); render(); scrollRoll(); } }));
+  R.trackSeg = h('span', { class: 'seg' });
+  makeTrackBtns();
   R.chromatic = h('input', { type: 'checkbox', id: 'chroma', onchange: () => { ui.chromatic = R.chromatic.checked; saveUi(); renderRoll(true); scrollRoll(); } });
   R.chordType = h('select', { class: 'select', 'aria-label': 'Type d\u2019accord posé au clic', onchange: () => { ui.chordType = R.chordType.value; } });
   for (const k in CHORDS) R.chordType.append(opt(k, CHORDS[k][0]));
@@ -1071,7 +1085,7 @@ function buildMelodic() {
   rollEvents(); veloEvents(); keyboardEvents(R.kbd);
   R.shiftOct = oct;
   const melo = h('section', { class: 'panel melo', 'aria-label': 'Notes' },
-    h('div', { class: 'row' }, h('span', { class: 'seg' }, R.trackBtns), R.chordType, h('span', { class: 'grow' }),
+    h('div', { class: 'row' }, R.trackSeg, R.chordType, h('span', { class: 'grow' }),
       h('label', { class: 'check' }, R.chromatic, 'Toutes les notes')),
     R.rollbox,
     h('p', { class: 'drop-note', id: 'rollhint', text: 'Clic : choisir une note. Glisser : la déplacer, ou tirer son bord droit pour l\u2019allonger. Double-clic, clic droit ou Suppr : l\u2019effacer.' }),
@@ -1086,7 +1100,7 @@ function buildMelodic() {
 }
 function rollRows() {
   const steps = scaleSteps(), root = P().root;
-  let [lo, hi] = BASE_RANGE[ui.track];
+  let [lo, hi] = BASE_RANGE[roleOf(ui.track)];
   const used = new Set();
   for (const ev of trackArr()) for (const n of notesOf(ev)) used.add(n);
   for (const n of used) { if (n < lo) lo = n; if (n > hi) hi = n; }
@@ -1104,8 +1118,9 @@ function renderRoll(force) {
   const p = P(), pat = p.patterns[ui.slot], arr = pat[ui.track], base = ui.bar * 16;
   const rows = rollRows(), rh = matchMedia('(max-width:759px)').matches || (Zik.phone && Zik.phone()) ? 24 : 18;
   const sig = [ui.track, ui.slot, ui.bar, p.root, p.scale, rh, rows.join(), JSON.stringify(arr), JSON.stringify((pat.mods || {})[ui.track] || 0), ui.sel ? ui.sel.step + '.' + ui.sel.n : ''].join('|');
+  if (R.trackSig !== TRACKS.map(t => t + TNAME[t]).join()) makeTrackBtns();
   R.trackBtns.forEach(b => pressed(b, b.dataset.track === ui.track));
-  R.chordType.hidden = ui.track !== 'chords';
+  R.chordType.hidden = roleOf(ui.track) !== 'chords';
   R.chromatic.checked = ui.chromatic;
   if (!force && R.lane.dataset.sig === sig) return;
   R.lane.dataset.sig = sig;
@@ -1168,7 +1183,7 @@ function renderInspector() {
   const ev = ui.sel && trackArr()[ui.sel.step];
   if (!ev) {
     ui.sel = null;
-    R.insp.append(h('span', { class: 'lbl', text: ui.track === 'chords' ? 'Cliquez pour poser un accord. Cliquez une colonne occupée pour y ajouter une note.' : 'Cliquez pour poser une note, tirez vers la droite pour l\u2019allonger.' }));
+    R.insp.append(h('span', { class: 'lbl', text: roleOf(ui.track) === 'chords' ? 'Cliquez pour poser un accord. Cliquez une colonne occupée pour y ajouter une note.' : 'Cliquez pour poser une note, tirez vers la droite pour l\u2019allonger.' }));
     return;
   }
   const sel = ui.sel;
@@ -1180,8 +1195,8 @@ function renderInspector() {
   if (ui.track === 'bass') R.insp.append(h('label', { class: 'check', title: 'La hauteur glisse depuis la note précédente' },
     h('input', { type: 'checkbox', id: 'slide', checked: !!ev.slide, onchange: e => editTrack('Liaison', a => { a[sel.step].slide = e.target.checked; }) }), 'Glissée'));
   R.insp.append(btn('Détails du pas', { id: 'notedetail', onclick: () => stepPanel(ui.track, sel.step) }));
-  R.insp.append(btn(ui.track === 'chords' && ev.n.length > 1 ? 'Retirer la note' : 'Supprimer', { id: 'delnote', onclick: () => deleteSelected(false) }));
-  if (ui.track === 'chords' && ev.n.length > 1) R.insp.append(btn('Supprimer l\u2019accord', { onclick: () => deleteSelected(true) }));
+  R.insp.append(btn(roleOf(ui.track) === 'chords' && ev.n.length > 1 ? 'Retirer la note' : 'Supprimer', { id: 'delnote', onclick: () => deleteSelected(false) }));
+  if (roleOf(ui.track) === 'chords' && ev.n.length > 1) R.insp.append(btn('Supprimer l\u2019accord', { onclick: () => deleteSelected(true) }));
 }
 function rollEvents() {
   const lane = R.lane;
@@ -1226,16 +1241,16 @@ function rollEvents() {
       last = null;
       const step = base + at.col, midi = R.rows_[at.row];
       /* accords : un clic dans la durée d'un accord lui ajoute une note */
-      const chord = ui.track === 'chords' ? arr.findIndex((ev, s) => ev && s <= step && s + ev.len > step) : -1;
+      const chord = roleOf(ui.track) === 'chords' ? arr.findIndex((ev, s) => ev && s <= step && s + ev.len > step) : -1;
       if (chord >= 0) {
         editTrack('Ajouter une note', a => { a[chord].n = Array.from(new Set([...a[chord].n, midi])).sort((x, y) => x - y); });
         listen([midi]);
         ui.sel = { step: chord, n: midi };
       } else {
-        const notes = ui.track === 'chords' ? chordFrom(midi, ui.chordType) : [midi];
+        const notes = roleOf(ui.track) === 'chords' ? chordFrom(midi, ui.chordType) : [midi];
         let len = 1;
-        if (ui.track === 'chords') { while (len < 4 && at.col + len < 16 && !arr[step + len]) len++; }
-        editTrack('Poser une note', a => placeEvent(a, step, ui.track === 'chords' ? { n: notes, v: 0.8, len } : Object.assign({ n: midi, v: 0.8, len }, ui.track === 'bass' ? { slide: false } : {})));
+        if (roleOf(ui.track) === 'chords') { while (len < 4 && at.col + len < 16 && !arr[step + len]) len++; }
+        editTrack('Poser une note', a => placeEvent(a, step, roleOf(ui.track) === 'chords' ? { n: notes, v: 0.8, len } : Object.assign({ n: midi, v: 0.8, len }, ui.track === 'bass' ? { slide: false } : {})));
         listen(notes);
         g = { type: 'draw', s: step, at, len };
       }
@@ -1259,7 +1274,7 @@ function rollEvents() {
     } else {
       const ns = clamp(g.s + at.col - g.at.col, 0, P().patterns[ui.slot].bars * 16 - 1);
       let nn = R.rows_[clamp(R.rows_.indexOf(g.n) + at.row - g.at.row, 0, R.rows_.length - 1)];
-      const range = S.RANGES[ui.track];
+      const range = S.RANGES[roleOf(ui.track)];
       if (range) nn = clamp(nn, Math.min(range[0], g.n), Math.max(range[1], g.n));
       if (R.rows_.indexOf(nn) < 0) nn = g.to.n;
       if (ns === g.to.s && nn === g.to.n) return;
@@ -1379,7 +1394,7 @@ function record(n) {
     const arr = p.patterns[slot][n.t], cur = arr[step];
     const l = Math.min(len, total - step), v = n.vel ? Math.round(n.vel * 100) / 100 : 0.8;
     if (!cur) St.set(p.patterns[slot], n.t, step, null);
-    if (n.t === 'chords') {
+    if (roleOf(n.t) === 'chords') {
       if (cur) cur.n = Array.from(new Set([...cur.n, n.midi])).sort((a, b) => a - b);
       else placeEvent(arr, step, { n: [n.midi], v, len: l });
     } else placeEvent(arr, step, Object.assign({ n: n.midi, v, len: l }, n.t === 'bass' ? { slide: false } : {}));
@@ -1555,7 +1570,7 @@ function buildSoundPanel() {
   R.soundTitle = h('h2');
   return h('section', { class: 'panel sound', 'aria-label': 'Son de la piste' },
     h('div', { class: 'row' }, R.soundTitle, h('span', { class: 'grow' }),
-      btn('Écouter', { onclick: () => withAudio(() => { const t = ui.track, base = baseNote(); engine.preview(t, t === 'chords' ? chordFrom(base + P().root, 'triad') : [base + P().root], 0.85, 0.7); }) })),
+      btn('Écouter', { onclick: () => withAudio(() => { const t = ui.track, base = baseNote(); engine.preview(t, roleOf(t) === 'chords' ? chordFrom(base + P().root, 'triad') : [base + P().root], 0.85, 0.7); }) })),
     h('div', { class: 'row' }, h('label', { class: 'lbl', for: 'preset', text: 'Son' }), h('span', { class: 'grow row' }, R.preset)),
     R.soundNote, R.soundKnobs, R.soundExtra, h('div', { class: 'row' }, R.allBtn));
 }
@@ -1588,7 +1603,7 @@ function renderSoundPanel(force) {
     R.soundTitle.textContent = 'Son : ' + TNAME[t];
     R.preset.textContent = '';
     const group = (label, items) => { if (items.length) R.preset.append(h('optgroup', { label }, items.map(([v, n]) => opt(v, n)))); };
-    group('Synthé', S.SYNTH_PRESETS.filter(x => x.role === t).map(x => [x.id, x.name]));
+    group('Synthé', S.SYNTH_PRESETS.filter(x => x.role === roleOf(t)).map(x => [x.id, x.name]));
     group('Instruments', manifest.instruments.map(x => ['smp:' + x.id, x.name]));
     for (const [bank, list] of soundGroups(userSounds)) group(bank ? 'Banque : ' + bank : 'Mes sons', list.map(x => ['user:' + x.id, x.name]));
     group('Patchs du synthé', [...patches.map(x => ['mod:' + x.id, x.name]),
@@ -1791,10 +1806,11 @@ async function resample(o) {
   const slot = o.slot == null ? ui.slot : o.slot, what = o.what || 'all';
   if (!Zik.library) throw new Error('La bibliothèque de sons est indisponible.');
   const p = clone(P()), pat = p.patterns[slot], bars = pat.bars || 1;
-  const keep = what === 'all' ? ['drums', 'bass', 'chords', 'lead', 'slices'] : [what];
+  const every = ['drums', ...TRACKS, 'slices'];
+  const keep = what === 'all' ? every : [what];
   const has = t => t === 'drums' ? VOICES.some(v => pat.drums[v].slice(0, bars * 16).some(x => x > 0)) : (pat[t] || []).slice(0, bars * 16).some(Boolean);
   if (!keep.some(has)) throw new Error('Rien à enregistrer : le motif ' + LETTERS[slot] + ' est vide pour ce choix.');
-  for (const t of ['drums', 'bass', 'chords', 'lead', 'slices']) {
+  for (const t of every) {
     const m = p.mix[t];
     if (!keep.includes(t)) { m.mute = true; m.solo = false; }
     else if (what !== 'all') { m.mute = false; m.solo = false; }
@@ -1802,6 +1818,7 @@ async function resample(o) {
   if (!o.fx) {
     for (const t in p.mix) Object.assign(p.mix[t], { rev: 0, dly: 0, duck: 0, cut: 1, drive: 0 });
     Object.assign(p.master, { drive: 0, glue: 0, dj: 0 });
+    delete p.fxchain;
   }
   await ensureAudio();
   await engine.loadFor(p);
@@ -2630,6 +2647,7 @@ if (Zik.share) $('#share').addEventListener('click', () => Zik.share.open());
 
 history.on(() => {
   draft = null;
+  checkTrack();
   ui.slot = Math.min(ui.slot, P().patterns.length - 1);      // annuler peut retirer un motif
   push(P());
   render();
@@ -2641,7 +2659,7 @@ const top = $('#top');
 if (window.ResizeObserver) new ResizeObserver(() => document.documentElement.style.setProperty('--toph', top.offsetHeight + 'px')).observe(top);
 
 ui.slot = clamp(ui.slot | 0, 0, P().patterns.length - 1);
-if (!TRACKS.includes(ui.track)) ui.track = 'bass';
+checkTrack();
 push(P());
 setAdvanced(advanced, false);
 if (store.get('zik.help') !== 'vu') showIntro();

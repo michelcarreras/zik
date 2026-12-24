@@ -45,7 +45,11 @@ fn servir(chemin: &str) -> http::Response<Cow<'static, [u8]>> {
     let mut corps: Cow<'static, [u8]> = Cow::Borrowed(FICHIERS[i].1);
     if nom == "index.html" {
         // le pont vient après l'interface ; le site, lui, ne le charge jamais
-        let page = String::from_utf8_lossy(FICHIERS[i].1).replace("</body>", "<script src=\"natif.js\"></script>\n<script src=\"vst.js\"></script>\n<script src=\"pont.js\"></script>\n</body>");
+        // pistes.js précède la lecture du morceau sauvegardé (ui.js), sinon ses pistes en plus seraient perdues
+        let page = String::from_utf8_lossy(FICHIERS[i].1)
+            .replace("<script src=\"js/state.js\"></script>", "<script src=\"js/state.js\"></script>\n<script src=\"pistes.js\"></script>")
+            .replace("</head>", "<link rel=\"stylesheet\" href=\"console.css\">\n</head>")
+            .replace("</body>", "<script src=\"natif.js\"></script>\n<script src=\"vst.js\"></script>\n<script src=\"console.js\"></script>\n<script src=\"pont.js\"></script>\n</body>");
         corps = Cow::Owned(page.into_bytes());
     }
     let genre = match nom.rsplit('.').next().unwrap_or("") {

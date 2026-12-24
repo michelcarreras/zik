@@ -227,11 +227,18 @@ pub fn lancer() {
         }
         let Some(g) = graphe.as_mut() else { continue };
         let mut finis = Vec::new();
+        let mut cretes = Vec::new();
         for r in retours.try_iter() {
             match r {
                 Retour::Fin(id) => finis.push(id),
                 Retour::Niveaux(n) => dire(json!({ "t": "vu", "l": n.l, "r": n.r, "peak": n.peak, "gr": n.gr, "n": numero })),
+                Retour::Crete(piste, v) => cretes.push((piste, v)),
             }
+        }
+        if !cretes.is_empty() {
+            // un seul message pour toutes les pistes
+            let v: serde_json::Map<String, Value> = cretes.into_iter().map(|(p, v)| (p, json!(v))).collect();
+            dire(json!({ "t": "cretes", "v": v, "n": numero }));
         }
         if !finis.is_empty() {
             dire(json!({ "t": "fin", "ids": finis, "n": numero }));

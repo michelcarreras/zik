@@ -6,11 +6,13 @@
 const Zik = window.Zik, app = Zik && Zik.app;
 if (!app || !window.ipc) return;
 
-const PLACES = [
-  ['bass', 'Basse', true], ['chords', 'Accords', true], ['lead', 'Mélodie', true],
-  ['fx:drums', 'Batterie', false], ['fx:bass', 'Basse', false], ['fx:chords', 'Accords', false],
-  ['fx:lead', 'Mélodie', false], ['fx:master', 'Tout le morceau', false]
-];
+/* les places : un instrument par piste mélodique, un effet par piste et un pour le général */
+const places = () => {
+  const plus = (app.history.get().tracks || []).map((t) => [t.id, t.name]);
+  const melodiques = [['bass', 'Basse'], ['chords', 'Accords'], ['lead', 'Mélodie'], ...plus];
+  return [...melodiques.map(([id, nom]) => [id, nom, true]),
+    ...[['drums', 'Batterie'], ...melodiques, ['slices', 'Tranches'], ['master', 'Tout le morceau']].map(([id, nom]) => ['fx:' + id, nom, false])];
+};
 
 /* ---------- les réglages, hors du morceau ---------- */
 const memoire = new Map();
@@ -51,7 +53,7 @@ const pret = (place) => {
   const v = voulu()[place], s = statut[place];
   return !!(v && s && s.ok && s.uid === v.uid);
 };
-const prets = () => PLACES.map((p) => p[0]).filter(pret).join();
+const prets = () => places().map((p) => p[0]).filter(pret).join();
 
 /* le graphe change de forme quand un VST arrive ou part : on le reconstruit */
 let forme = '', reconstruction = null;
@@ -64,7 +66,8 @@ function reconstruire() {
 
 function synchroniser() {
   const v = voulu();
-  for (const [place] of PLACES) {
+  // les places d'une piste ôtée sont vidées elles aussi
+  for (const place of new Set(places().map((p) => p[0]).concat(Object.keys(envoye)))) {
     const x = !suspendu && v[place] && !coupes.has(v[place].uid) ? v[place] : null;
     const cle = x ? x.uid + ' ' + (x.etat || '') : '';
     if (cle === (envoye[place] || '')) continue;
@@ -91,7 +94,7 @@ async function etatRecu(m) {
   if (fini) { attentes.delete(m.n); fini(); }
 }
 /* avant d'enregistrer : redemander à chaque VST, sans attendre un moteur qui ne répond pas */
-const collecter = () => Promise.all(PLACES.map(([place]) => place).filter(pret).map((place) => new Promise((ok) => {
+const collecter = () => Promise.all(places().map(([place]) => place).filter(pret).map((place) => new Promise((ok) => {
   const n = ++numero;
   attentes.set(n, ok);
   setTimeout(() => { attentes.delete(n); ok(); }, 4000);
@@ -112,7 +115,7 @@ async function detacher(texte) {
   let d;
   try { d = JSON.parse(texte); } catch (e) { return texte; }
   if (!d || typeof d !== 'object' || !d.vstEtats) return texte;
-  for (const e of Object.values(d.vstEtats).slice(0, 8)) {
+  for (const e of Object.values(d.vstEtats).slice(0, 80)) {
     if (typeof e === 'string' && e.length < 32e6 && /^[A-Za-z0-9+/]+={0,2}$/.test(e)) await ranger(e);
   }
   delete d.vstEtats;
@@ -172,17 +175,18 @@ function ligne(place, nom, instrument) {
 
 function peindre() {
   if (!boite || !boite.open) return;
-  const sig = JSON.stringify([voulu(), statut, liste && liste.length, refuses, suspendu, Array.from(coupes)]);
+  const sig = JSON.stringify([voulu(), app.history.get().tracks, statut, liste && liste.length, refuses, suspendu, Array.from(coupes)]);
   if (sig === dessin) return;
   dessin = sig;
+  const toutes = places();
   const chercher = el('button', { type: 'button', className: 'btn', textContent: 'Chercher à nouveau' });
   chercher.onclick = () => { liste = null; dessin = ''; envoyer({ t: 'vst_liste', relire: true }); peindre(); };
   corps.replaceChildren(...[
     el('p', { textContent: 'Un VST est un instrument ou un effet installé sur l’ordinateur, comme Vital ou Surge XT. Choisissez-en un dans une liste : il remplace le son Zik de la piste, ou traite ce son. Ses boutons sont dans sa propre fenêtre.' }),
     !liste ? el('p', { textContent: 'Recherche des VST sur cet ordinateur…' }) :
       !liste.length ? el('p', { textContent: 'Aucun VST trouvé pour l’instant.' }) : null,
-    el('h3', { textContent: 'Instruments' }), ...PLACES.filter((p) => p[2]).map((p) => ligne(...p)),
-    el('h3', { textContent: 'Effets' }), ...PLACES.filter((p) => !p[2]).map((p) => ligne(...p)),
+    el('h3', { textContent: 'Instruments' }), ...toutes.filter((p) => p[2]).map((p) => ligne(...p)),
+    el('h3', { textContent: 'Effets' }), ...toutes.filter((p) => !p[2]).map((p) => ligne(...p)),
     el('p', { className: 'lbl', textContent: 'Zik cherche la version « VST3 » dans ces dossiers, là où les installateurs la mettent d’eux-mêmes : ' + (dossiers.join(' et ') || '…') + '.' }),
     refuses.length ? el('p', { className: 'lbl', textContent: 'Illisibles, laissés de côté : ' + refuses.join(', ') + '.' }) : null,
     el('p', { className: 'lbl', textContent: 'Les patchs du synthé, Strudel et la Découpe gardent leur son habituel, sans VST tant qu’ils jouent.' }),
@@ -210,7 +214,7 @@ bouton.onclick = ouvrir;
 document.querySelector('#top .top-end').insertBefore(bouton, document.querySelector('#undo'));
 
 Zik.vst = {
-  pret, collecter, joindre, detacher,
+  pret, collecter, joindre, detacher, ouvrir,
   actifs: () => !!prets(),
   brancher(f) { envoyer = f; },
   tourner() { synchroniser(); peindre(); },

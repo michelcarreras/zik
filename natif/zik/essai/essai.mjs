@@ -242,6 +242,94 @@ try {
   await taire(); await solo(null);
   await page.evaluate(() => Zik.app.history.commit('essai', (d) => { delete d.vst; }, { raw: true }));
 
+  /* ---------- pistes libres et effets (étape 4) ---------- */
+  const projet = () => page.evaluate(() => Zik.app.history.get());
+  const effet = async (piste, nom) => {
+    await page.click(`.z-bande[data-piste="${piste}"] .z-nom`);
+    await page.click('#ajouter-effet');
+    await page.click(`.z-effets >> text="${nom}"`);
+  };
+  await page.click('#ajouter-piste');
+  await page.click('text=Des accords');
+  verifier('ajouter une piste', await attendre(async () => (await projet()).tracks?.length === 1));
+  await page.evaluate(() => Zik.app.history.commit('essai notes', (d) => { for (const p of d.patterns) p.t1 = structuredClone(p.chords); }, { raw: true }));
+  await effet('drums', 'Compresseur');
+  for (const nom of ['Égaliseur', 'Délai', 'Réverbe']) await effet('t1', nom);
+  await effet('master', 'Chorus');
+  const chaines = (await projet()).fxchain;
+  verifier('effets empilés', chaines?.t1?.length === 3 && chaines.drums?.length === 1 && chaines.master?.length === 1, JSON.stringify(Object.keys(chaines || {})));
+  await solo('t1'); await jouer();
+  const sec = await niveau();
+  verifier('la piste en plus sonne à travers ses effets', sec > 0.01, sec.toFixed(3));
+  await page.click('#vst');
+  verifier('VST sur la piste en plus', await choisir('t1', 'Dexed') && await choisir('fx-t1', 'Surge XT Effects')
+    && await attendre(() => page.evaluate(() => Zik.vst.pret('t1') && Zik.vst.pret('fx:t1')), 90000));
+  await fermerDialogue();
+  await pause(1500);
+  const avecVst = await niveau();
+  verifier('le son de la piste en plus passe par ses VST', avecVst > 0.01, avecVst.toFixed(3));
+  await solo(null); await taire();
+  await page.click('.z-bande[data-piste="t1"] .z-nom');
+  await page.setViewportSize({ width: 1500, height: 1000 });
+  await jouer(); await pause(1500);
+  await page.screenshot({ path: path.join(sortie, 'etape4.png') });
+  await taire();
+
+  const quatre = path.join(sortie, 'etape4.zik.json'), wav4 = path.join(sortie, 'etape4.wav');
+  await page.keyboard.press('Control+Shift+s');
+  await dialogue(quatre);
+  verifier('enregistrer pistes et effets', await attendre(() => fs.existsSync(quatre) && JSON.parse(fs.readFileSync(quatre)).tracks?.length === 1));
+  await page.evaluate(() => { window.exportPret = false; });
+  await page.click('#expwav');
+  const calcule4 = await attendre(() => page.evaluate(() => window.exportPret), 150000);
+  if (calcule4) await dialogue(wav4);
+  verifier('export WAV avec pistes et effets', await attendre(() => fs.existsSync(wav4) && fs.statSync(wav4).size > 100000, 90000), fs.existsSync(wav4) ? `${fs.statSync(wav4).size} octets` : 'pas de fichier');
+  await pause(3000);
+
+  /* un morceau de l'étape 3, avec ses VST et sans piste en plus */
+  const avant3 = fs.readFileSync(trois, 'utf8');
+  await page.keyboard.press('Control+o');
+  await dialogue(trois);
+  verifier('un morceau de l’étape 3 s’ouvre avec ses VST', await attendre(async () => { const p = await projet(); return !p.tracks && !p.fxchain && !!p.vst?.bass; }));
+  verifier('et son fichier n’est pas modifié', fs.readFileSync(trois, 'utf8') === avant3);
+  await page.keyboard.press('Control+o');
+  await dialogue(quatre);
+  verifier('pistes et effets retrouvés à l’ouverture', await attendre(async () => { const p = await projet(); return p.tracks?.length === 1 && p.fxchain?.t1?.filter((e) => e.type !== 'vst').length === 3; }));
+
+  /* charge : des pistes en plus qui jouent toutes, trois effets chacune, sans VST. 8 pistes en plus
+     doivent passer ; 20 ne sont que mesurées, pour connaître la limite. */
+  const charger = (n) => page.evaluate((n) => Zik.app.history.commit('essai charge ' + n, (d) => {
+    delete d.vst;
+    delete d.fxchain.t1;
+    while (d.tracks.length < n) Zik.pistes.ajouter(d, d.tracks.length % 2 ? 'accords' : 'melodie');
+    for (const t of d.tracks) {
+      for (const p of d.patterns) p[t.id] = structuredClone(t.kind === 'accords' ? p.chords : p.lead);
+      d.fxchain[t.id] = ['egaliseur', 'chorus', 'delai'].map((k) => Zik.pistes.nouvelEffet(k));
+      d.mix[t.id].vol = 0.15;
+    }
+  }, { raw: true }), n);
+  const charge = async (n) => {
+    await charger(n);
+    await jouer(); await pause(6000);
+    const lire = () => page.evaluate(() => ({ t: Zik.app.engine.ctx.currentTime, m: performance.now(), retards: Zik.app.engine.late || 0 }));
+    const a = await lire(), [lu4, d4] = cpuMoteur(), v4 = lu4();
+    await pause(10000);
+    const part = (lu4() - v4) / (Date.now() - d4) * 100, b = await lire();
+    /* un moteur débordé n'avance plus aussi vite que l'horloge */
+    const r = { pistes: n + 5, coeur: +part.toFixed(1), vitesse: +((b.t - a.t) / ((b.m - a.m) / 1000)).toFixed(3), retards: b.retards - a.retards };
+    console.log(`charge : ${JSON.stringify(r)}`);
+    return r;
+  };
+  const c8 = await charge(8);
+  verifier('8 pistes en plus avec effets : le son suit', c8.vitesse > 0.97 && c8.retards <= 2, JSON.stringify(c8));
+  await charge(20);
+  await page.screenshot({ path: path.join(sortie, 'charge.png') });
+  await taire();
+  await page.keyboard.press('Control+o');
+  await dialogue(quatre);
+  await attendre(async () => (await projet()).tracks?.length === 1);
+  await page.setViewportSize({ width: 1280, height: 800 });
+
   verifier('aucune erreur dans la page', !erreurs.length, erreurs.join(' | '));
   verifier('aucune requête vers l’extérieur', !ailleurs.length, ailleurs.join(' '));
 
@@ -249,6 +337,7 @@ try {
   verifier('la fenêtre se ferme', await fermerZik(nav));
   ({ nav, page } = await ouvrirZik());
   verifier('le morceau en cours est retrouvé', await page.inputValue('#bpm') === '124', await page.inputValue('#bpm'));
+  verifier('les pistes en plus sont retrouvées', (await page.evaluate(() => Zik.app.history.get().tracks?.length)) === 1);
   await fermerZik(nav);
 } catch (e) {
   verifier('essai interrompu', false, String(e.stack || e));

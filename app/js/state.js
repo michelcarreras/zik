@@ -6,6 +6,13 @@
   const VOICES = ['kick', 'snare', 'clap', 'chh', 'ohh', 'tom', 'perc', 'ride'];
   const TRACKS = ['bass', 'chords', 'lead'];
   const MIX_TRACKS = ['drums', 'bass', 'chords', 'lead', 'slices'];
+  /* Pistes en plus : seul le programme Windows en ajoute (natif/zik/web/pistes.js, qui remplit « ext »).
+     Sur le site, « ext » reste vide : les listes ci-dessous ne bougent jamais et le format non plus.
+     « live » : pistes mélodiques du morceau à l'écran ; « roles » : le rôle (bass, chords, lead) de chacune. */
+  const ext = {};
+  const voies = TRACKS.slice();
+  const roles = { bass: 'bass', chords: 'chords', lead: 'lead' };
+  const names = { drums: 'Batterie', bass: 'Basse', chords: 'Accords', lead: 'Mélodie', slices: 'Tranches' };
   const NOTE_NAMES = ['Do', 'Do#', 'Ré', 'Ré#', 'Mi', 'Fa', 'Fa#', 'Sol', 'Sol#', 'La', 'La#', 'Si'];
   const SCALES = {
     minor: [0, 2, 3, 5, 7, 8, 10],
@@ -534,6 +541,7 @@
     out.strudel = str(s.strudel, 20000, '');
     const vst = vstSlots(s.vst);
     if (Object.keys(vst).length) out.vst = vst;
+    if (ext.normaliser) ext.normaliser(s, out);
     return out;
   }
 
@@ -804,8 +812,8 @@
       }
     }
   }
-  const content = p => JSON.stringify([p.drums, p.bass, p.chords, p.lead, p.slices || null, p.mods || null]);
-  const isEmpty = p => VOICES.every(v => p.drums[v].every(x => !x)) && ['bass', 'chords', 'lead', 'slices'].every(k => (p[k] || []).every(x => !x));
+  const content = p => JSON.stringify([p.drums, p.bass, p.chords, p.lead, p.slices || null, p.mods || null, ...voies.slice(TRACKS.length).map(t => p[t] || null)]);
+  const isEmpty = p => VOICES.every(v => p.drums[v].every(x => !x)) && [...voies, 'slices'].every(k => (p[k] || []).every(x => !x));
   /* Retient quels motifs ont été retouchés à la main (pour prévenir avant de les remplacer). */
   function markHand(cur, next) {
     next.patterns.forEach((p, i) => {
@@ -819,8 +827,10 @@
     const past = [], future = [], subs = [];
     let lastLabel = null, lastTime = 0;
     current = cur;
+    if (ext.synchroniser) ext.synchroniser(cur);
 
     function emit(label, undo) {
+      if (ext.synchroniser) ext.synchroniser(cur);      // avant les abonnés : ils lisent les listes
       save(cur);
       for (const fn of subs.slice()) {
         try { fn(cur, { label, undo }); } catch (e) { console.error(e); }
@@ -834,6 +844,7 @@
         let next = structuredClone(cur);
         const r = fn(next);
         if (isObj(r) && Array.isArray(r.patterns)) next = structuredClone(r);
+        if (ext.reparer) ext.reparer(cur, next, o);
         pruneMods(next);
         if (!o.raw && !o.generated) { keepInRange(cur, next); markHand(cur, next); followLengths(cur, next); }
         if (serialize(next) === serialize(cur)) return cur;
@@ -885,6 +896,8 @@
 
   Zik.state = {
     VOICES, TRACKS, SCALES, NOTE_NAMES, SYNTH_PRESETS, PARAM_DEFS,
+    ext, live: voies, roles, names, defaultSound: DEFAULT_SOUND,
+    outils: { note, mods, soundId, synthParams, cleanMod, cleanPoints, defaultMix, num, bool, str, obj, arr, own, int },
     preset: presetById, emptyPattern, blank, create, normalize,
     serialize, parse, parseFile, save, load, flush, history, conflict, RANGES,
     listSaved, saveAs, openSaved, readSaved, shared, removeSaved

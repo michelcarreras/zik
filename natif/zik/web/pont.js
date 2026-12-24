@@ -85,7 +85,7 @@ window.addEventListener('keydown', (e) => {
   /* le synthé modulaire et Strudel gardent le son du navigateur (voir le plan) */
   const besoinNavigateur = () => {
     const p = app.history.get();
-    return strudel || app.ui.tab === 'synthe' || ['bass', 'chords', 'lead'].some((t) => !Zik.vst.pret(t) && String(p.sound[t]).startsWith('mod:'));
+    return strudel || app.ui.tab === 'synthe' || Zik.state.live.some((t) => !Zik.vst.pret(t) && String(p.sound[t]).startsWith('mod:'));
   };
   async function choisir(force) {
     if (!pret || enBascule) return;
@@ -114,7 +114,7 @@ window.addEventListener('keydown', (e) => {
   function touche(m) {
     const port = acces.inputs.get(m.id), e = app.engine, ctx = e && e.ctx;
     if (m.joue != null && ctx && e.graph) {
-      const piste = ['bass', 'chords', 'lead'].find((t) => e.graph.synth[t] && e.graph.synth[t].id === m.joue);
+      const piste = e.graph.melodic.find((t) => e.graph.synth[t] && e.graph.synth[t].id === m.joue);
       const cle = piste + ':' + m.d[1];
       ctx.dejaJouees.add(cle);
       /* la page n'a finalement pas pris la note (dialogue ouvert…) : on ne la laisse pas tenue */
@@ -152,13 +152,13 @@ window.addEventListener('keydown', (e) => {
   let retour = null;
   const rendre = Zik.Engine.prototype.render;
   Zik.Engine.prototype.render = async function (projet, o) {
-    if (!(Zik.natif && Zik.vst.actifs()) || (o && o.context)) return rendre.call(this, projet, o);
+    if (!(Zik.natif && (Zik.vst.actifs() || Zik.pistes.aDesEffets(projet))) || (o && o.context)) return rendre.call(this, projet, o);
     clearTimeout(retour);
     await Zik.vst.collecter();
     /* le rendu aligne ses pistes sur le retard de la saturation du contexte qu'on lui donne */
     const contexte = Object.assign((l, sr) => Zik.natif.horsLigne(l, sr), { shaperLatency: natif.etat.retard });
     try { return await rendre.call(this, projet, Object.assign({}, o, { context: contexte })); }
-    catch (e) { console.warn('export avec VST : ' + ((e && e.stack) || e)); throw e; }
+    catch (e) { console.warn('export par le moteur : ' + ((e && e.stack) || e)); throw e; }
     finally { retour = setTimeout(() => app.resetAudio(), 800); }     // le son en direct reprend
   };
 
@@ -189,6 +189,15 @@ window.addEventListener('keydown', (e) => {
       choisir(true);
     }
   };
+
+  /* une piste ajoutée ou ôtée change le mélange : on le reconstruit, et la lecture reprend */
+  app.history.on((p) => {
+    const g = app.engine && app.engine.graph;
+    const voulu = (p.tracks || []).map((t) => t.id + t.kind).join();
+    if (!g || voulu === g.extra.map((t) => t.id + (t.role === 'chords' ? 'accords' : 'melodie')).join()) return;
+    const jouait = app.engine.playing;
+    app.resetAudio().then(() => { if (jouait && !app.engine.playing) app.play(); });
+  });
 
   Zik.vst.brancher(natifVers);
   natif = Zik.natifCreer(natifVers, { frequence: 48000 });

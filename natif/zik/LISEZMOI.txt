@@ -1,4 +1,4 @@
-Zik byMdS pour Windows, étape 3
+Zik byMdS pour Windows, étape 4
 
 1. Décompressez le fichier .zip, puis double-cliquez sur Zik.exe. Rien à installer.
 2. Au premier lancement, Windows peut afficher « Windows a protégé votre ordinateur »
@@ -19,3 +19,9 @@ Zik byMdS pour Windows, étape 3
 9. « Enregistrer » garde les réglages des VST dans le morceau. « Tout sauvegarder » ne les prend
    pas encore. Sans le VST, un morceau s'ouvre quand même et joue le son Zik à la place.
 10. Si un VST fait planter le son, Zik le relance seul et met ce VST de côté. Le morceau est gardé.
+11. Pistes : « Ajouter une piste » dans la console, en bas. Une piste jouée à la mélodie ou en
+    accords, avec un son du site ou un VST. Cliquez sur une piste pour voir sa grille et ses réglages.
+12. Effets : à droite, « Ajouter un effet » (égaliseur, compresseur, filtre, saturation, chorus,
+    phaser, délai, réverbe, ou votre VST). Ils s'enchaînent dans l'ordre affiché.
+13. Le site ne connaît pas les pistes en plus ni les effets : un morceau partagé par lien les perd.
+    L'onglet Code, la partition et les claviers MIDI ne pilotent que les pistes de départ.

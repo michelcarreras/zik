@@ -16,7 +16,7 @@ use zik_calcul::maitre::{Niveaux, OptionsMaitre};
 use zik_calcul::synthe;
 
 use crate::notes;
-use crate::processeurs::{Forme, Glue, Maitre, Reglage, Saturation, Synthe};
+use crate::processeurs::{Crete, Forme, Fx, Glue, Maitre, Reglage, ReglagesFx, Saturation, Synthe, Vu};
 use crate::vst;
 
 pub enum Contexte {
@@ -51,6 +51,8 @@ enum Noeud {
     Glue(AudioWorkletNode),
     Maitre(AudioWorkletNode),
     Vst(AudioWorkletNode),
+    Effet(AudioWorkletNode),
+    Vu(AudioWorkletNode),
 }
 
 impl Noeud {
@@ -67,7 +69,7 @@ impl Noeud {
             Noeud::Source(n) => n.as_ref(),
             Noeud::Oscillateur(n) => n,
             Noeud::Analyse(n) => n,
-            Noeud::Forme(n) | Noeud::Synthe(n) | Noeud::Glue(n) | Noeud::Maitre(n) | Noeud::Vst(n) => n,
+            Noeud::Forme(n) | Noeud::Synthe(n) | Noeud::Glue(n) | Noeud::Maitre(n) | Noeud::Vst(n) | Noeud::Effet(n) | Noeud::Vu(n) => n,
         }
     }
     fn param(&self, nom: &str) -> Option<&AudioParam> {
@@ -90,6 +92,8 @@ impl Noeud {
 pub enum Retour {
     Fin(u32),
     Niveaux(Niveaux),
+    /// crête d'une piste (nom, valeur)
+    Crete(String, f32),
 }
 
 pub struct Graphe {
@@ -103,6 +107,10 @@ pub struct Graphe {
 fn f32s(b64: &str) -> Vec<f32> {
     let octets = base64::engine::general_purpose::STANDARD.decode(b64).unwrap_or_default();
     octets.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect()
+}
+
+fn nombres(v: &Value) -> Vec<f64> {
+    v.as_array().into_iter().flatten().take(16).map(|x| x.as_f64().unwrap_or(0.0)).collect()
 }
 
 /// Rééchantillonnage droit : suffisant pour une queue de réverbération.
@@ -145,7 +153,11 @@ impl Graphe {
     }
 
     /// Les sons déjà envoyés restent valables d'un graphe à l'autre.
+    /// Ferme aussi le graphe : une AudioContext seulement lâchée continue de jouer (et de calculer).
     pub fn sons(self) -> HashMap<u32, AudioBuffer> {
+        if let Contexte::Direct(c) = &self.ctx {
+            c.close_sync();
+        }
         self.sons
     }
 
@@ -280,6 +292,22 @@ impl Graphe {
                 let donnees = (o["slot"].as_str().unwrap_or("").to_string(), instrument, o["events"].to_string());
                 Noeud::Vst(AudioWorkletNode::new::<vst::Processeur>(c, options(if instrument { 0 } else { 1 }, donnees)))
             }
+            "zik-fx" => {
+                let o = &arg["processorOptions"];
+                let donnees = (o["type"].as_str().unwrap_or("").to_string(), nombres(&o["p"]), o["bpm"].as_f64().unwrap_or(120.0), sr);
+                Noeud::Effet(AudioWorkletNode::new::<Fx>(c, options(1, donnees)))
+            }
+            "zik-vu" => {
+                let piste = arg["processorOptions"]["piste"].as_str().unwrap_or("").to_string();
+                let n = AudioWorkletNode::new::<Vu>(c, options(1, sr));
+                let r = self.retour.clone();
+                n.port().set_onmessage(move |msg| {
+                    if let Ok(v) = msg.downcast::<Crete>() {
+                        let _ = r.send(Retour::Crete(piste.clone(), v.0));
+                    }
+                });
+                Noeud::Vu(n)
+            }
             "zik-glue" => Noeud::Glue(AudioWorkletNode::new::<Glue>(c, options(1, sr))),
             "zik-master" => {
                 let o = &arg["processorOptions"];
@@ -365,6 +393,9 @@ impl Graphe {
                     _ => return,
                 };
                 n.port().post_message(msg);
+            }
+            (Some(Noeud::Effet(n)), "params") => {
+                n.port().post_message(ReglagesFx { p: nombres(&m["p"]), bpm: m["bpm"].as_f64().unwrap_or(120.0) });
             }
             (Some(Noeud::Maitre(n)), "params") => {
                 n.port().post_message(Reglage { glue: m["p"]["glue"].as_f64(), vol: m["p"]["vol"].as_f64() });

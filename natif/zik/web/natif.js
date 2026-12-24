@@ -198,21 +198,51 @@ function creer(envoyer, reglages) {
     /* la piste joue-t-elle un VST prêt ? (web/vst.js le sait) */
     instrument(piste) { return !!(Zik.vst && Zik.vst.pret(piste)); }
 
-    /* glisse les effets VST dans le mélange, sans que le reste du moteur le voie */
-    inserts(graphe) {
-      if (!Zik.vst) return;
-      const effet = (slot) => new Worklet(this, 'zik-vst', { processorOptions: { slot, instrument: false } });
-      for (const piste of ['drums', 'bass', 'chords', 'lead']) {
-        if (!Zik.vst.pret('fx:' + piste)) continue;
-        const s = graphe.strip[piste], fx = effet('fx:' + piste);
-        fx.connect(s.input);
-        s.input = fx;
+    /* un point d'entrée fixe par piste (et un pour le général) : la chaîne d'effets se glisse
+       derrière et change sans toucher aux sources ni arrêter la lecture ; et les vumètres */
+    brancher(graphe) {
+      graphe.chaines = [];
+      for (const piste of graphe.names) {
+        const s = graphe.strip[piste], entree = this.createGain();
+        entree.connect(s.input);
+        graphe.chaines.push({ piste, entree, sortie: s.input, noeuds: [], forme: '', reglages: '' });
+        s.input = entree;
+        if (!graphe.offline) {
+          const vu = new Worklet(this, 'zik-vu', { processorOptions: { piste } });
+          s.vol.connect(vu);
+          vu.connect(this.destination);
+        }
       }
-      if (Zik.vst.pret('fx:master')) {
-        const fx = effet('fx:master');
-        graphe.sum.disconnect(graphe.djLP);
-        graphe.sum.connect(fx);
-        fx.connect(graphe.djLP);
+      const entree = this.createGain();
+      graphe.sum.disconnect(graphe.djLP);
+      graphe.sum.connect(entree);
+      entree.connect(graphe.djLP);
+      graphe.chaines.push({ piste: 'master', entree, sortie: graphe.djLP, noeuds: [], forme: '', reglages: '' });
+    }
+
+    /* appelé par engine.apply : met les chaînes d'accord avec le morceau */
+    effets(graphe, p) {
+      const bpm = p.bpm || 120;
+      for (const c of graphe.chaines) {
+        // l'export d'une piste seule se fait sans les effets du général
+        const liste = c.piste === 'master' && graphe.stem ? [] : ((p.fxchain && p.fxchain[c.piste]) || []).slice();
+        const place = 'fx:' + c.piste, vst = !!(Zik.vst && Zik.vst.pret(place));
+        if (vst && !liste.some((e) => e.type === 'vst')) liste.unshift({ type: 'vst' });
+        const actifs = liste.filter((e) => (e.type === 'vst' ? vst : e.on));
+        const forme = actifs.map((e) => e.type).join();
+        const reglages = JSON.stringify([bpm, actifs.map((e) => e.p)]);
+        if (forme !== c.forme) {
+          c.entree.disconnect();
+          for (const n of c.noeuds) n.disconnect();
+          c.noeuds = actifs.map((e) => (e.type === 'vst'
+            ? new Worklet(this, 'zik-vst', { processorOptions: { slot: place, instrument: false } })
+            : new Worklet(this, 'zik-fx', { processorOptions: { type: e.type, p: e.p, bpm } })));
+          c.noeuds.concat(c.sortie).reduce((a, b) => (a.connect(b), b), c.entree);
+          c.forme = forme;
+        } else if (reglages !== c.reglages) {
+          actifs.forEach((e, i) => { if (e.type !== 'vst') c.noeuds[i].port.postMessage({ type: 'params', p: e.p, bpm }); });
+        }
+        c.reglages = reglages;
       }
     }
 
@@ -254,6 +284,7 @@ function creer(envoyer, reglages) {
       if (m.t === 'pret' && m.frequence) Object.assign(etat, { frequence: m.frequence, attente: m.attente, retard: m.retard });
       if (!c || (m.n !== undefined && m.n !== c.numero)) return;      // réponse d'un contexte remplacé
       if (m.t === 'h') { c._moteur = m.s; c._recu = performance.now(); c.outputLatency = m.l; }
+      else if (m.t === 'cretes') { if (Zik.cretes) Zik.cretes(m.v); }
       else if (m.t === 'fin') {
         for (const id of m.ids) {
           const s = c.jouent.get(id);

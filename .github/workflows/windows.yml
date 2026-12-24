@@ -4,7 +4,7 @@ name: zik-windows
 
 on:
   push:
-    branches: [claude/project-thread-32lcoo]
+    branches: [claude/project-thread-mt1qsi]
     paths: ['natif/zik/**', 'app/**', '.github/workflows/windows.yml']
   workflow_dispatch:
 
@@ -81,7 +81,7 @@ jobs:
           Get-ChildItem "$vst3"
 
       - name: Essayer
-        timeout-minutes: 15
+        timeout-minutes: 20
         working-directory: natif/zik/essai
         run: |
           npm install --no-save --no-audit --no-fund playwright-core@1.56.1
@@ -125,10 +125,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           DEPOT: ${{ github.repository }}
         run: |
-          cd livraison && zip -9 ../Zik-Windows-etape3.zip Zik.exe LISEZMOI.txt && cd ..
-          if gh release view windows-etape3 -R "$DEPOT" >/dev/null 2>&1; then
-            gh release upload windows-etape3 Zik-Windows-etape3.zip --clobber -R "$DEPOT"
+          cd livraison && zip -9 ../Zik-Windows-etape4.zip Zik.exe LISEZMOI.txt && cd ..
+          if gh release view windows-etape4 -R "$DEPOT" >/dev/null 2>&1; then
+            gh release upload windows-etape4 Zik-Windows-etape4.zip --clobber -R "$DEPOT"
           else
-            gh release create windows-etape3 Zik-Windows-etape3.zip -R "$DEPOT" --target "$GITHUB_SHA" --prerelease \
-              --title "Zik pour Windows, étape 3 (essai)" --notes "Zik dans une fenêtre Windows, avec les claviers MIDI et les VST3 (bouton VST). Décompresser, puis lancer Zik.exe."
+            gh release create windows-etape4 Zik-Windows-etape4.zip -R "$DEPOT" --target "$GITHUB_SHA" --prerelease \
+              --title "Zik pour Windows, étape 4 (essai)" --notes "Zik dans une fenêtre Windows, avec les claviers MIDI, les VST3, autant de pistes que voulu et des effets à empiler. Décompresser, puis lancer Zik.exe."
           fi

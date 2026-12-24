@@ -22,9 +22,11 @@ fn main() {
     liste.push(("pont.js".into(), pont.to_string_lossy().into_owned()));
     let natif = Path::new(&ici).join("../web/natif.js");
     liste.push(("natif.js".into(), natif.to_string_lossy().into_owned()));
-    let vst = Path::new(&ici).join("../web/vst.js");
-    liste.push(("vst.js".into(), vst.to_string_lossy().into_owned()));
-    println!("cargo:rerun-if-changed={}", vst.display());
+    for nom in ["vst.js", "pistes.js", "console.js", "console.css"] {
+        let chemin = Path::new(&ici).join("../web").join(nom);
+        liste.push((nom.into(), chemin.to_string_lossy().into_owned()));
+        println!("cargo:rerun-if-changed={}", chemin.display());
+    }
     liste.sort();
     let mut code = String::from("static FICHIERS: &[(&str, &[u8])] = &[\n");
     for (nom, chemin) in liste {

@@ -5,7 +5,7 @@ use std::any::Any;
 use serde_json::Value;
 use web_audio_api::worklet::{AudioParamValues, AudioWorkletGlobalScope, AudioWorkletProcessor};
 use web_audio_api::{AudioParamDescriptor, AutomationRate};
-use zik_calcul::{forme, maitre, synthe};
+use zik_calcul::{effets, forme, maitre, synthe};
 
 fn entree<'a>(inputs: &'a [&[&[f32]]]) -> (Option<&'a [f32]>, Option<&'a [f32]>) {
     let e = inputs.first().copied().unwrap_or(&[]);
@@ -32,6 +32,90 @@ impl AudioWorkletProcessor for Synthe {
         if let Some(m) = msg.downcast_ref::<synthe::Message>() {
             self.0.message(m);
         }
+    }
+}
+
+/// Un effet maison sur une piste (calcul/src/effets.rs).
+pub struct Fx {
+    e: effets::Effet,
+    reste: u32,
+    queue: u32,
+}
+/// réglages d'un effet envoyés par la page
+pub struct ReglagesFx {
+    pub p: Vec<f64>,
+    pub bpm: f64,
+}
+impl AudioWorkletProcessor for Fx {
+    /// genre, réglages, tempo, fréquence
+    type ProcessorOptions = (String, Vec<f64>, f64, f64);
+    fn constructor((genre, p, bpm, sr): Self::ProcessorOptions) -> Self {
+        // temps pendant lequel l'effet continue de sonner après la dernière note (blocs de 128)
+        let secondes = match genre.as_str() {
+            "delai" => 30.0,
+            "reverbe" => 12.0,
+            _ => 0.5,
+        };
+        Fx { e: effets::Effet::nouveau(&genre, &p, bpm, sr), reste: 0, queue: (secondes * sr / 128.0) as u32 }
+    }
+    fn process<'a, 'b>(&mut self, inputs: &'b [&'a [&'a [f32]]], outputs: &'b mut [&'a mut [&'a mut [f32]]], _p: AudioParamValues<'b>, _s: &'b AudioWorkletGlobalScope) -> bool {
+        let (il, ir) = entree(inputs);
+        self.reste = if il.is_some() { self.queue } else { self.reste.saturating_sub(1) };
+        if let Some([ol, or, ..]) = outputs.first_mut().map(|o| &mut **o) {
+            match il {
+                Some(c) if c.len() == ol.len() => ol.copy_from_slice(c),
+                _ => ol.fill(0.0),
+            }
+            match ir {
+                Some(c) if c.len() == or.len() => or.copy_from_slice(c),
+                _ => or.fill(0.0),
+            }
+            if self.reste > 0 {
+                self.e.traiter(ol, or);
+            }
+        }
+        true
+    }
+    fn onmessage(&mut self, msg: &mut dyn Any) {
+        if let Some(r) = msg.downcast_ref::<ReglagesFx>() {
+            self.e.regler(&r.p, r.bpm);
+        }
+    }
+}
+
+/// Vumètre d'une piste : la crête, envoyée environ vingt fois par seconde. Ne produit aucun son.
+pub struct Vu {
+    crete: f32,
+    compte: u32,
+    pas: u32,
+    dit: f32,
+}
+pub struct Crete(pub f32);
+impl AudioWorkletProcessor for Vu {
+    type ProcessorOptions = f64;
+    fn constructor(sr: f64) -> Self {
+        Vu { crete: 0.0, compte: 0, pas: (sr / 128.0 / 20.0) as u32, dit: 0.0 }
+    }
+    fn process<'a, 'b>(&mut self, inputs: &'b [&'a [&'a [f32]]], outputs: &'b mut [&'a mut [&'a mut [f32]]], _p: AudioParamValues<'b>, scope: &'b AudioWorkletGlobalScope) -> bool {
+        for c in inputs.first().copied().unwrap_or(&[]) {
+            for x in *c {
+                self.crete = self.crete.max(x.abs());
+            }
+        }
+        for o in outputs.iter_mut().flat_map(|o| o.iter_mut()) {
+            o.fill(0.0);
+        }
+        self.compte += 1;
+        if self.compte >= self.pas {
+            self.compte = 0;
+            // une piste qui reste muette ne dit rien
+            if self.crete > 1e-4 || self.dit > 1e-4 {
+                scope.post_message(Box::new(Crete(self.crete)));
+                self.dit = self.crete;
+            }
+            self.crete = 0.0;
+        }
+        true
     }
 }
 

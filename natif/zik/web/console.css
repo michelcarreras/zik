@@ -1,0 +1,50 @@
+/* L'écran à pistes libres du programme Windows. Tout son aspect est ici : couleurs et polices viennent
+   des variables du site (style.css, themes.css). */
+.z-haut{display:grid;grid-template-columns:minmax(0,1fr) 370px;gap:8px;min-height:460px}
+.z-grille{display:flex;flex-direction:column;gap:8px;min-width:0}
+/* le panneau suit la hauteur de la grille et défile au-delà */
+.z-piste{display:flex;flex-direction:column;gap:8px;min-width:0;height:0;min-height:100%;overflow-y:auto}
+.z-piste>*{flex:none}
+.z-piste .z-tete .field{width:150px}
+.z-piste .z-general .ch{border:0;padding:0}
+.z-effet{border-top:1px solid var(--hair);padding:6px 0}
+.z-effet .btn{min-width:28px;padding:0 6px}
+.z-effets>.row{margin-bottom:6px}
+.z-reglages{display:flex;flex-wrap:wrap;gap:6px 4px;align-items:flex-end;margin-top:6px}
+.z-reglages .knob{width:66px}
+.z-choix{display:flex;flex-direction:column;gap:3px;font-size:11px;color:var(--ink2)}
+
+.z-console>.row{margin-bottom:8px}
+.z-bandes{display:flex;gap:6px;overflow-x:auto;padding:2px}
+.z-bande{flex:0 0 136px;display:flex;flex-direction:column;gap:6px;background:var(--tone);border:1px solid var(--line);border-radius:2px;padding:6px;min-width:0}
+.z-bande.z-choisie{outline:1px solid var(--line)}
+.z-maitre{position:sticky;right:0;background:var(--panel2)}
+.z-nom{display:block;width:100%;height:40px;text-align:left;border:0;border-radius:2px;background:transparent;color:var(--ink);padding:0 6px;cursor:pointer;font:inherit;line-height:1.25}
+.z-nom>*{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.z-nom strong{font-weight:600}
+.z-nom span{font-size:11px}
+.z-choisie .z-nom{background:var(--ink);color:var(--panel2)}
+.z-liste{display:flex;flex-direction:column;gap:3px;height:76px;overflow-y:auto}
+.z-liste span{flex:none;font-size:12px;line-height:22px;padding:0 6px;border:1px solid var(--hair);border-radius:2px;background:var(--panel2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.z-liste .z-coupe{text-decoration:line-through;color:var(--ink2)}
+.z-gd{display:flex;align-items:center;gap:6px;font-size:11px;height:24px}
+div.z-pan{height:24px}
+.z-bande input.z-pan{flex:1;width:40px}
+.z-bas{display:flex;gap:10px;align-items:flex-end;justify-content:flex-end;height:130px}
+.z-ms{display:flex;flex-direction:column;gap:4px;margin-right:auto}
+.z-ms .btn{padding:0 6px}
+.z-bande input.z-vol{writing-mode:vertical-lr;direction:rtl;width:22px;height:130px}
+.z-bande input.z-vol::-webkit-slider-runnable-track{width:4px;height:100%}
+.z-bande input.z-vol::-webkit-slider-thumb{width:18px;height:10px;margin:0 0 0 -8px}
+.z-metre{width:8px;height:130px;border:1px solid var(--line);background:var(--panel2);display:flex;align-items:flex-end}
+.z-metre i{display:block;width:100%;height:0;background:var(--ok)}
+/* la console remplace les boutons de piste de la grille de notes */
+.melo>.row>.seg{display:none}
+.z-grille .rollbox{max-height:240px}
+.z-grille .drop-note{display:none}
+.z-grille .kbd{height:56px}
+
+@media (max-width:1150px){
+  .z-haut{grid-template-columns:minmax(0,1fr)}
+  .z-piste{height:auto}
+}

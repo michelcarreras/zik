@@ -54,6 +54,8 @@ function midi(project, mode = 'pattern', slot = 0) {
   const swing = Math.round(Math.max(0, Math.min(0.6, project.swing || 0)) * STEP * 0.66);
   const tracks = { drums: [], bass: [], chords: [], lead: [] };
   const channel = { drums: 9, bass: 0, chords: 1, lead: 2 };
+  const plus = project.tracks || [];               // pistes en plus : canaux suivants, sans le 10 (batterie)
+  plus.forEach((t, i) => { tracks[t.id] = []; channel[t.id] = [3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15][i % 12]; });
   const vel = (x) => Math.max(1, Math.min(127, Math.round((x == null ? 0.8 : x) * 127)));
   // une note reprise avant sa fin est d'abord fermée
   const open = {};
@@ -95,6 +97,10 @@ function midi(project, mode = 'pattern', slot = 0) {
       if (c && c.n && plays('chords', s)) for (const n of c.n) note('chords', n, vel(c.v), on, off(c.len));
       const l = pat.lead && pat.lead[s];
       if (l && plays('lead', s)) note('lead', l.n, vel(l.v), on, off(l.len));
+      for (const t of plus) {
+        const e = pat[t.id] && pat[t.id][s];
+        if (e && plays(t.id, s)) for (const n of [].concat(e.n)) note(t.id, n, vel(e.v), on, off(e.len));
+      }
     }
     base += len;
   }
@@ -103,8 +109,8 @@ function midi(project, mode = 'pattern', slot = 0) {
     { t: 0, o: 0, d: [0xff, 0x51, 0x03, (tempo >> 16) & 255, (tempo >> 8) & 255, tempo & 255] },
     { t: 0, o: 0, d: [0xff, 0x58, 0x04, 4, 2, 24, 8] }
   ], project.name || 'Zik byMdS')];
-  for (const k of ['drums', 'bass', 'chords', 'lead']) {
-    chunks.push(track(tracks[k], { drums: 'Batterie', bass: 'Basse', chords: 'Accords', lead: 'Mélodie' }[k]));
+  for (const k of ['drums', 'bass', 'chords', 'lead', ...plus.map((t) => t.id)]) {
+    chunks.push(track(tracks[k], (plus.find((t) => t.id === k) || {}).name || { drums: 'Batterie', bass: 'Basse', chords: 'Accords', lead: 'Mélodie' }[k]));
   }
   const head = [0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 1, 0, chunks.length, PPQ >> 8, PPQ & 255];
   return new Blob([new Uint8Array(head.concat(...chunks))], { type: 'audio/midi' });
@@ -181,7 +187,9 @@ async function stems(engine, project, o = {}, onProgress) {
     ? (voice ? [voice] : Object.keys(VOICE_FILE)).some((v) => pat.drums[v].slice(0, pat.bars * 16).some((x) => x > 0))
     : (pat[track] || []).slice(0, pat.bars * 16).some(Boolean));
   const wanted = [];
-  for (const [track, name] of STEM_TRACKS) {
+  /* pistes en plus (programme Windows) : noms de fichiers propres et uniques */
+  const plus = (project.tracks || []).map((t) => [t.id, t.id + '-' + (t.name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'piste')]);
+  for (const [track, name] of STEM_TRACKS.concat(plus)) {
     if (!has(track)) continue;
     if (track === 'drums' && o.voices) {
       for (const v in VOICE_FILE) if (has('drums', v)) wanted.push({ track, voice: v, name: 'batterie-' + VOICE_FILE[v] });
