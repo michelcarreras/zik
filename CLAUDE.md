@@ -28,6 +28,7 @@ Studio de musique dans le navigateur, affiché « Zik byMdS » (le dépôt, les 
 - `strudel-run.js`, `strudel-play.js`, `tab-strudel.js`, `strudel-examples.js` : interprète, son, éditeur, exemples Strudel.
 - `score.js` / `tab-score.js` : logique de la partition / onglet Partition.
 - `midi.js` : clavier MIDI.
+- `share.js` : partage d'un morceau par lien (tout après le #, rien sur le serveur ; lien = donnée non fiable). Aucun code Strudel reçu n'est lancé seul. Essai `tests/Z-partage.js`.
 - `mesure.js` + `deploy/stats.php` : statistiques anonymes (totaux par jour : visites, temps passé), sans accord préalable mais avec opposition dans les mentions ; aucune IP gardée ; `zik.mesure` (opposition) reste hors de la sauvegarde complète. Essai `tests/Y-stats.js` ; toute nouvelle donnée collectée doit être dite dans les mentions (`pages.js`) et le README.
 - `pages.js` : mentions légales et formulaire de contact (liens en bas à gauche) ; crédits : `creditSections` dans `ui.js`.
 - Mode « Avancé » (interrupteur en haut à droite, `zik.avance`, désactivé par défaut) : ne fait que montrer l'onglet Code et la vue Câbles (classe `avance` sur `<html>`, classes `adv-only` et `simple-only`). Il ne doit jamais changer le son ni les exports.
@@ -54,6 +55,7 @@ Ailleurs : `app/style.css`, `app/themes.css` (thèmes de couleur, variables seul
 - Partition : `K-score.mjs`, `K-ui.js`.
 - Motifs, frise, automation, métronome, pistes séparées, anciens projets : `R-song.js` (filtre possible ; ne pas réenregistrer `tests/fixtures/`).
 - En-têtes et CSP de `deploy/.htaccess` : `T-headers.js`, après `tools/pack.py` (avec une adresse en argument : contre un vrai Apache). Toute nouvelle source (réseau, police, Worker) doit y passer.
+- Partage par lien : `Z-partage.js` (un nouveau champ du projet doit survivre à `Zik.share.slim`).
 - Mode avancé, liens du bas : `V-avance.js`. Formulaire, PHP et envoi : `U-contact.js` (demande `php-cli`, après `tools/pack.py`).
 - Sécurité (fichiers piégés, serveur, formulaire) : `W-securite.js`.
 - Sons : `A-check.py` (acoustiques), `B-check.py` (électroniques), `J-packs.py` (après `tools/pack.py`). Hébergement en iframe et CSP : `I-sandbox.js`.

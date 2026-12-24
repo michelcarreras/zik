@@ -105,6 +105,9 @@ html:not(.avance) #importbtn{top:calc(var(--toph,49px) + 268px)}
 .tab[aria-selected="true"]{background:var(--ink);color:var(--panel2)}
 .play-m{display:none}
 #importbtn{position:sticky;top:calc(var(--toph,49px) + 320px);margin:8px 4px;min-height:44px;white-space:normal;text-align:center;line-height:1.2;padding:4px}
+/* « Partager » suit « Importer des sons » dans la colonne des onglets (l'en-tête n'a plus de place à 1280) */
+#share{position:sticky;top:calc(var(--toph,49px) + 380px);margin:0 4px 8px;min-height:44px;padding:4px}
+html:not(.avance) #share{top:calc(var(--toph,49px) + 328px)}
 .foot{margin-top:auto;position:sticky;bottom:0;display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 4px;background:var(--panel)}
 .link{font:500 11px/1.2 var(--font);color:var(--ink2);background:none;border:0;padding:3px 0;cursor:pointer;text-align:center;text-decoration:underline;text-underline-offset:2px}
 .link:hover{color:var(--ink)}
@@ -322,7 +325,7 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
   .tabs{position:fixed;left:0;right:0;bottom:0;z-index:30;flex-direction:row;border-right:0;border-top:1px solid var(--line);height:56px}
   #tablist{position:static;flex-direction:row;flex:1;min-width:0}
   .tab{flex:1 1 0;min-width:0;border-bottom:0;border-right:1px solid var(--line);height:55px;padding:0;font-size:11px}
-  #importbtn{display:none}
+  #importbtn,#share{display:none}
   .play-m{display:inline-flex;min-width:54px;width:54px;height:55px;border-width:0;border-radius:0}
   .foot{position:fixed;left:0;right:0;bottom:56px;flex-direction:row;justify-content:center;gap:14px;padding:2px 4px;border-top:1px solid var(--hair)}
   .sign{padding:0}

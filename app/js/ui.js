@@ -1734,7 +1734,8 @@ function buildExport() {
   } });
   return h('section', { class: 'panel', 'aria-label': 'Export' }, h('h2', { text: 'Exporter' }),
     h('div', { class: 'row' }, source, h('label', { class: 'lbl', for: 'loops', text: 'Boucles' }), loops),
-    h('div', { class: 'row', style: 'margin-top:6px' }, wav, midi, btn('Projet (.json)', { id: 'expjson', onclick: exportJson })),
+    h('div', { class: 'row', style: 'margin-top:6px' }, wav, midi, btn('Projet (.json)', { id: 'expjson', onclick: exportJson }),
+      Zik.share && btn('Partager par lien', { id: 'expshare', onclick: () => Zik.share.open() })),
     h('div', { class: 'row exp-line' }, h('label', { class: 'check' }, exact, 'Boucle exacte (motif : la fin revient au début)')),
     h('div', { class: 'row exp-line' }, stems, h('label', { class: 'check' }, byVoice, 'Une piste par voix de batterie')),
     h('div', { class: 'row exp-line' }, btn('Réenregistrer la boucle', { id: 'resample', onclick: () => resampleDialog() })),
@@ -2399,7 +2400,8 @@ function showIntro() {
     h('div', null,
       h('p', null, h('strong', { text: 'Pour commencer : ' }), 'appuyez sur Lecture (ou Espace), puis cliquez les cases de la grille pour ajouter ou enlever des coups.'),
       h('p', null, h('strong', { text: 'Motif' }), ' : une boucle de 1, 2 ou 4 mesures (A à P). ', h('strong', { text: 'Morceau' }), ' : les motifs mis bout à bout.'),
-      h('p', null, h('strong', { text: 'Swing' }), ' : retarde un coup sur deux, pour balancer. ', h('strong', { text: 'Bloquer' }), ' : garde une partie telle quelle quand vous relancez.')),
+      h('p', null, h('strong', { text: 'Swing' }), ' : retarde un coup sur deux, pour balancer. ', h('strong', { text: 'Bloquer' }), ' : garde une partie telle quelle quand vous relancez.'),
+      h('p', null, h('strong', { text: 'Partager' }), ' : un lien qui contient le morceau ; son contenu ne passe pas par le serveur.')),
     btn('Compris', { id: 'introclose', onclick: close }));
   $('#main').prepend(intro);
 }
@@ -2533,6 +2535,8 @@ document.addEventListener('keyup', e => {
 /* la fenêtre perd le focus : les touches de l'ordinateur ne reviendront pas, le clavier MIDI oui */
 window.addEventListener('blur', () => { for (const id of Array.from(held.keys())) if (!String(id).startsWith('midi:')) noteEnd(id); });
 
+if (Zik.share) $('#share').addEventListener('click', () => Zik.share.open());
+
 history.on(() => {
   draft = null;
   ui.slot = Math.min(ui.slot, P().patterns.length - 1);      // annuler peut retirer un motif
@@ -2557,4 +2561,17 @@ manifestReady.then(() => { render(); });
 refreshSounds();
 
 Zik.app = Object.assign(app, { ui, play, stop, setSlot, render, countIn: wantsCountIn, get manifest() { return manifest; } });
+
+/* en dernier : un lien reçu s'ouvre une fois l'interface prête */
+if (Zik.share) Zik.share.init({
+  h, btn, dialog, toast, confirm: confirmBox, current: () => P(), exportFile: exportJson,
+  closeDialogs: () => $$('dialog[open]').forEach(d => d.close()),
+  load(p) {
+    if (Zik.strudel) Zik.strudel.stop();             // le code Strudel d'avant ne continue pas sur le morceau reçu
+    replaceProject(p, 'Ouvrir un lien');
+  },
+  names: { voice: v => VNAME[v], track: t => TNAME[t] },
+  /* Strudel désigne les sons personnels par leur nom */
+  strudelSounds: async code => !!Zik.library && (await Zik.library.list()).some(s => new RegExp('(^|[^a-z0-9])' + slug(s.name) + '([^a-z0-9]|$)').test(code))
+});
 })();

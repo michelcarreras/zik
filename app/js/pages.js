@@ -23,6 +23,7 @@
         p('Si vous utilisez la copie publiée sur claude.ai, elle est hébergée par Anthropic, avec ses propres règles.')),
       part('Vos données',
         p('Vos morceaux, vos sons et vos réglages restent dans le stockage de votre navigateur, sur votre ordinateur. Je n’y ai pas accès. Le micro et le clavier MIDI ne servent que si vous l’autorisez, et ce qu’ils captent reste chez vous.'),
+        p('Un lien de partage contient le morceau après le signe # : ce contenu ne passe pas par le serveur. Seules les personnes à qui vous donnez le lien, et les services par lesquels vous l’envoyez, peuvent le lire.'),
         p('Pas de compte, pas de publicité, aucun cookie pour les visiteurs.'),
         p('Comme tout hébergeur, OVH tient des journaux de connexion (adresse IP, date, page demandée, navigateur) pour faire fonctionner et protéger le site.')),
       visits(),

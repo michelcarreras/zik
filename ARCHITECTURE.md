@@ -265,3 +265,11 @@ La restauration n'écrase aucun projet ni son : sons identiques réutilisés (oc
 - `mesure.js` : battement toutes les 30 s tant que l'onglet est visible ou que `engine.playing`, sans accord préalable. Opposition : `zik.mesure` = `'non'` (volontairement hors de la sauvegarde complète), bouton dans les mentions ; rien non plus avec Global Privacy Control ou Do Not Track, sur claude.ai, en local, ou si `stats.php?etat=1` ne répond pas.
 - `deploy/stats.php` : battements (`action=battre`, même origine, temps compté côté serveur, écart de 90 s au plus, 12 h par visite). `stats-totaux.dat` : `jours` (visites et secondes, 25 mois) et `cours` (empreinte du numéro de visite, oubliée après 30 min de silence). `stats-debit.dat` : 100 nouvelles visites par adresse et par jour, empreintes seulement, à part. Consultation par lien à usage unique, empreintes des liens et sessions dans `stats-acces.dat`. Même configuration que le contact. Essai : `tests/Y-stats.js`.
 - `deploy/contact.php` : POST seulement, même origine, réponses JSON `{zik:'contact', ok, message}`. `action=ouvrir` donne un jeton daté et signé (délai minimal) ; champ piège `site_web` ; 5 messages par heure et par visiteur, 30 par jour, empreintes dans `contact-debit.dat`. Configuration : `contact-config.php`, écrit par `deploy/config-contact.py`. Les deux fichiers sont refusés par `.htaccess` et connus de `envoyer.sh`. Sans ce script (autre hôte), la page renvoie vers zik.tarkalys.com.
+
+## Partage par lien (`app/js/share.js`, `Zik.share`)
+
+- Adresse : `https://zik.tarkalys.com/#z1.<données>`. `z1` = version ; données = JSON du projet, deflate-raw, base64url. La partie après # n'est jamais envoyée au serveur.
+- `slim(projet)` ne garde que ce qui diffère de `S.normalize({patterns:[]})` (préréglage du son pour `params`), sans les zéros ni les vides de fin de grille. Le résultat doit redonner le même `normalize`, sinon le projet entier est gardé.
+- `decode(hash)` : 200 000 caractères et 1,5 Mo décompressés au plus (lecture par morceaux), puis `S.parse` comme un fichier importé.
+- À l'ouverture : travail en cours enregistré sous « nom (avant un lien, date) » (confirmation si impossible), `#` retiré, `hashchange` géré. Sons personnels absents chez le destinataire remplacés et nommés. Strudel non lancé.
+- Essai : `tests/Z-partage.js`.

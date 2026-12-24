@@ -26,6 +26,10 @@ L'interrupteur « Avancé », en haut à droite, ajoute l'onglet Code et les câ
 Export en WAV, MIDI, SVG et MusicXML. « Boucle exacte » donne un WAV de motif à la mesure près, prêt à boucler ;
 « Pistes séparées » donne un .zip avec un WAV par piste (sans compresseur ni limiteur généraux ; Strudel n'y est pas).
 
+## Partager un morceau
+
+Le bouton « Partager » crée un lien qui contient tout le morceau, compressé après le signe # : rien n'est envoyé ni gardé sur le serveur. Les sons personnels n'y tiennent pas (envoyer alors le fichier du projet), et le code Strudel reçu n'est jamais lancé sans la personne.
+
 ## Lancer le site
 
 Site statique, sans étape de construction : servir le dossier `app/`.
