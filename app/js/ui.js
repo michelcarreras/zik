@@ -2398,7 +2398,7 @@ function settingsPanel() {
         h('span', { class: 'lbl', text: 'Couleurs' }), skins),
       Zik.perf && Zik.perf.panel(),
       h('section', null, h('h3', { text: 'Audio' }), h('p', { text: latency }),
-        h('div', { class: 'row' }, btn('Relancer l\u2019audio', { onclick: () => { d.close(); resetAudio(); } }), btn('Raccourcis clavier', { onclick: () => { d.close(); helpPanel(); } }), btn('Premiers pas', { onclick: () => { d.close(); showIntro(); } }))),
+        h('div', { class: 'row' }, btn('Relancer l\u2019audio', { onclick: () => { d.close(); resetAudio(); } }), btn('Aide et raccourcis', { onclick: () => { d.close(); helpPanel(); } }))),
       ...creditSections());
     fill();
   });
@@ -2426,27 +2426,59 @@ function remarkPanel() {
       } })), msg, out);
   });
 }
+/* ---------- Aide ---------- */
+const firstSteps = () => [
+  h('p', null, h('strong', { text: 'Pour commencer : ' }), Zik.phone && Zik.phone() ? 'choisissez Style pour obtenir une boucle, puis appuyez sur le bouton de lecture en bas à droite. Dans Batterie, touchez les cases pour ajouter ou enlever des coups.' : 'appuyez sur Lecture (ou Espace), puis cliquez les cases de la grille pour ajouter ou enlever des coups.'),
+  h('p', null, h('strong', { text: 'Motif' }), ' : une boucle de 1, 2 ou 4 mesures (A à P). ', h('strong', { text: 'Morceau' }), ' : les motifs mis bout à bout.'),
+  h('p', null, h('strong', { text: 'Swing' }), ' : retarde un coup sur deux, pour balancer. ', h('strong', { text: 'Bloquer' }), ' : garde une partie telle quelle quand vous relancez.'),
+  h('p', null, h('strong', { text: 'Partager' }), ' : un lien qui contient le morceau ; son contenu ne passe pas par le serveur.')
+];
+const SHORTCUTS = [
+  ['Partout', [
+    ['Espace', 'lecture ou arrêt'], ['Ctrl ou Cmd + Z', 'annuler'], ['Ctrl ou Cmd + Maj + Z, ou + Y', 'rétablir'], ['?', 'afficher cette aide'], ['Échap', 'fermer la fenêtre'],
+    ['Flèches, Début, Fin, Page haut et bas', 'tourner le bouton rond sélectionné']
+  ]],
+  ['Groovebox', [
+    ['Flèches', 'se déplacer dans la grille'], ['Entrée', 'allumer ou éteindre le pas'], ['1 à 9, 0', 'force du coup survolé ou sélectionné, 0 l\u2019efface'],
+    ['P, R, C', 'sur un coup : probabilité, répétition, condition'], ['P, C', 'sur une note : probabilité, condition (hors mode clavier)'],
+    ['1 à 9', 'sur la ligne des tranches : choisir la tranche'], ['Suppr, double-clic, clic droit', 'effacer la note'],
+    ['Mode clavier : rangées Q et Z', 'jouer la piste choisie'], ['Mode clavier : W et X', 'octave plus bas, plus haut']
+  ]],
+  ['Frise du morceau', [
+    ['Flèches gauche et droite, Début, Fin', 'changer de bloc, avec Maj pour en prendre plusieurs'], ['Alt + flèches gauche et droite', 'déplacer les blocs'],
+    ['Entrée', 'ouvrir le motif du bloc'], ['Ctrl ou Cmd + D', 'répéter les blocs'], ['Inser', 'insérer un bloc'], ['Suppr', 'retirer les blocs'],
+    ['Sur les mesures : flèches, Page haut et bas', 'changer de mesure'], ['Sur un point de courbe : flèches, Suppr', 'le déplacer (Maj : plus finement), le retirer']
+  ]],
+  ['Partition', [
+    ['C D E F G A B', 'écrire une note'], ['1 à 5', 'durée'], ['.', 'note pointée'], ['0 ou R', 'silence'], ['L', 'liaison'],
+    ['Flèches gauche et droite', 'note précédente ou suivante'], ['Flèches haut et bas', 'monter ou descendre la note (Maj : d\u2019un demi-ton, Ctrl : d\u2019une octave)'],
+    ['Suppr', 'effacer la note'], ['Échap', 'désélectionner']
+  ]],
+  ['Découpe', [
+    ['1 à 4, A Z E R, Q S D F, W X C V', 'jouer les pads'], ['Sur l\u2019onde : flèches, Entrée', 'choisir une tranche, l\u2019écouter'],
+    ['Sur l\u2019onde : + et -, Suppr', 'zoomer, retirer un repère']
+  ]],
+  ['Synthé', [['Rangées du bas et du haut (W et A)', 'jouer le synthé']]],
+  ['Code et Strudel (mode Avancé)', [['Ctrl ou Cmd + Entrée', 'appliquer le code'], ['Ctrl ou Cmd + Espace', 'suggestions (onglet Code)']], 'adv-only']
+];
 function helpPanel() {
-  dialog('Raccourcis clavier', body => {
-    body.append(h('ul', { class: 'list' }, [
-      ['Espace', 'lecture ou arrêt'], ['Ctrl ou Cmd + Z', 'annuler'], ['Ctrl ou Cmd + Maj + Z', 'rétablir'], ['Flèches', 'se déplacer dans la grille'],
-      ['Entrée', 'allumer ou éteindre le pas'], ['1 à 9, 0', 'force du pas survolé ou sélectionné, 0 l\u2019efface'], ['Suppr, double-clic, clic droit', 'effacer la note'],
-      ['Mode clavier : rangées Q et Z', 'jouer la piste choisie'], ['Mode clavier : W et X', 'octave plus bas, plus haut'], ['?', 'afficher cette aide']
-    ].map(([k, v]) => h('li', null, h('strong', { text: k }), h('span', { text: v })))));
+  const phone = Zik.phone && Zik.phone();
+  dialog(phone ? 'Aide' : 'Aide et raccourcis clavier', body => {
+    body.append(h('section', { id: 'helpsteps' }, h('h3', { text: 'Premiers pas' }), firstSteps()));
+    if (!phone) body.append(h('section', { id: 'helpkeys' }, h('h3', { text: 'Raccourcis clavier' }),
+      SHORTCUTS.map(([title, list, cls]) => h('div', { class: cls }, h('h4', { text: title }), h('ul', { class: 'list' },
+        list.map(([k, v]) => h('li', null, h('strong', { text: k }), h('span', { text: v }))))))));
   });
 }
 
-/* ---------- Premiers pas ---------- */
+/* ---------- Premiers pas, à la première visite ---------- */
 let intro = null;
 function showIntro() {
-  if (intro) { intro.scrollIntoView({ block: 'nearest' }); return; }
+  if (intro) return;
   const close = () => { intro.remove(); intro = null; store.set('zik.help', 'vu'); };
   intro = h('section', { class: 'panel intro', id: 'intro', 'aria-label': 'Premiers pas' },
-    h('div', null,
-      h('p', null, h('strong', { text: 'Pour commencer : ' }), Zik.phone && Zik.phone() ? 'choisissez Style pour obtenir une boucle, puis appuyez sur le bouton de lecture en bas à droite. Dans Batterie, touchez les cases pour ajouter ou enlever des coups.' : 'appuyez sur Lecture (ou Espace), puis cliquez les cases de la grille pour ajouter ou enlever des coups.'),
-      h('p', null, h('strong', { text: 'Motif' }), ' : une boucle de 1, 2 ou 4 mesures (A à P). ', h('strong', { text: 'Morceau' }), ' : les motifs mis bout à bout.'),
-      h('p', null, h('strong', { text: 'Swing' }), ' : retarde un coup sur deux, pour balancer. ', h('strong', { text: 'Bloquer' }), ' : garde une partie telle quelle quand vous relancez.'),
-      h('p', null, h('strong', { text: 'Partager' }), ' : un lien qui contient le morceau ; son contenu ne passe pas par le serveur.')),
+    h('div', null, firstSteps(),
+      h('p', { text: Zik.phone && Zik.phone() ? 'Le bouton « ? » redonne cette aide.' : 'Le bouton « ? » redonne cette aide et les raccourcis clavier.' })),
     btn('Compris', { id: 'introclose', onclick: close }));
   $('#main').prepend(intro);
 }
@@ -2517,7 +2549,7 @@ $('#undo').addEventListener('click', undo);
 $('#redo').addEventListener('click', redo);
 $('#remark').addEventListener('click', remarkPanel);
 $('#settings').addEventListener('click', settingsPanel);
-$('#help').addEventListener('click', showIntro);
+$('#help').addEventListener('click', helpPanel);
 $('#advanced').addEventListener('click', toggleAdvanced);
 if (Zik.pages) {
   Zik.pages.setup({ h, btn, dialog });
