@@ -1,3 +1,5 @@
 # Bibliothèque C liée dans l'exe : aucun redistribuable à installer.
+# x86-64-v2 (SSE4.2, processeurs d'après 2009, et l'émulation de Windows sur ARM) : arrondis en une
+# instruction, synthé nettement plus léger, mêmes résultats au bit près.
 [target.x86_64-pc-windows-msvc]
-rustflags = ["-C", "target-feature=+crt-static"]
+rustflags = ["-C", "target-feature=+crt-static", "-C", "target-cpu=x86-64-v2"]

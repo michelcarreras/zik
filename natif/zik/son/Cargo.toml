@@ -14,8 +14,12 @@ midir = "0.11"
 serde_json = "1"
 base64 = "0.22"
 log = "0.4"
+# mêmes arrondis dans les fils d'aide que dans le fil du son (déjà employé par web-audio-api)
+no_denormals = "0.3"
 
 [target.'cfg(windows)'.dependencies]
+# sans « realtime », cpal laisse le fil du son à la priorité ordinaire
+cpal = { version = "0.18", features = ["realtime"] }
 # version figée : la bibliothèque est jeune
 vst3-host = { version = "=0.12.0", default-features = false }
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_LibraryLoader", "Win32_System_Ole", "Win32_UI_HiDpi", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_LibraryLoader", "Win32_System_Ole", "Win32_System_Threading", "Win32_UI_HiDpi", "Win32_UI_WindowsAndMessaging"] }

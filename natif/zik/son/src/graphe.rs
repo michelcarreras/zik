@@ -4,6 +4,7 @@
 
 use std::collections::HashMap;
 use std::sync::mpsc::Sender;
+use std::sync::Arc;
 
 use base64::Engine as _;
 use serde_json::{json, Value};
@@ -16,6 +17,7 @@ use zik_calcul::maitre::{Niveaux, OptionsMaitre};
 use zik_calcul::synthe;
 
 use crate::notes;
+use crate::peloton::{self, Peloton};
 use crate::processeurs::{Crete, Forme, Fx, Glue, Maitre, Reglage, ReglagesFx, Saturation, Synthe, Vu};
 use crate::vst;
 
@@ -102,6 +104,8 @@ pub struct Graphe {
     sons: HashMap<u32, AudioBuffer>,
     retour: Sender<Retour>,
     pub analyseur: Option<u32>,
+    /// les synthés de ce contexte, calculés à plusieurs
+    peloton: Option<Arc<Peloton>>,
 }
 
 fn f32s(b64: &str) -> Vec<f32> {
@@ -146,7 +150,7 @@ fn options<C>(entrees: usize, processeur: C) -> AudioWorkletNodeOptions<C> {
 
 impl Graphe {
     pub fn nouveau(ctx: Contexte, sons: HashMap<u32, AudioBuffer>, retour: Sender<Retour>) -> Result<Graphe, String> {
-        let mut g = Graphe { ctx, noeuds: HashMap::new(), sons, retour, analyseur: None };
+        let mut g = Graphe { ctx, noeuds: HashMap::new(), sons, retour, analyseur: None, peloton: None };
         let sortie = avec!(&g.ctx, c => c.destination());
         g.noeuds.insert(0, Noeud::Sortie(sortie));
         Ok(g)
@@ -283,7 +287,9 @@ impl Graphe {
             }
             "zik-synth" => {
                 let o = &arg["processorOptions"];
-                let donnees = (o["params"].to_string(), o["events"].to_string(), sr);
+                let direct = matches!(self.ctx, Contexte::Direct(_));
+                let peloton = self.peloton.get_or_insert_with(|| Peloton::nouveau(direct, peloton::aides_conseillees())).clone();
+                let donnees = (o["params"].to_string(), o["events"].to_string(), sr, peloton);
                 Noeud::Synthe(AudioWorkletNode::new::<Synthe>(c, options(0, donnees)))
             }
             "zik-vst" => {

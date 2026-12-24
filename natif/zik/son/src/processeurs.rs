@@ -1,11 +1,14 @@
 //! Habille les calculs de zik-calcul en processeurs du graphe.
 
 use std::any::Any;
+use std::sync::Arc;
 
 use serde_json::Value;
 use web_audio_api::worklet::{AudioParamValues, AudioWorkletGlobalScope, AudioWorkletProcessor};
 use web_audio_api::{AudioParamDescriptor, AutomationRate};
 use zik_calcul::{effets, forme, maitre, synthe};
+
+use crate::peloton::{Case, Peloton};
 
 fn entree<'a>(inputs: &'a [&[&[f32]]]) -> (Option<&'a [f32]>, Option<&'a [f32]>) {
     let e = inputs.first().copied().unwrap_or(&[]);
@@ -14,24 +17,34 @@ fn entree<'a>(inputs: &'a [&[&[f32]]]) -> (Option<&'a [f32]>, Option<&'a [f32]>)
     (l, r)
 }
 
-pub struct Synthe(synthe::Synthe);
+/// Le synthé de calcul/, calculé avec les autres par le peloton (peloton.rs).
+pub struct Synthe {
+    case: Arc<Case>,
+    peloton: Arc<Peloton>,
+}
 impl AudioWorkletProcessor for Synthe {
-    /// réglages et notes en JSON, fréquence
-    type ProcessorOptions = (String, String, f64);
-    fn constructor((params, events, sample_rate): Self::ProcessorOptions) -> Self {
+    /// réglages et notes en JSON, fréquence, peloton du contexte
+    type ProcessorOptions = (String, String, f64, Arc<Peloton>);
+    fn constructor((params, events, sample_rate, peloton): Self::ProcessorOptions) -> Self {
         let lire = |s: &str| serde_json::from_str(s).unwrap_or(Value::Null);
-        Synthe(synthe::Synthe::nouveau(synthe::Options { params: lire(&params), events: lire(&events), sample_rate }))
+        let synthe = synthe::Synthe::nouveau(synthe::Options { params: lire(&params), events: lire(&events), sample_rate });
+        Synthe { case: Case::nouvelle(synthe), peloton }
     }
     fn process<'a, 'b>(&mut self, _inputs: &'b [&'a [&'a [f32]]], outputs: &'b mut [&'a mut [&'a mut [f32]]], _p: AudioParamValues<'b>, scope: &'b AudioWorkletGlobalScope) -> bool {
         if let Some([l, r, ..]) = outputs.first_mut().map(|o| &mut **o) {
-            self.0.traiter(scope.current_frame, l, r);
+            self.peloton.tirer(&self.case, scope.current_frame, l, r);
         }
         true
     }
     fn onmessage(&mut self, msg: &mut dyn Any) {
         if let Some(m) = msg.downcast_ref::<synthe::Message>() {
-            self.0.message(m);
+            self.case.synthe().message(m);
         }
+    }
+}
+impl Drop for Synthe {
+    fn drop(&mut self) {
+        self.case.abandonner();
     }
 }
 

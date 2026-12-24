@@ -45,6 +45,7 @@ fn blamp(a: f64) -> f64 {
 }
 
 /// forme d'onde à la phase p, avec correction anti-repliement
+#[inline(always)]
 fn onde(kind: u8, p: f64, dt: f64, pw: f64) -> f64 {
     match kind {
         0 => {
@@ -109,18 +110,59 @@ fn onde_fm(kind: u8, q: f64, dt: f64, pw: f64) -> f64 {
     }
 }
 
-fn osc(kind: u8, l: &mut [f64], r: &mut [f64], mut p: f64, mut dt: f64, ddt: f64, gl: f64, gr: f64, pw: f64) -> f64 {
-    for i in 0..l.len() {
-        dt += ddt;
-        p += dt;
-        if p >= 1.0 {
-            p -= 1.0;
+/// Un groupe de N oscillateurs de même forme, calculés ensemble : le processeur les mène de front au
+/// lieu d'attendre chaque phase. Les sommes se font dans le même ordre qu'un par un : même son au bit près.
+#[inline(always)]
+#[allow(clippy::too_many_arguments)]
+fn groupe<const K: u8, const N: usize>(l: &mut [f64], r: &mut [f64], ph: &mut [f64], dt: &[f64], ddt: &[f64], gl: &[f64], gr: &[f64], pw: f64) {
+    let mut p: [f64; N] = std::array::from_fn(|u| ph[u]);
+    let mut d: [f64; N] = std::array::from_fn(|u| dt[u]);
+    let dd: [f64; N] = std::array::from_fn(|u| ddt[u]);
+    let gl: [f64; N] = std::array::from_fn(|u| gl[u]);
+    let gr: [f64; N] = std::array::from_fn(|u| gr[u]);
+    for (a, b) in l.iter_mut().zip(r.iter_mut()) {
+        let (mut x, mut z) = (*a, *b);
+        for u in 0..N {
+            d[u] += dd[u];
+            p[u] += d[u];
+            if p[u] >= 1.0 {
+                p[u] -= 1.0;
+            }
+            let y = onde(K, p[u], d[u], pw);
+            x += y * gl[u];
+            z += y * gr[u];
         }
-        let y = onde(kind, p, dt, pw);
-        l[i] += y * gl;
-        r[i] += y * gr;
+        *a = x;
+        *b = z;
     }
-    p
+    ph[..N].copy_from_slice(&p);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn banc<const K: u8>(l: &mut [f64], r: &mut [f64], ph: &mut [f64], dt: &[f64], ddt: &[f64], gl: &[f64], gr: &[f64], pw: f64) {
+    let n = ph.len();
+    let mut u = 0;
+    while n - u >= 4 {
+        groupe::<K, 4>(l, r, &mut ph[u..], &dt[u..], &ddt[u..], &gl[u..], &gr[u..], pw);
+        u += 4;
+    }
+    match n - u {
+        3 => groupe::<K, 3>(l, r, &mut ph[u..], &dt[u..], &ddt[u..], &gl[u..], &gr[u..], pw),
+        2 => groupe::<K, 2>(l, r, &mut ph[u..], &dt[u..], &ddt[u..], &gl[u..], &gr[u..], pw),
+        1 => groupe::<K, 1>(l, r, &mut ph[u..], &dt[u..], &ddt[u..], &gl[u..], &gr[u..], pw),
+        _ => {}
+    }
+}
+
+/// Les oscillateurs d'un même timbre (un par voix d'unisson).
+#[allow(clippy::too_many_arguments)]
+fn oscs(kind: u8, l: &mut [f64], r: &mut [f64], ph: &mut [f64], dt: &[f64], ddt: &[f64], gl: &[f64], gr: &[f64], pw: f64) {
+    match kind {
+        0 => banc::<0>(l, r, ph, dt, ddt, gl, gr, pw),
+        1 => banc::<1>(l, r, ph, dt, ddt, gl, gr, pw),
+        2 => banc::<2>(l, r, ph, dt, ddt, gl, gr, pw),
+        _ => banc::<3>(l, r, ph, dt, ddt, gl, gr, pw),
+    }
 }
 
 fn decimateur() -> &'static [f64; 12] {
@@ -308,6 +350,11 @@ impl Synthe {
             t: Box::new(Tampons { ol: [0.0; 32], or: [0.0; 32], modu: [0.0; 32], bl: [0.0; 78], br: [0.0; 78], ua: [0.0; 7], ul: [0.0; 7], ur: [0.0; 7] }),
             tail: 0, c: Bloc::default(), sm, sr: o.sample_rate,
         }
+    }
+
+    /// Ordre de grandeur du travail du prochain bloc : voix actives fois voix d'unisson.
+    pub fn charge(&self) -> usize {
+        self.voix.iter().filter(|v| v.active).count() * self.p.unisson()
     }
 
     pub fn message(&mut self, m: &Message) {
@@ -585,7 +632,12 @@ impl Synthe {
                         ph -= 1.0;
                     }
                     let mut w = ph + t.modu[i] * depth;
-                    w -= w.floor();
+                    // w - w.floor(), sans appeler la bibliothèque mathématique
+                    let mut e = w as i64 as f64;
+                    if e > w {
+                        e -= 1.0;
+                    }
+                    w -= e;
                     let y = onde_fm(t1, w, dp, pw) * g1 + t.modu[i] * g2;
                     t.ol[i] += y * pl;
                     t.or[i] += y * pr;
@@ -597,17 +649,23 @@ impl Synthe {
                 if gain <= 0.0005 {
                     continue;
                 }
+                let (mut dt, mut ddt, mut gl, mut gr) = ([0.0; MAXUNI], [0.0; MAXUNI], [0.0; MAXUNI], [0.0; MAXUNI]);
                 for u in 0..uni {
-                    let a = (dt_old * t.ua[u] * ratio).min(0.22);
-                    let d = ((dt_new * t.ua[u] * ratio).min(0.22) - a) / n2f;
-                    ph[u] = osc(kind, &mut t.ol[..n2], &mut t.or[..n2], ph[u], a, d, gain * t.ul[u], gain * t.ur[u], pw);
+                    dt[u] = (dt_old * t.ua[u] * ratio).min(0.22);
+                    ddt[u] = ((dt_new * t.ua[u] * ratio).min(0.22) - dt[u]) / n2f;
+                    gl[u] = gain * t.ul[u];
+                    gr[u] = gain * t.ur[u];
                 }
+                oscs(kind, &mut t.ol[..n2], &mut t.or[..n2], &mut ph[..uni], &dt, &ddt, &gl, &gr, pw);
             }
         }
         if sm.sub > 0.001 {
             let a = dt_old * 0.5;
             let d = (dt_new - dt_old) * 0.5 / n2f;
-            v.sph = osc(3, &mut t.ol[..n2], &mut t.or[..n2], v.sph, a, d, sm.sub * 0.9, sm.sub * 0.9, 0.5);
+            let g = [sm.sub * 0.9];
+            let mut ph = [v.sph];
+            oscs(3, &mut t.ol[..n2], &mut t.or[..n2], &mut ph, &[a], &[d], &g, &g, 0.5);
+            v.sph = ph[0];
         }
         if sm.noise > 0.001 {
             let gn = sm.noise * 0.7;
@@ -676,12 +734,11 @@ impl Synthe {
         v.kill = kill;
 
         if stereo {
-            echelle(&t.ol, &mut t.bl, offset, n2, g0, dg, k, in_g, &t.modu, &mut v.sl, 1.5);
-            echelle(&t.or, &mut t.br, offset, n2, g0, dg, k, in_g, &t.modu, &mut v.sr, 1.5);
+            echelles(&t.ol, &t.or, &mut t.bl, &mut t.br, offset, n2, g0, dg, k, in_g, &t.modu, &mut v.sl, &mut v.sr);
         } else {
             // voix mono : la même sortie dans les deux canaux
             let mut sortie = [0.0; HB_N - 1 + CTRL * 2];
-            echelle(&t.ol, &mut sortie, offset, n2, g0, dg, k, in_g, &t.modu, &mut v.sl, 1.0);
+            echelle(&t.ol, &mut sortie, offset, n2, g0, dg, k, in_g, &t.modu, &mut v.sl);
             for i in offset..offset + n2 {
                 t.bl[i] += sortie[i];
                 t.br[i] += sortie[i];
@@ -786,28 +843,24 @@ fn relacher(v: &mut Voix) {
     v.key = None;
 }
 
-/// filtre en échelle 4 pôles ZDF, saturation dans la boucle
+/// filtre en échelle 4 pôles ZDF, saturation dans la boucle (voix mono)
 #[allow(clippy::too_many_arguments)]
-fn echelle(inp: &[f64], bus: &mut [f64], off: usize, n2: usize, mut g: f64, dg: f64, k: f64, in_g: f64, env: &[f64], s: &mut [f64; 4], borne: f64) {
+fn echelle(inp: &[f64], bus: &mut [f64], off: usize, n2: usize, mut g: f64, dg: f64, k: f64, in_g: f64, env: &[f64], s: &mut [f64; 4]) {
     let [mut s1, mut s2, mut s3, mut s4] = *s;
     let mut q = 1.0 / (1.0 + k * g * g * g * g);
     let ge = g + dg * n2 as f64;
     let dq = (1.0 / (1.0 + k * ge * ge * ge * ge) - q) / n2 as f64;
+    let (inp, env, bus) = (&inp[..n2], &env[..n2], &mut bus[off..off + n2]);
     for i in 0..n2 {
         g += dg;
         q += dq;
         let mut u = (inp[i] * in_g - k * (((s1 * g + s2) * g + s3) * g + s4) * (1.0 - g)) * q;
         // en mono, au-delà de la borne la valeur est 1 (comme ladder) ; en stéréo, ladder2 borne puis courbe
-        if borne == 1.0 {
-            if u > 1.5 {
-                u = 1.0;
-            } else if u < -1.5 {
-                u = -1.0;
-            } else {
-                u -= u * u * u * (4.0 / 27.0);
-            }
+        if u > 1.5 {
+            u = 1.0;
+        } else if u < -1.5 {
+            u = -1.0;
         } else {
-            u = u.clamp(-1.5, 1.5);
             u -= u * u * u * (4.0 / 27.0);
         }
         let mut w = (u - s1) * g;
@@ -822,7 +875,7 @@ fn echelle(inp: &[f64], bus: &mut [f64], off: usize, n2: usize, mut g: f64, dg: 
         w = (y3 - s4) * g;
         let y4 = w + s4;
         s4 = y4 + w;
-        bus[off + i] += y4 * env[i];
+        bus[i] += y4 * env[i];
     }
     if !(s4 > 1e-18 || s4 < -1e-18) {
         s4 = 0.0;
@@ -831,6 +884,46 @@ fn echelle(inp: &[f64], bus: &mut [f64], off: usize, n2: usize, mut g: f64, dg: 
         s1 = 0.0;
     }
     *s = [s1, s2, s3, s4];
+}
+
+/// Le même en stéréo : gauche et droite partagent le réglage, les calculer ensemble coûte à peu près un canal.
+#[allow(clippy::too_many_arguments)]
+fn echelles(il: &[f64], ir: &[f64], bl: &mut [f64], br: &mut [f64], off: usize, n2: usize, mut g: f64, dg: f64, k: f64, in_g: f64, env: &[f64], sl: &mut [f64; 4], sr: &mut [f64; 4]) {
+    let mut s: [[f64; 2]; 4] = std::array::from_fn(|j| [sl[j], sr[j]]);
+    let mut q = 1.0 / (1.0 + k * g * g * g * g);
+    let ge = g + dg * n2 as f64;
+    let dq = (1.0 / (1.0 + k * ge * ge * ge * ge) - q) / n2 as f64;
+    let (il, ir, env) = (&il[..n2], &ir[..n2], &env[..n2]);
+    let (bl, br) = (&mut bl[off..off + n2], &mut br[off..off + n2]);
+    for i in 0..n2 {
+        g += dg;
+        q += dq;
+        let x = [il[i], ir[i]];
+        let mut y = [0.0; 2];
+        for c in 0..2 {
+            let mut u = (x[c] * in_g - k * (((s[0][c] * g + s[1][c]) * g + s[2][c]) * g + s[3][c]) * (1.0 - g)) * q;
+            u = u.clamp(-1.5, 1.5);
+            u -= u * u * u * (4.0 / 27.0);
+            let mut v = u;
+            for etage in &mut s {
+                let w = (v - etage[c]) * g;
+                v = w + etage[c];
+                etage[c] = v + w;
+            }
+            y[c] = v;
+        }
+        bl[i] += y[0] * env[i];
+        br[i] += y[1] * env[i];
+    }
+    for (j, etat) in [sl, sr].into_iter().enumerate() {
+        *etat = std::array::from_fn(|i| s[i][j]);
+        if !(etat[3] > 1e-18 || etat[3] < -1e-18) {
+            etat[3] = 0.0;
+        }
+        if !(etat[0] > 1e-18 || etat[0] < -1e-18) {
+            etat[0] = 0.0;
+        }
+    }
 }
 
 fn decimer(bus: &mut [f64], out: &mut [f32]) {

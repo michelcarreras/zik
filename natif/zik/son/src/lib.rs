@@ -5,6 +5,7 @@ mod graphe;
 mod materiel;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod notes;
+mod peloton;
 mod processeurs;
 mod vst;
 
