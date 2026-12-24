@@ -4,12 +4,14 @@
 // Essai : node tests/U-contact.js
 
 ini_set('display_errors', '0');
+header_remove('X-Powered-By');
 
 const ORIGINE = 'https://zik.tarkalys.com';
 const EXPEDITEUR = 'zik@tarkalys.com';   // adresse fixe du domaine, jamais celle du visiteur
 const DELAI_MIN = 3;                     // secondes entre l'ouverture du formulaire et l'envoi
 const DELAI_MAX = 86400;
 const PAR_VISITEUR = 5;                  // messages par heure
+const PAR_VISITEUR_JOUR = 10;            // messages par jour : un seul visiteur ne prend pas tout le quota
 const EN_TOUT = 30;                      // messages par jour, tous visiteurs confondus
 
 function repond($code, $ok, $message = '', $plus = array())
@@ -27,6 +29,16 @@ function champ($nom)
     return isset($_POST[$nom]) && is_string($_POST[$nom]) ? $_POST[$nom] : '';
 }
 
+/* Qui compter : l'adresse IPv4, ou le bloc /64 en IPv6 (un abonné y change d'adresse à volonté). */
+function visiteur($ip)
+{
+    $b = @inet_pton($ip);
+    if ($b === false || strlen($b) !== 16 || substr($b, 0, 12) === str_repeat("\0", 10) . "\xff\xff") {
+        return $ip;
+    }
+    return bin2hex(substr($b, 0, 8)) . '/64';
+}
+
 /* Compte l'envoi s'il reste de la place. L'adresse IP n'est jamais écrite : seulement une empreinte
    qui dépend de la clé secrète, oubliée après un jour. Renvoie true, false (trop) ou null (fichier impossible). */
 function compter($fichier, $cle)
@@ -36,19 +48,21 @@ function compter($fichier, $cle)
         return null;
     }
     $maintenant = time();
-    $qui = hash_hmac('sha256', isset($_SERVER['REMOTE_ADDR']) ? $_SERVER['REMOTE_ADDR'] : '', $cle);
+    $qui = hash_hmac('sha256', visiteur(isset($_SERVER['REMOTE_ADDR']) ? $_SERVER['REMOTE_ADDR'] : ''), $cle);
     $liste = json_decode((string) stream_get_contents($f), true);
     $garde = array();
     $miens = 0;
+    $miensJour = 0;
     foreach (is_array($liste) ? $liste : array() as $e) {
-        if (is_array($e) && count($e) === 2 && $maintenant - $e[1] < 86400) {
+        if (is_array($e) && isset($e[0], $e[1]) && is_string($e[0]) && is_int($e[1]) && $maintenant - $e[1] < 86400) {
             $garde[] = $e;
-            if ($e[0] === $qui && $maintenant - $e[1] < 3600) {
-                $miens++;
+            if ($e[0] === $qui) {
+                $miensJour++;
+                $miens += $maintenant - $e[1] < 3600 ? 1 : 0;
             }
         }
     }
-    $libre = $miens < PAR_VISITEUR && count($garde) < EN_TOUT;
+    $libre = $miens < PAR_VISITEUR && $miensJour < PAR_VISITEUR_JOUR && count($garde) < EN_TOUT;
     if ($libre) {
         $garde[] = array($qui, $maintenant);
     }

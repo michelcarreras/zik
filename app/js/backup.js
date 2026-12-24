@@ -190,6 +190,9 @@
       try { info.projects.push({ name, date: x.date > 0 && x.date < 1e14 ? x.date : info.date, data: project(x.data) }); }
       catch (e) { info.rejected.push('Projet « ' + name + ' » : illisible.'); }
     }
+    /* bombe de décompression : le total annoncé est borné avant de rien décompresser (collect() ne le dépasse jamais) */
+    const announced = data.sounds.reduce((n, s) => n + (s && Number.isInteger(s.size) && s.size > 0 ? Math.min(s.size, lib.MAX_BYTES) : 0), 0);
+    if (announced > LIMITS.file) throw fail('Sauvegarde refusée : ses sons pèsent trop lourd une fois décompressés (' + mo(LIMITS.file) + ' au plus). Rien n’a été restauré.');
     const seen = new Set();
     for (let i = 0; i < data.sounds.length; i++) {
       const s = data.sounds[i], name = text(s && s.name, 80) || 'Son sans nom';

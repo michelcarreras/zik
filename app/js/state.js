@@ -364,7 +364,8 @@
   const oneOf = (x, list, def) => (list.includes(x) ? x : def);
   const str = (x, max, def) => (typeof x === 'string' ? x.slice(0, max) : def);
   const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
-  const BAD_KEYS = ['__proto__', 'constructor', 'prototype'];
+  /* jamais un nom hérité d'Object (toString, valueOf…) : il serait trouvé dans n'importe quelle table */
+  const BAD_KEYS = Object.getOwnPropertyNames(Object.prototype).concat('prototype');
   const id = (x, def) => (typeof x === 'string' && ID_RE.test(x) && !BAD_KEYS.includes(x) ? x : def);
 
   function ref(x) {

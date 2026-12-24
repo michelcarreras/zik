@@ -54,6 +54,7 @@ Ailleurs : `app/style.css`, `app/themes.css` (thèmes de couleur, variables seul
 - Motifs, frise, automation, métronome, pistes séparées, anciens projets : `R-song.js` (filtre possible ; ne pas réenregistrer `tests/fixtures/`).
 - En-têtes et CSP de `deploy/.htaccess` : `T-headers.js`, après `tools/pack.py` (avec une adresse en argument : contre un vrai Apache). Toute nouvelle source (réseau, police, Worker) doit y passer.
 - Mode avancé, liens du bas : `V-avance.js`. Formulaire, PHP et envoi : `U-contact.js` (demande `php-cli`, après `tools/pack.py`).
+- Sécurité (fichiers piégés, serveur, formulaire) : `W-securite.js`.
 - Sons : `A-check.py` (acoustiques), `B-check.py` (électroniques), `J-packs.py` (après `tools/pack.py`). Hébergement en iframe et CSP : `I-sandbox.js`.
 
 Dans les essais d'interface, attendre un élément ou un focus posé en différé (`waitFor`) au lieu de le compter aussitôt.

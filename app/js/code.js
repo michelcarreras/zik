@@ -522,7 +522,7 @@
     const ordered = all.filter(p => p.role === role).concat(all.filter(p => p.role !== role));
     let p = ordered.find(x => slug(x.id) === s || slug(x.name) === s);
     if (p) return p;
-    for (const key of ALIASES[s] || []) {
+    for (const key of own(ALIASES, s) ? ALIASES[s] : []) {
       const re = new RegExp(key.length < 4 ? `(^|-)${key}($|-)` : key);
       p = ordered.find(x => x.role === role && (re.test(slug(x.id)) || re.test(slug(x.name))));
       if (p) return p;

@@ -17,9 +17,14 @@ concurrency:
 
 jobs:
   envoi:
+    # un lancement à la main depuis une autre branche n'envoie rien
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      # épinglée sur son empreinte (v4.4.0) : une étiquette peut être déplacée
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
       - name: Préparer le site
         run: |
           python3 tools/pack.py
@@ -35,4 +40,5 @@ jobs:
           FTP_SERVER: ${{ secrets.FTP_SERVER }}
           FTP_USER: ${{ secrets.FTP_USER }}
           LFTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          SFTP_KNOWN_HOSTS: ${{ secrets.SFTP_KNOWN_HOSTS }}
         run: bash deploy/envoyer.sh

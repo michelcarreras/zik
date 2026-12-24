@@ -37,7 +37,7 @@ L'organisation du code est décrite dans `ARCHITECTURE.md`.
 
 ## Mise en ligne
 
-Chaque envoi sur `main` qui touche le site déclenche `.github/workflows/mise-en-ligne.yml`, qui dépose `dist/` dans le dossier `zik` de l'hébergement. Secrets du dépôt : `FTP_SERVER`, `FTP_USER`, `FTP_PASSWORD` et `CONTACT_EMAIL` (adresse qui reçoit le formulaire de contact). Rien n'est supprimé sur le serveur.
+Chaque envoi sur `main` qui touche le site déclenche `.github/workflows/mise-en-ligne.yml`, qui dépose `dist/` dans le dossier `zik` de l'hébergement. Secrets du dépôt : `FTP_SERVER`, `FTP_USER`, `FTP_PASSWORD` et `CONTACT_EMAIL` (adresse qui reçoit le formulaire de contact). Facultatif mais conseillé : `SFTP_KNOWN_HOSTS` (ligne au format `known_hosts`), pour vérifier l'identité du serveur en SFTP. Rien n'est supprimé sur le serveur.
 
 Le formulaire de contact est un petit script PHP (`deploy/contact.php`, copié dans `dist/` par `tools/pack.py`). L'adresse de réception est écrite au déploiement dans un fichier que le serveur ne sert pas ; elle n'est jamais dans le dépôt.
 

@@ -242,7 +242,7 @@
   const REF = /^user:[a-z0-9]{4,32}$/;
   /* copie vérifiée d'une définition (fichier de projet importé), ou null */
   function checkDef(d) {
-    if (!d || typeof d !== 'object' || typeof d.name !== 'string' || d.name.length > 80) return null;
+    if (!d || typeof d !== 'object' || typeof d.id !== 'string' || typeof d.name !== 'string' || d.name.length > 80) return null;
     if (d.type === 'kit') {
       if (!/^uk-[a-z0-9]{4,32}$/.test(d.id) || !d.voices || typeof d.voices !== 'object') return null;
       const voices = {};
