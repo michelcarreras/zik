@@ -28,6 +28,7 @@ Studio de musique dans le navigateur, affiché « Zik byMdS » (le dépôt, les 
 - `strudel-run.js`, `strudel-play.js`, `tab-strudel.js`, `strudel-examples.js` : interprète, son, éditeur, exemples Strudel.
 - `score.js` / `tab-score.js` : logique de la partition / onglet Partition.
 - `midi.js` : clavier MIDI.
+- `mesure.js` + `deploy/stats.php` : statistiques anonymes (totaux par jour : visites, temps passé), sans accord préalable mais avec opposition dans les mentions ; aucune IP gardée ; `zik.mesure` (opposition) reste hors de la sauvegarde complète. Essai `tests/Y-stats.js` ; toute nouvelle donnée collectée doit être dite dans les mentions (`pages.js`) et le README.
 - `pages.js` : mentions légales et formulaire de contact (liens en bas à gauche) ; crédits : `creditSections` dans `ui.js`.
 - Mode « Avancé » (interrupteur en haut à droite, `zik.avance`, désactivé par défaut) : ne fait que montrer l'onglet Code et la vue Câbles (classe `avance` sur `<html>`, classes `adv-only` et `simple-only`). Il ne doit jamais changer le son ni les exports.
 - `arrange.js` (+ `app/arrange.css`) : frise du morceau et courbes d'automation ; motifs et courbes (logique) : `Zik.song` dans `state.js`.

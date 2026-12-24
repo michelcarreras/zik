@@ -8,8 +8,8 @@ RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
 <IfModule mod_autoindex.c>
 Options -Indexes
 </IfModule>
-# Réglages et compteur du formulaire de contact : jamais servis
-<FilesMatch "^contact-(config\.php|debit\.dat)$">
+# Réglages, compteur du formulaire de contact et données des visites : jamais servis
+<FilesMatch "^(contact-(config\.php|debit\.dat)|stats-(totaux|debit|acces)\.dat)$">
 <IfModule mod_authz_core.c>
 Require all denied
 </IfModule>

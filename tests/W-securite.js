@@ -257,10 +257,10 @@ async function apache() {
   fs.mkdirSync(path.join(www, 'sous'), { recursive: true });
   fs.chmodSync(tmp, 0o755);
   fs.copyFileSync(path.join(ROOT, 'deploy', '.htaccess'), path.join(www, '.htaccess'));
-  const hidden = ['contact-config.php', 'contact-debit.dat', '.ovhconfig', '.env', '.htaccess', 'sous/contact-config.php', 'contact-config.php/x'];
+  const hidden = ['contact-config.php', 'contact-debit.dat', 'stats-totaux.dat', 'stats-debit.dat', 'stats-acces.dat', 'sous/stats-totaux.dat', '.ovhconfig', '.env', '.htaccess', 'sous/contact-config.php', 'contact-config.php/x'];
   fs.mkdirSync(path.join(www, '.well-known', 'acme-challenge'), { recursive: true });
   fs.writeFileSync(path.join(www, '.well-known', 'acme-challenge', 'x'), 'x');
-  for (const f of ['contact-config.php', 'contact-debit.dat', '.ovhconfig', '.env', 'sous/contact-config.php', 'index.html', 'contact.php']) fs.writeFileSync(path.join(www, f), 'x');
+  for (const f of ['contact-config.php', 'contact-debit.dat', 'stats-totaux.dat', 'stats-debit.dat', 'stats-acces.dat', 'sous/stats-totaux.dat', '.ovhconfig', '.env', 'sous/contact-config.php', 'index.html', 'contact.php', 'stats.php']) fs.writeFileSync(path.join(www, f), 'x');
   const mods = ['mpm_event', 'authz_core', 'rewrite', 'headers', 'mime', 'autoindex', 'dir'];
   fs.writeFileSync(conf, mods.map(m => `LoadModule ${m}_module /usr/lib/apache2/modules/mod_${m}.so`).join('\n') + `
 ServerName 127.0.0.1
@@ -283,7 +283,7 @@ Require all granted
   /* sans HTTPS ici : 301 veut dire « serait servi », 403 « refusé » */
   check(r && r.code === 301 && /^https:/.test(r.headers.location), 'Apache : HTTP renvoyé vers HTTPS', r && r.code);
   for (const f of hidden) { const x = await get(f); check(x.code === 403 || x.code === 404, 'Apache : ' + f + ' n’est pas servi', x.code); }
-  check((await get('contact.php')).code === 301 && (await get('.well-known/acme-challenge/x')).code !== 403, 'Apache : le reste et .well-known restent accessibles');
+  check((await get('contact.php')).code === 301 && (await get('stats.php')).code === 301 && (await get('.well-known/acme-challenge/x')).code !== 403, 'Apache : le reste et .well-known restent accessibles');
   check(/frame-ancestors 'none'/.test(r.headers['content-security-policy']) && r.headers['x-content-type-options'] === 'nosniff', 'Apache : en-têtes posés');
 }
 

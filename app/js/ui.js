@@ -2476,6 +2476,7 @@ if (Zik.pages) {
   Zik.pages.setup({ h, btn, dialog });
   $('#lk-legal').addEventListener('click', Zik.pages.mentions);
   $('#lk-contact').addEventListener('click', Zik.pages.contact);
+  if (Zik.mesure) Zik.mesure.init();
 }
 $('#lk-credits').addEventListener('click', creditsPanel);
 if (Zik.strudel) Zik.strudel.on(ev => { if (ev.type === 'state') strudelNote(); });
