@@ -16,6 +16,7 @@ Studio de musique dans le navigateur, affiché « Zik byMdS » (le dépôt, les 
 - `generator.js` : générateur de boucles par style.
 - `engine.js` : moteur audio, séquenceur, rendu hors ligne.
 - `worklets.js` : synthé `zik-synth`, compresseur, limiteur.
+- `perf.js` : qualité du son (`zik.qualite` : Automatique, Léger, Complet) et proposition quand le son accroche (`zik.qualite.non`). Léger ne touche qu'à la lecture (32 kHz, gros tampon, pas de suréchantillonnage ni d'élargisseur, 5 voix, unisson 3, réverbe 1,6 s, écran moins redessiné) ; `render` (exports) reste en pleine qualité et Complet ne doit pas changer d'un nœud. Essai `tests/AB-leger.js` (compare à `HEAD`).
 - `export.js` : fichiers WAV et MIDI.
 - `library.js` : sons de l'utilisateur (IndexedDB, `.zikpack`), banques et définitions des kits et instruments.
 - `backup.js` : « Tout sauvegarder » / « Tout restaurer » (Réglages). Toute nouvelle donnée persistante doit y entrer (liste `SETTINGS` ou contenu).

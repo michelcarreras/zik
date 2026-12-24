@@ -449,7 +449,7 @@ function frame() {
       if (pos && pos.playing !== false) showPosition(pos);
     }
   } catch (e) { console.warn(e); }
-  if (playing() || level > 0.002) requestAnimationFrame(frame);
+  if (playing() || level > 0.002) { if (Zik.perf) Zik.perf.next(frame); else requestAnimationFrame(frame); }
   else { loopOn = false; meterCtx().clearRect(0, 0, 96, 20); renderTransport(); clearHead(); }
 }
 function showPosition(pos) {
@@ -2200,11 +2200,13 @@ const app = {
   get engine() { return engine; }, history, ensureAudio, toast, confirm: confirmBox, goTo, save,
   resample: slot => resampleDialog(slot), renderLoop: resample, importSounds: () => Zik.importUI.open()
 };
+if (Zik.perf) Zik.perf.setup({ h, btn, engine: () => engine, restart: () => resetAudio() });
 /* Sauvegarde complète : après une restauration, ce qui peut suivre tout de suite le fait (le reste au rechargement). */
 if (Zik.backup) Zik.backup.setup({
   h, btn, dialog, toast, save, current: () => P(),
   apply(s) {
     applyTheme();
+    if (s['zik.qualite'] && Zik.perf) Zik.perf.apply();
     if (s['zik.avance']) setAdvanced(s['zik.avance'] === '1', false);
     try {
       if (s['zik.metro']) { Object.assign(metro, JSON.parse(s['zik.metro'])); applyMetro(); }
@@ -2394,6 +2396,7 @@ function settingsPanel() {
       Zik.midi && Zik.midi.panel(() => d.close()),
       h('section', { id: 'appearance' }, h('h3', { text: 'Apparence' }), h('div', { class: 'row' }, h('label', { class: 'lbl', for: 'theme', text: 'Clair ou sombre' }), theme),
         h('span', { class: 'lbl', text: 'Couleurs' }), skins),
+      Zik.perf && Zik.perf.panel(),
       h('section', null, h('h3', { text: 'Audio' }), h('p', { text: latency }),
         h('div', { class: 'row' }, btn('Relancer l\u2019audio', { onclick: () => { d.close(); resetAudio(); } }), btn('Raccourcis clavier', { onclick: () => { d.close(); helpPanel(); } }), btn('Premiers pas', { onclick: () => { d.close(); showIntro(); } }))),
       ...creditSections());

@@ -389,3 +389,6 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
 .contact textarea{min-height:140px}
 /* champ piège : hors de vue et hors du clavier */
 .contact .piege{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
+
+/* proposition du mode Léger (perf.js) */
+.perf-offre { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 30; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center; max-width: calc(100% - 24px); width: max-content; }

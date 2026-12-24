@@ -295,7 +295,8 @@
     }
     var path = ref.replace(/^file:/, ''), name = path.split('/').pop();
     var cached = app.engine.buffer && app.engine.buffer(ref);
-    if (cached) return Promise.resolve({ buf: cached, name: name });
+    /* en mode Léger le moteur décode à 32 kHz : ce qui sera coupé et enregistré repart du fichier */
+    if (cached && !app.engine.light) return Promise.resolve({ buf: cached, name: name });
     return app.engine.readSample(path).then(function (ab) {
       if (!ab) throw new Error('Son introuvable : ' + name);
       return ab;

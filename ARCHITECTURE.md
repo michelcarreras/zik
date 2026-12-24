@@ -258,6 +258,9 @@ Un `.zip` sans compression : `sauvegarde.json` (`{app:'zik', type:'sauvegarde', 
 
 La restauration n'écrase aucun projet ni son : sons identiques réutilisés (octets comparés), identifiants pris remplacés et références recâblées, noms pris suivis de « (restauré) », travail en cours ajouté comme projet. Les réglages (`localStorage`) sont remplacés. Ordre d'écriture : sons, kits, projets, réglages ; chaque échec est nommé dans le bilan.
 
+## Mode Léger (`app/js/perf.js`, `Zik.perf`)
+Choix `zik.qualite` (`auto` par défaut : Léger sur téléphone). Le moteur le lit à `init()` (`engine.light`) ; changer de mode relance le contexte audio. Réglages dans `Zik.perf.LIGHT`. Le graphe hors ligne n'est jamais léger : exports et pistes séparées ne dépendent pas du mode. La découpe redécode ses fichiers à 44,1 kHz avant d'enregistrer un son. En automatique sur ordinateur, trois signes en 12 s (sous-alimentations comptées par le navigateur, horloge audio en retard, `engine.late`) font proposer Léger.
+
 ## Mode avancé, pages et formulaire de contact
 
 - `ui.js` : `setAdvanced` pose la classe `avance` sur `<html>`, émet `zik:avance` sur `window` et mémorise `zik.avance` (repris par la sauvegarde complète). En mode simple, `style.css` cache `#tabbtn-code`, `[data-view="cables"]` et `.adv-only` ; le synthé montre la façade sans oublier la vue mémorisée ; un bandeau `#strudelnote` signale un code Strudel encore appliqué.

@@ -35,6 +35,8 @@
     'zik.help': among('vu'),
     'zik.auto': among('0', '1'),
     'zik.avance': among('0', '1'),
+    'zik.qualite': among('auto', 'leger', 'complet'),
+    'zik.qualite.non': among('1'),
     'zik.synthview': raw => (word(raw) ? raw : null),
     'zik.miditarget': raw => (word(raw) ? raw : null),
     'zik.midimap': raw => {
