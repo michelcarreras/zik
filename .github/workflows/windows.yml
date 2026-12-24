@@ -4,7 +4,7 @@ name: zik-windows
 
 on:
   push:
-    branches: [claude/project-thread-nqqfgb]
+    branches: [claude/project-thread-32lcoo]
     paths: ['natif/zik/**', 'app/**', '.github/workflows/windows.yml']
   workflow_dispatch:
 
@@ -58,8 +58,30 @@ jobs:
         timeout-minutes: 6
         uses: LABSN/sound-ci-helpers@19599c3a177e6420c061a473b5aa63d1bc73c925 # v1.0.6
 
+      - name: Installer Surge XT et Dexed (publications officielles, empreintes vérifiées)
+        working-directory: .
+        run: |
+          $vst3 = "$env:CommonProgramFiles\VST3"
+          $plugins = @(
+            @{ nom = 'surge'; url = 'https://github.com/surge-synthesizer/releases-xt/releases/download/1.3.4/surge-xt-win64-1.3.4-pluginsonly.zip'
+               sha = '564e162c560af07ad4ed47fe1bfcd827cf97a575de30d06c48249aad2e7c35e6' },
+            @{ nom = 'dexed'; url = 'https://github.com/asb2m10/dexed/releases/download/v1.1.1/Dexed-1.1.1-win.zip'
+               sha = '567eabcfd15674aaae51ca8cbe30b003c6562aeb18ee5bef1f86249cbb3e319c' })
+          New-Item -ItemType Directory -Force "$vst3" | Out-Null
+          foreach ($p in $plugins) {
+            $zip = "$env:RUNNER_TEMP\$($p.nom).zip"
+            Invoke-WebRequest $p.url -OutFile $zip
+            $lu = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+            if ($lu -ne $p.sha) { Write-Error "Empreinte inattendue pour $($p.nom) : $lu"; exit 1 }
+            Expand-Archive $zip "$env:RUNNER_TEMP\$($p.nom)" -Force
+            Get-ChildItem "$env:RUNNER_TEMP\$($p.nom)" -Recurse -Filter *.vst3 | Where-Object { $_.Parent.Name -ne 'x86_64-win' -or $p.nom -eq 'dexed' } |
+              Where-Object { $_.PSIsContainer } | ForEach-Object { Copy-Item $_.FullName "$vst3" -Recurse -Force }
+          }
+          Set-Content "$vst3\Faux.vst3" "ceci n'est pas un VST"
+          Get-ChildItem "$vst3"
+
       - name: Essayer
-        timeout-minutes: 8
+        timeout-minutes: 15
         working-directory: natif/zik/essai
         run: |
           npm install --no-save --no-audit --no-fund playwright-core@1.56.1
@@ -103,10 +125,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           DEPOT: ${{ github.repository }}
         run: |
-          cd livraison && zip -9 ../Zik-Windows-etape2.zip Zik.exe LISEZMOI.txt && cd ..
-          if gh release view windows-etape2 -R "$DEPOT" >/dev/null 2>&1; then
-            gh release upload windows-etape2 Zik-Windows-etape2.zip --clobber -R "$DEPOT"
+          cd livraison && zip -9 ../Zik-Windows-etape3.zip Zik.exe LISEZMOI.txt && cd ..
+          if gh release view windows-etape3 -R "$DEPOT" >/dev/null 2>&1; then
+            gh release upload windows-etape3 Zik-Windows-etape3.zip --clobber -R "$DEPOT"
           else
-            gh release create windows-etape2 Zik-Windows-etape2.zip -R "$DEPOT" --target "$GITHUB_SHA" --prerelease \
-              --title "Zik pour Windows, étape 2 (essai)" --notes "Le studio dans une fenêtre Windows, sans connexion, avec le nouveau moteur de son et les claviers MIDI. Décompresser, puis lancer Zik.exe."
+            gh release create windows-etape3 Zik-Windows-etape3.zip -R "$DEPOT" --target "$GITHUB_SHA" --prerelease \
+              --title "Zik pour Windows, étape 3 (essai)" --notes "Zik dans une fenêtre Windows, avec les claviers MIDI et les VST3 (bouton VST). Décompresser, puis lancer Zik.exe."
           fi

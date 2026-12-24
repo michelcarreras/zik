@@ -15,9 +15,10 @@ async function enregistrer(sous) {
   if (enCours) return;
   enCours = true;
   try {
+    if (Zik.vst) await Zik.vst.collecter();
     const f = await app.files.project();
     if (f.left.length) app.toast('Trop gros pour le fichier : ' + f.left.join(', ') + '. Exportez-les en paquet depuis l’onglet Sons.');
-    envoyer({ t: 'enregistrer', sous: !!sous, nom: app.files.name(), texte: await f.blob.text() });
+    envoyer({ t: 'enregistrer', sous: !!sous, nom: app.files.name(), texte: await Zik.vst.joindre(await f.blob.text()) });
   } catch (e) { app.toast((e && e.message) || 'Enregistrement impossible.'); }
   finally { enCours = false; }
 }
@@ -26,7 +27,7 @@ Zik.pont = {
   async recu(m) {
     if (m.t === 'ouvert') {
       try {
-        await app.files.open(m.texte);
+        await app.files.open(await Zik.vst.detacher(m.texte));
         envoyer({ t: 'adopter' });
         app.toast('« ' + m.nom + ' » ouvert.');
       } catch (e) { app.toast((e && e.message) || 'Ce fichier n’est pas un projet Zik byMdS.'); }
@@ -84,7 +85,7 @@ window.addEventListener('keydown', (e) => {
   /* le synthé modulaire et Strudel gardent le son du navigateur (voir le plan) */
   const besoinNavigateur = () => {
     const p = app.history.get();
-    return strudel || app.ui.tab === 'synthe' || ['bass', 'chords', 'lead'].some((t) => String(p.sound[t]).startsWith('mod:'));
+    return strudel || app.ui.tab === 'synthe' || ['bass', 'chords', 'lead'].some((t) => !Zik.vst.pret(t) && String(p.sound[t]).startsWith('mod:'));
   };
   async function choisir(force) {
     if (!pret || enBascule) return;
@@ -131,15 +132,40 @@ window.addEventListener('keydown', (e) => {
     if (texte !== envoyees) { envoyees = texte; natifVers({ t: 'routes', routes: liste }); }
   }
 
+  /* le moteur est tombé ou s'est figé : la fenêtre l'a relancé, on reprend avec un contexte neuf */
+  async function relancer(relance) {
+    pret = false; Zik.natif = null; envoyees = '';
+    const message = Zik.vst.mort() || 'Le moteur de son a redémarré.';
+    app.toast(relance ? message : 'Le moteur de son ne répond plus : retour au son de la fenêtre.');
+    if (app.engine && app.engine.ctx) await app.resetAudio();
+    if (!relance) return;
+    natif = Zik.natifCreer(natifVers, { frequence: 48000 });
+    natifVers({ t: 'contexte', n: 0 });
+  }
+
+  /* avec des VST, l'export WAV est calculé par le moteur, seul à pouvoir les faire sonner */
+  let retour = null;
+  const rendre = Zik.Engine.prototype.render;
+  Zik.Engine.prototype.render = async function (projet, o) {
+    if (!(Zik.natif && Zik.vst.actifs()) || (o && o.context)) return rendre.call(this, projet, o);
+    clearTimeout(retour);
+    await Zik.vst.collecter();
+    try { return await rendre.call(this, projet, Object.assign({}, o, { context: (l, sr) => Zik.natif.horsLigne(l, sr) })); }
+    finally { retour = setTimeout(() => app.resetAudio(), 800); }     // le son en direct reprend
+  };
+
   Zik.pont.son = (m) => {
+    if (m.t === 'mort') return relancer(m.relance);
+    if (m.t === 'vie') { Zik.pont.rates = (Zik.pont.rates || 0) + (m.rates || 0); return; }
+    if (Zik.vst.recu(m)) return;
     if (m.t === 'midi') return touche(m);
     if (m.t === 'echo') { if (Zik.pont.echo) Zik.pont.echo(m.n); return; }
     if (m.t === 'claviers') return claviers(m.ports);
     if (m.t === 'sortie') return app.toast('Le son sort maintenant sur ' + m.nom + '.');
-    if (m.t === 'perdu' || m.t === 'mort' || (m.t === 'panne' && !(natif.courant && natif.courant.horsLigne))) {
+    if (m.t === 'perdu' || (m.t === 'panne' && !(natif.courant && natif.courant.horsLigne))) {
       /* trois pertes en une minute : la carte son ne veut pas de nous, on laisse la main à la fenêtre */
       pertes = pertes.filter((t) => t > Date.now() - 60000).concat(Date.now());
-      if (m.t === 'perdu' && pertes.length >= 3) m = { t: 'mort' };
+      if (m.t === 'perdu' && pertes.length >= 3) m = { t: 'panne' };
       if (m.t !== 'perdu') { pret = false; Zik.natif = null; }
       app.toast(m.t === 'perdu' ? 'Sortie son perdue : le son redémarre. Relancez la lecture.' : 'Le moteur de son ne répond plus : retour au son de la fenêtre.');
       if (app.engine && app.engine.ctx) app.resetAudio();
@@ -156,10 +182,11 @@ window.addEventListener('keydown', (e) => {
     }
   };
 
+  Zik.vst.brancher(natifVers);
   natif = Zik.natifCreer(natifVers, { frequence: 48000 });
   natifVers({ t: 'contexte', n: 0 });  // le moteur démarre-t-il ? Sa réponse donne la fréquence de la carte son.
   app.history.on(() => choisir(false));
-  setInterval(() => { choisir(false); routes(); }, 150);
+  setInterval(() => { choisir(false); routes(); if (pret) Zik.vst.tourner(); }, 150);
   if (Zik.strudel) {
     const jouer = Zik.strudel.play, taire = Zik.strudel.stop;
     Zik.strudel.play = async (p) => { strudel = true; await choisir(true); return jouer(p); };

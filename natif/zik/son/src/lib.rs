@@ -3,7 +3,12 @@
 
 mod graphe;
 mod materiel;
+#[cfg_attr(not(windows), allow(dead_code))]
+mod notes;
 mod processeurs;
+mod vst;
+
+pub use vst::sonder;
 
 use std::collections::HashMap;
 use std::io::{BufRead, Write};
@@ -35,6 +40,9 @@ enum Evenement {
     Ligne(String),
     Midi(String, Vec<u8>),
     Fin,
+    /// résultat de la recherche des VST (faite à côté)
+    #[cfg(windows)]
+    Liste(Vec<(std::path::PathBuf, Value)>, Vec<String>),
 }
 
 /// Où envoyer directement les notes d'un clavier. La page décide ; le moteur en garde une copie.
@@ -73,6 +81,8 @@ pub fn lancer() {
     materiel::journal();
     let (lignes, entree) = channel::<Evenement>();
     let mut midi = materiel::Claviers::nouveaux(lignes.clone());
+    let mut vst = vst::Hote::nouveau(lignes.clone());
+    let (mut vie, mut avance, mut temps) = (Instant::now(), Instant::now(), 0.0);
     std::thread::spawn(move || {
         for l in std::io::stdin().lock().lines() {
             let Ok(l) = l else { break };
@@ -95,6 +105,8 @@ pub fn lancer() {
     loop {
         match entree.recv_timeout(Duration::from_millis(4)) {
             Ok(Evenement::Fin) => break,
+            #[cfg(windows)]
+            Ok(Evenement::Liste(trouves, refuses)) => vst.liste_prete(trouves, refuses),
             Ok(Evenement::Midi(clavier, d)) => {
                 let mut joue = None;
                 if let (Some(g), [statut, note, force]) = (graphe.as_mut(), d.as_slice()) {
@@ -123,6 +135,13 @@ pub fn lancer() {
                         } else {
                             ouvrir("").map(Contexte::Direct)
                         };
+                        // les VST doivent tourner à la fréquence du graphe
+                        if let Ok(c) = &ctx {
+                            vst.frequence(match c {
+                                Contexte::Direct(c) => c.sample_rate() as f64,
+                                Contexte::HorsLigne(_) => m["frequence"].as_f64().unwrap_or(44100.0),
+                            });
+                        }
                         match ctx.and_then(|c| Graphe::nouveau(c, std::mem::take(&mut sons), retour.clone())) {
                             Ok(g) => {
                                 if let Contexte::Direct(c) = &g.ctx {
@@ -158,6 +177,10 @@ pub fn lancer() {
                         }
                     }
                     "midi" => midi.demarrer(),
+                    "vst" | "vst_liste" | "vst_fenetre" | "vst_etat" | "tempo" => vst.ordre(&m),
+                    // pour l'essai automatique : un moteur qui meurt ou se fige
+                    "essai_plantage" => std::process::abort(),
+                    "essai_gel" => std::thread::sleep(Duration::from_secs(600)),
                     "routes" => table = routes(&m["routes"]),
                     "fermer" => {
                         if let Some(g) = graphe.take() {
@@ -172,6 +195,25 @@ pub fn lancer() {
             Err(RecvTimeoutError::Timeout) => {}
         }
         midi.surveiller();
+        vst.tourner();
+        // signe de vie : sans lui, la fenêtre considère le moteur figé et le relance
+        if vie.elapsed() >= Duration::from_secs(1) {
+            vie = Instant::now();
+            match vst::RATES.swap(0, std::sync::atomic::Ordering::Relaxed) {
+                0 => dire(json!({ "t": "vie" })),
+                n => dire(json!({ "t": "vie", "rates": n })),
+            }
+            // le fil du son n'avance plus alors que des VST sont chargés : l'un d'eux est bloqué
+            if let Some(Graphe { ctx: Contexte::Direct(c), .. }) = &graphe {
+                let t = c.current_time();
+                if t != temps || !vst.occupe() {
+                    temps = t;
+                    avance = Instant::now();
+                } else if avance.elapsed() >= Duration::from_secs(8) {
+                    std::process::abort();
+                }
+            }
+        }
         let Some(g) = graphe.as_mut() else { continue };
         let mut finis = Vec::new();
         for r in retours.try_iter() {

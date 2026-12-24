@@ -2203,7 +2203,8 @@ const app = {
     const to = midiTarget(ch, want);
     if (to === 'drums' || to === 'slices') return null;
     const t = midiTrack(to);
-    return /^(smp|user|mod):/.test(String(P().sound[t])) ? null : t;
+    const vst = engine && engine.ctx && engine.ctx.instrument && engine.ctx.instrument(t);
+    return !vst && /^(smp|user|mod):/.test(String(P().sound[t])) ? null : t;
   }, toast, confirm: confirmBox, goTo, save,
   resample: slot => resampleDialog(slot), renderLoop: resample, importSounds: () => Zik.importUI.open(),
   /* pour le programme de bureau (natif/zik/web/pont.js), qui lit et écrit les fichiers lui-même */

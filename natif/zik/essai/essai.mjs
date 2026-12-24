@@ -30,7 +30,7 @@ async function dialogue(chemin, capture) {
 
 let programme;
 async function ouvrirZik() {
-  programme = spawn(exe, [], { env: { ...process.env, ZIK_ARGS_NAVIGATEUR: '--remote-debugging-port=9222' }, stdio: 'ignore' });
+  programme = spawn(exe, [], { env: { ...process.env, ZIK_ARGS_NAVIGATEUR: '--remote-debugging-port=9222', ZIK_GEL: '20' }, stdio: 'ignore' });
   let nav;
   if (!await attendre(async () => { try { nav = await chromium.connectOverCDP('http://127.0.0.1:9222'); return true; } catch { return false; } }, 60000)) throw new Error('WebView2 ne répond pas');
   let page;
@@ -106,9 +106,9 @@ try {
   await page.screenshot({ path: path.join(sortie, 'zik.png') });
   await page.click('#play');
 
-  /* le moteur meurt : la fenêtre doit reprendre le son à son compte */
+  /* le moteur meurt : la fenêtre doit le relancer et revenir à son son */
   ps(`Stop-Process -Id ${pid} -Force`);
-  verifier('moteur arrêté : retour au son de la fenêtre', await attendre(() => page.evaluate(() => Zik.app.engine.ctx && !Zik.app.engine.ctx.createWorklet && Zik.app.engine.ctx.state === 'running')));
+  verifier('moteur arrêté : relancé tout seul', await attendre(async () => /^\d+$/.test(processus()) && processus() !== pid && await page.evaluate(() => !!(Zik.natif && Zik.app.engine.ctx && Zik.app.engine.ctx.createWorklet)), 30000));
 
   const tempo = async (v) => { await page.fill('#bpm', String(v)); await page.press('#bpm', 'Enter'); await page.locator('#bpm').blur(); await pause(600); };
   const un = path.join(sortie, 'un.zik.json'), deux = path.join(sortie, 'deux.zik.json');
@@ -134,6 +134,97 @@ try {
   await pause(8000);
   await dialogue(wav);
   verifier('export WAV', await attendre(() => fs.existsSync(wav) && fs.statSync(wav).size > 100000, 60000), fs.existsSync(wav) ? `${fs.statSync(wav).size} octets` : '');
+
+  /* ---------- les VST ---------- */
+  const fermerDialogue = () => page.evaluate(() => document.querySelectorAll('dialog[open]').forEach((d) => d.close()));
+  const choisir = (place, nom) => page.evaluate(([place, nom]) => {
+    const s = document.querySelector('#vst-' + place);
+    const o = [...s.options].find((o) => o.textContent.startsWith(nom + ' ('));
+    if (!o) return false;
+    s.value = o.value; s.dispatchEvent(new Event('change'));
+    return true;
+  }, [place, nom]);
+  const prets = () => page.evaluate(() => ['bass', 'lead', 'fx:drums', 'fx:master'].map((p) => Zik.vst.pret(p)));
+  const solo = (piste) => page.evaluate((piste) => Zik.app.history.commit('essai', (d) => { for (const [k, m] of Object.entries(d.mix)) m.mute = !!piste && k !== piste; }, { raw: true }), piste);
+  const niveau = async (ms = 6000) => {
+    let max = 0;
+    for (let t = 0; t < ms; t += 150) { max = Math.max(max, await page.evaluate(() => Math.max(...Zik.app.engine.scope(new Float32Array(2048)).map(Math.abs)))); await pause(150); }
+    return max;
+  };
+  const jouer = async () => { if (!await page.evaluate(() => Zik.app.engine.playing)) await page.click('#play'); };
+  const taire = async () => { if (await page.evaluate(() => Zik.app.engine.playing)) await page.click('#play'); };
+  await page.click('#vst');
+  const trouves = await attendre(() => page.evaluate(() => [...document.querySelectorAll('#vst-bass option')].some((o) => o.textContent.startsWith('Surge XT ('))), 120000);
+  const options = await page.evaluate(() => ({ instruments: [...document.querySelectorAll('#vst-bass option')].map((o) => o.textContent), effets: [...document.querySelectorAll('#vst-fx-master option')].map((o) => o.textContent), bas: document.querySelector('#vst-dlg .dlg-body').textContent }));
+  console.log(JSON.stringify(options));
+  verifier('VST trouvés', trouves);
+  verifier('un faux VST est laissé de côté sans rien casser', options.bas.includes('Illisibles') && options.bas.includes('Faux.vst3'));
+  verifier('choix des instruments', await choisir('bass', 'Surge XT') && await choisir('lead', 'Dexed'));
+  verifier('choix des effets', await choisir('fx-drums', 'Surge XT Effects') && await choisir('fx-master', 'Surge XT Effects'));
+  verifier('quatre VST chargés ensemble', await attendre(async () => (await prets()).every(Boolean), 90000), JSON.stringify(await prets()));
+  await page.screenshot({ path: path.join(sortie, 'vst.png') });
+  await fermerDialogue();
+  await pause(1500);
+  for (const piste of ['bass', 'lead', 'drums']) {
+    await solo(piste); await jouer();
+    const n = await niveau();
+    verifier(`son de la piste ${piste} à travers son VST`, n > 0.01, n.toFixed(3));
+  }
+  await solo(null); await jouer();
+  const cpuMoteur = () => { const p = processus(); const lu = () => Number(ps(`(Get-Process -Id ${p}).TotalProcessorTime.TotalMilliseconds`).trim().replace(',', '.')); return [lu, Date.now()]; };
+  const [lu, d0] = cpuMoteur(), v0 = lu();
+  await pause(10000);
+  console.log(`processeur du moteur avec quatre VST : ${((lu() - v0) / (Date.now() - d0) * 100).toFixed(1)} % d'un cœur`);
+  /* ouvrir une fenêtre pendant la lecture ne doit pas couper le son */
+  await pause(1500);
+  await page.evaluate(() => { Zik.pont.rates = 0; });
+  await page.click('#vst');
+  await page.locator('#vst-dlg .vst-ligne').nth(0).locator('button').click();
+  await pause(5000);
+  ecran('fenetre-vst.png');
+  const titreVst = () => ps(`(Get-Process -Id ${processus()}).MainWindowTitle`).trim();
+  verifier('la fenêtre du VST s’ouvre', titreVst().startsWith('Surge XT'), titreVst());
+  const rates = await page.evaluate(() => Zik.pont.rates);
+  verifier('pas de coupure à l’ouverture de la fenêtre', rates <= 2, `${rates} blocs de 128 échantillons manqués`);
+  ps(`(Get-Process -Id ${processus()}).CloseMainWindow() | Out-Null`);
+  verifier('réglages notés à la fermeture', await attendre(() => page.evaluate(() => !!Zik.app.history.get().vst.bass.etat)));
+  await fermerDialogue();
+  await taire();
+  const trois = path.join(sortie, 'vst.zik.json'), wavVst = path.join(sortie, 'vst.wav');
+  await page.keyboard.press('Control+Shift+s');
+  await dialogue(trois);
+  verifier('le fichier enregistré contient les réglages des VST', await attendre(() => fs.existsSync(trois)) && Object.keys(JSON.parse(fs.readFileSync(trois)).vstEtats || {}).length >= 1, fs.existsSync(trois) ? `${fs.statSync(trois).size} octets` : '');
+  await page.click('#expwav');
+  await pause(20000);
+  await dialogue(wavVst);
+  const creteWav = () => { const o = fs.readFileSync(wavVst); let max = 0; for (let i = 44; i + 2 < o.length; i += 100) max = Math.max(max, Math.abs(o.readInt16LE(i))); return max; };
+  verifier('export WAV avec les VST', await attendre(() => fs.existsSync(wavVst) && fs.statSync(wavVst).size > 100000, 90000) && creteWav() > 300);
+  await pause(4000);
+  /* le moteur plante, puis se fige : le morceau reste, Zik continue */
+  const sain = async () => await page.evaluate(() => !!(Zik.natif && Zik.app.engine.ctx && Zik.app.engine.ctx.createWorklet));
+  const panne = async (ordre) => {
+    const avant = processus();
+    await page.evaluate((o) => window.ipc.postMessage('S' + JSON.stringify({ t: o })), ordre);
+    return attendre(async () => /^\d+$/.test(processus()) && processus() !== avant && await sain(), 60000);
+  };
+  verifier('après un plantage : moteur relancé', await panne('essai_plantage'));
+  verifier('les VST sont mis de côté, le morceau les garde', await page.evaluate(() => !Zik.vst.actifs() && !!Zik.app.history.get().vst.bass));
+  await page.click('#vst');
+  await page.locator('#vst-dlg button', { hasText: 'Réessayer' }).first().click();
+  verifier('Réessayer les recharge', await attendre(async () => (await prets()).every(Boolean), 90000));
+  await fermerDialogue();
+  verifier('après un gel : moteur relancé', await panne('essai_gel'));
+  /* un morceau qui demande un VST absent */
+  await page.evaluate(() => Zik.app.history.commit('essai', (d) => { d.vst = { bass: { uid: 'ABSENT', nom: 'Disparu' } }; }, { raw: true }));
+  await pause(3000);
+  await page.click('#vst');
+  const texte = await page.locator('#vst-dlg .dlg-body').textContent();
+  verifier('un VST absent est annoncé', texte.includes('Disparu (absent)') && texte.includes('absent de cet ordinateur'), '');
+  await fermerDialogue();
+  await solo('bass'); await jouer();
+  verifier('et le son Zik joue à la place', await niveau() > 0.01);
+  await taire(); await solo(null);
+  await page.evaluate(() => Zik.app.history.commit('essai', (d) => { delete d.vst; }, { raw: true }));
 
   verifier('aucune erreur dans la page', !erreurs.length, erreurs.join(' | '));
   verifier('aucune requête vers l’extérieur', !ailleurs.length, ailleurs.join(' '));

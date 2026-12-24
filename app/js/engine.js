@@ -307,6 +307,7 @@ class Graph {
       chain(s.vol, s.rev, this.revIn);
       chain(s.vol, s.dly, this.dlyIn);
     }
+    if (ctx.inserts) ctx.inserts(this);      // programme Windows : les effets VST
   }
 
   /* côté = copie mono filtrée, déphasée par des passe-tout et légèrement retardée */
@@ -349,7 +350,7 @@ class Graph {
   makeSynth(track, params, events) {
     const n = worklet(this.ctx, 'zik-synth', {
       numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2],
-      processorOptions: { params: params || {}, events: events || [], poly: this.light ? Zik.perf.LIGHT.poly : 0 }
+      processorOptions: { piste: track, params: params || {}, events: events || [], poly: this.light ? Zik.perf.LIGHT.poly : 0 }
     });
     n.connect(this.strip[track].input);
     this.synth[track] = n;
@@ -704,7 +705,8 @@ class Player {
 
   /* note mélodique, quel que soit le type de son */
   note(p, track, midi, vel, t, off, opts) {
-    const sound = String((p.sound && p.sound[track]) || '');
+    // programme Windows : un VST prend la place du son de la piste
+    const sound = this.ctx.instrument && this.ctx.instrument(track) ? '' : String((p.sound && p.sound[track]) || '');
     if (sound.startsWith('smp:') || sound.startsWith('user:')) { if (this.only !== 'synth') this.sampleNote(track, sound, midi, vel, t, off); return; }
     if (sound.startsWith('mod:')) {
       if (this.only === 'synth') return;
@@ -1433,7 +1435,8 @@ class Engine {
     this._resume();
     if (this.ctx.played && this.ctx.played(track, midi)) { this._held.set(track + ':' + midi, { synth: true }); return; }
     this.noteOff(track, midi);
-    const p = this.project, sound = String((p.sound && p.sound[track]) || ''), t = this.ctx.currentTime;
+    const p = this.project, t = this.ctx.currentTime;
+    const sound = this.ctx.instrument && this.ctx.instrument(track) ? '' : String((p.sound && p.sound[track]) || '');
     const key = track + ':' + midi;
     if (sound.startsWith('smp:') || sound.startsWith('user:')) {
       const v = this.player.sampleNote(track, sound, midi, vel, t, null);

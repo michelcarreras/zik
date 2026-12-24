@@ -38,3 +38,13 @@ pub fn ouvrir_lien(adresse: &str) {
 fn large(texte: &str) -> Vec<u16> {
     texte.encode_utf16().chain(Some(0)).collect()
 }
+
+/// Laisse le moteur de son amener devant la fenêtre d'un VST.
+pub fn premier_plan(processus: u32) {
+    #[cfg(windows)]
+    unsafe {
+        windows_sys::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow(processus);
+    }
+    #[cfg(not(windows))]
+    let _ = processus;
+}

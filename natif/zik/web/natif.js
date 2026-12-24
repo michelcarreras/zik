@@ -187,7 +187,34 @@ function creer(envoyer, reglages) {
     createBufferSource() { return new Lecteur(this, 'source', { playbackRate: 1, detune: 0 }); }
     createOscillator() { return new Source(this, 'osc', { frequency: 440 }); }
     createBuffer(canaux, longueur, frequence) { return new AudioBuffer({ numberOfChannels: canaux, length: longueur, sampleRate: frequence }); }
-    createWorklet(nom, options) { return new Worklet(this, nom, options); }
+    createWorklet(nom, options) {
+      const o = (options && options.processorOptions) || {};
+      if (nom === 'zik-synth' && this.instrument(o.piste)) {
+        return new Worklet(this, 'zik-vst', { processorOptions: { slot: o.piste, instrument: true, events: o.events || [] } });
+      }
+      return new Worklet(this, nom, options);
+    }
+
+    /* la piste joue-t-elle un VST prêt ? (web/vst.js le sait) */
+    instrument(piste) { return !!(Zik.vst && Zik.vst.pret(piste)); }
+
+    /* glisse les effets VST dans le mélange, sans que le reste du moteur le voie */
+    inserts(graphe) {
+      if (!Zik.vst) return;
+      const effet = (slot) => new Worklet(this, 'zik-vst', { processorOptions: { slot, instrument: false } });
+      for (const piste of ['drums', 'bass', 'chords', 'lead']) {
+        if (!Zik.vst.pret('fx:' + piste)) continue;
+        const s = graphe.strip[piste], fx = effet('fx:' + piste);
+        fx.connect(s.input);
+        s.input = fx;
+      }
+      if (Zik.vst.pret('fx:master')) {
+        const fx = effet('fx:master');
+        graphe.sum.disconnect(graphe.djLP);
+        graphe.sum.connect(fx);
+        fx.connect(graphe.djLP);
+      }
+    }
 
     /* une note déjà partie au synthé depuis le clavier : engine.noteOn ne la rejoue pas */
     played(piste, note) { return this.dejaJouees.delete(piste + ':' + note); }

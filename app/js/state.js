@@ -458,6 +458,20 @@
     return out;
   }
 
+  /* VST choisis dans le programme Windows : { slot: { uid, nom, etat } }. « etat » est l'empreinte des
+     réglages gardés à part. Jamais de chemin : un fichier reçu ne doit pas pouvoir désigner un programme. */
+  const VST_SLOTS = ['bass', 'chords', 'lead', 'fx:drums', 'fx:bass', 'fx:chords', 'fx:lead', 'fx:master'];
+  function vstSlots(src) {
+    const out = {};
+    for (const k of VST_SLOTS) {
+      const s = obj(own(obj(src), k));
+      if (typeof s.uid !== 'string' || !/^[A-Za-z0-9{}-]{1,64}$/.test(s.uid)) continue;
+      out[k] = { uid: s.uid, nom: str(s.nom, 80, 'VST') };
+      if (typeof s.etat === 'string' && /^[0-9a-f]{64}$/.test(s.etat)) out[k].etat = s.etat;
+    }
+    return out;
+  }
+
   /* Reconstruit un projet propre champ par champ ; tout le reste est ignoré */
   function normalize(src) {
     const s = obj(src), d = blank(), out = blank();
@@ -518,6 +532,8 @@
     };
     out.code = str(s.code, 20000, '');
     out.strudel = str(s.strudel, 20000, '');
+    const vst = vstSlots(s.vst);
+    if (Object.keys(vst).length) out.vst = vst;
     return out;
   }
 

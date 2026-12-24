@@ -5,7 +5,7 @@
 mod moteur;
 mod systeme;
 
-use std::{borrow::Cow, fs, io, path::{Path, PathBuf}};
+use std::{borrow::Cow, fs, io, path::{Path, PathBuf}, time::{Duration, Instant}};
 
 use base64::Engine as _;
 use rfd::{FileDialog, MessageDialog};
@@ -30,7 +30,7 @@ const REGLAGES_NAVIGATEUR: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmar
 enum Demande {
     Page(String),
     /// une ligne venue du moteur de son ; None : le moteur s'est arrêté
-    Son(Option<String>),
+    Son(u32, Option<String>),
     Quitter,
 }
 
@@ -45,7 +45,7 @@ fn servir(chemin: &str) -> http::Response<Cow<'static, [u8]>> {
     let mut corps: Cow<'static, [u8]> = Cow::Borrowed(FICHIERS[i].1);
     if nom == "index.html" {
         // le pont vient après l'interface ; le site, lui, ne le charge jamais
-        let page = String::from_utf8_lossy(FICHIERS[i].1).replace("</body>", "<script src=\"natif.js\"></script>\n<script src=\"pont.js\"></script>\n</body>");
+        let page = String::from_utf8_lossy(FICHIERS[i].1).replace("</body>", "<script src=\"natif.js\"></script>\n<script src=\"vst.js\"></script>\n<script src=\"pont.js\"></script>\n</body>");
         corps = Cow::Owned(page.into_bytes());
     }
     let genre = match nom.rsplit('.').next().unwrap_or("") {
@@ -230,15 +230,31 @@ fn lancer() -> Result<(), Box<dyn std::error::Error>> {
         constructeur.build_gtk(fenetre.default_vbox().ok_or("pas de zone d'affichage")?)?
     };
 
+    std::env::set_var("ZIK_DONNEES", systeme::dossier_donnees());
+    // chaque moteur a un numéro : ce qui vient d'un ancien est ignoré
     let son = boucle.create_proxy();
-    let mut moteur = moteur::Moteur::lancer(move |ligne| {
-        let _ = son.send_event(Demande::Son(ligne));
-    });
+    let demarrer = move |n: u32| {
+        let son = son.clone();
+        moteur::Moteur::lancer(move |ligne| {
+            let _ = son.send_event(Demande::Son(n, ligne));
+        })
+    };
+    let mut generation = 0;
+    let mut moteur = demarrer(generation);
+    let mut vie = Instant::now();
+    let mut morts: Vec<Instant> = Vec::new();
+    // l'essai automatique raccourcit l'attente
+    let gel = Duration::from_secs(std::env::var("ZIK_GEL").ok().and_then(|v| v.parse().ok()).unwrap_or(120));
 
     let mut fichiers = Fichiers::default();
     let mut fermeture = false;
     boucle.run(move |evenement, _, suite| {
-        *suite = ControlFlow::Wait;
+        *suite = ControlFlow::WaitUntil(Instant::now() + Duration::from_secs(2));
+        // moteur figé (un VST bloqué) : on l'arrête ; sa fin le fera relancer
+        if vie.elapsed() >= gel {
+            vie = Instant::now();
+            moteur.arreter();
+        }
         match evenement {
             Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => {
                 // le dernier changement est écrit avant de fermer ; un second clic ferme sans attendre
@@ -252,13 +268,32 @@ fn lancer() -> Result<(), Box<dyn std::error::Error>> {
                 fermeture = true;
             }
             Event::UserEvent(Demande::Quitter) => *suite = ControlFlow::Exit,
-            Event::UserEvent(Demande::Son(ligne)) => {
-                let message = ligne.unwrap_or_else(|| "{\"t\":\"mort\"}".into());
-                let _ = page.evaluate_script(&format!("Zik.pont && Zik.pont.son && Zik.pont.son({message})"));
+            Event::UserEvent(Demande::Son(n, ligne)) if n == generation => {
+                vie = Instant::now();
+                let message = match ligne {
+                    Some(l) => l,
+                    None => {
+                        // relancé tout de suite, sauf s'il meurt en boucle
+                        morts.retain(|t| t.elapsed() < Duration::from_secs(60));
+                        morts.push(Instant::now());
+                        let relance = morts.len() <= 3;
+                        if relance {
+                            generation += 1;
+                            moteur = demarrer(generation);
+                        }
+                        format!("{{\"t\":\"mort\",\"relance\":{relance}}}")
+                    }
+                };
+                if message != "{\"t\":\"vie\"}" {
+                    let _ = page.evaluate_script(&format!("Zik.pont && Zik.pont.son && Zik.pont.son({message})"));
+                }
             }
             Event::UserEvent(Demande::Page(message)) => {
                 // « S » : un message pour le moteur, transmis sans le relire
                 if let Some(ordre) = message.strip_prefix('S') {
+                    if ordre.contains("\"vst_fenetre\"") {
+                        systeme::premier_plan(moteur.numero());
+                    }
                     moteur.envoyer(ordre);
                 } else if let Some(reponse) = fichiers.traiter(&message, &fenetre) {
                     let _ = page.evaluate_script(&format!("Zik.pont.recu({reponse})"));
@@ -271,6 +306,11 @@ fn lancer() -> Result<(), Box<dyn std::error::Error>> {
 
 fn main() {
     // le même exécutable sert de moteur de son, dans un processus à part
+    // et de sonde : lire la fiche d'un VST sans risquer le reste
+    if std::env::args().nth(1).as_deref() == Some("--sonde") {
+        zik_son::sonder(&std::env::args().nth(2).unwrap_or_default());
+        return;
+    }
     if std::env::args().nth(1).as_deref() == Some("--moteur") {
         zik_son::lancer();
         return;

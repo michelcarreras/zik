@@ -1,11 +1,13 @@
 //! Lance le moteur de son (ce même exécutable avec --moteur) et lui parle par ses entrées.
 
 use std::io::{BufRead, BufReader, Write};
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, Command, Stdio};
+use std::sync::mpsc::{channel, Sender};
 
 pub struct Moteur {
     enfant: Option<Child>,
-    entree: Option<ChildStdin>,
+    /// un fil écrit : un moteur figé ne doit pas figer la fenêtre
+    entree: Option<Sender<String>>,
 }
 
 impl Moteur {
@@ -17,14 +19,28 @@ impl Moteur {
         };
         commande.arg("--moteur").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
         let Ok(mut enfant) = commande.spawn() else { return Moteur { enfant: None, entree: None } };
-        let entree = enfant.stdin.take();
+        let entree = enfant.stdin.take().map(|mut tuyau| {
+            let (envoi, lignes) = channel::<String>();
+            std::thread::spawn(move || {
+                for l in lignes {
+                    if writeln!(tuyau, "{l}").and_then(|_| tuyau.flush()).is_err() {
+                        break;
+                    }
+                }
+            });
+            envoi
+        });
         if let Some(sortie) = enfant.stdout.take() {
             std::thread::spawn(move || {
-                for ligne in BufReader::new(sortie).lines() {
-                    let Ok(ligne) = ligne else { break };
-                    if let Some(message) = ligne.strip_prefix(zik_son::PREFIXE) {
-                        recu(Some(message.to_string()));
+                // un plugin peut écrire sur la sortie, même des octets quelconques
+                let mut lecteur = BufReader::new(sortie);
+                let mut octets = Vec::new();
+                while lecteur.read_until(b'\n', &mut octets).is_ok_and(|n| n > 0) {
+                    let ligne = String::from_utf8_lossy(&octets);
+                    if let Some(i) = ligne.find(zik_son::PREFIXE) {
+                        recu(Some(ligne[i + zik_son::PREFIXE.len()..].trim_end().to_string()));
                     }
+                    octets.clear();
                 }
                 recu(None);
             });
@@ -32,11 +48,21 @@ impl Moteur {
         Moteur { enfant: Some(enfant), entree }
     }
 
+    pub fn numero(&self) -> u32 {
+        self.enfant.as_ref().map_or(0, Child::id)
+    }
+
     pub fn envoyer(&mut self, message: &str) {
-        if let Some(e) = self.entree.as_mut() {
-            if writeln!(e, "{message}").and_then(|_| e.flush()).is_err() {
+        if let Some(e) = self.entree.as_ref() {
+            if e.send(message.to_string()).is_err() {
                 self.entree = None;
             }
+        }
+    }
+
+    pub fn arreter(&mut self) {
+        if let Some(e) = self.enfant.as_mut() {
+            let _ = e.kill();
         }
     }
 }
@@ -45,8 +71,9 @@ impl Drop for Moteur {
     fn drop(&mut self) {
         // fermer son entrée suffit ; on l'arrête s'il traîne
         self.entree = None;
-        if let Some(e) = self.enfant.as_mut() {
-            let _ = e.kill();
+        self.arreter();
+        if let Some(mut e) = self.enfant.take() {
+            let _ = e.wait();
         }
     }
 }

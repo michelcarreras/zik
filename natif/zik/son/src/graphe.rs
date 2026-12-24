@@ -15,7 +15,9 @@ use web_audio_api::{AudioBuffer, AudioParam};
 use zik_calcul::maitre::{Niveaux, OptionsMaitre};
 use zik_calcul::synthe;
 
+use crate::notes;
 use crate::processeurs::{Forme, Glue, Maitre, Reglage, Saturation, Synthe};
+use crate::vst;
 
 pub enum Contexte {
     Direct(AudioContext),
@@ -48,6 +50,7 @@ enum Noeud {
     Synthe(AudioWorkletNode),
     Glue(AudioWorkletNode),
     Maitre(AudioWorkletNode),
+    Vst(AudioWorkletNode),
 }
 
 impl Noeud {
@@ -64,7 +67,7 @@ impl Noeud {
             Noeud::Source(n) => n.as_ref(),
             Noeud::Oscillateur(n) => n,
             Noeud::Analyse(n) => n,
-            Noeud::Forme(n) | Noeud::Synthe(n) | Noeud::Glue(n) | Noeud::Maitre(n) => n,
+            Noeud::Forme(n) | Noeud::Synthe(n) | Noeud::Glue(n) | Noeud::Maitre(n) | Noeud::Vst(n) => n,
         }
     }
     fn param(&self, nom: &str) -> Option<&AudioParam> {
@@ -255,6 +258,12 @@ impl Graphe {
                 let donnees = (o["params"].to_string(), o["events"].to_string(), sr);
                 Noeud::Synthe(AudioWorkletNode::new::<Synthe>(c, options(0, donnees)))
             }
+            "zik-vst" => {
+                let o = &arg["processorOptions"];
+                let instrument = o["instrument"].as_bool() == Some(true);
+                let donnees = (o["slot"].as_str().unwrap_or("").to_string(), instrument, o["events"].to_string());
+                Noeud::Vst(AudioWorkletNode::new::<vst::Processeur>(c, options(if instrument { 0 } else { 1 }, donnees)))
+            }
             "zik-glue" => Noeud::Glue(AudioWorkletNode::new::<Glue>(c, options(1, sr))),
             "zik-master" => {
                 let o = &arg["processorOptions"];
@@ -320,6 +329,12 @@ impl Graphe {
     /// Message destiné à un processeur (le « port » des worklets).
     fn message(&mut self, id: u32, m: &Value) {
         match (self.noeuds.get(&id), m["type"].as_str().unwrap_or("")) {
+            (Some(Noeud::Vst(n)), t) => n.port().post_message(match t {
+                "events" => notes::Message::Evenements(notes::evenements(&m["events"])),
+                "bend" => notes::Message::Molette(m["v"].as_f64().unwrap_or(0.0)),
+                "release" => notes::Message::Relacher,
+                _ => return,
+            }),
             (Some(Noeud::Synthe(n)), t) => {
                 let msg = match t {
                     "events" => synthe::Message::Evenements(synthe::evenements(&m["events"])),
@@ -339,9 +354,12 @@ impl Graphe {
 
     /// Une touche enfoncée part au synthé sans attendre la page.
     pub fn jouer(&mut self, synthe_id: u32, note: u8, force: u8) -> bool {
-        let Some(Noeud::Synthe(n)) = self.noeuds.get(&synthe_id) else { return false };
         let ev = json!([{ "type": "on", "t": 0, "n": note, "v": force as f64 / 127.0, "key": note }]);
-        n.port().post_message(synthe::Message::Evenements(synthe::evenements(&ev)));
+        match self.noeuds.get(&synthe_id) {
+            Some(Noeud::Synthe(n)) => n.port().post_message(synthe::Message::Evenements(synthe::evenements(&ev))),
+            Some(Noeud::Vst(n)) => n.port().post_message(notes::Message::Evenements(notes::evenements(&ev))),
+            _ => return false,
+        }
         true
     }
 
