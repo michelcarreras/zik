@@ -170,6 +170,17 @@ pub fn lancer() {
                     }
                     "rendre" => {
                         if let Some(g) = graphe.as_mut() {
+                            // un long export avec des VST n'est pas un moteur figé (10 min au plus)
+                            let (fini, attente) = channel::<()>();
+                            std::thread::spawn(move || {
+                                for _ in 0..120 {
+                                    if attente.recv_timeout(Duration::from_secs(5)) != Err(RecvTimeoutError::Timeout) {
+                                        break;
+                                    }
+                                    dire(json!({ "t": "vie" }));
+                                }
+                            });
+                            let _fini = fini;
                             match g.rendre() {
                                 Ok(v) => dire(v),
                                 Err(e) => dire(json!({ "t": "panne", "message": e })),

@@ -98,6 +98,11 @@ window.addEventListener('keydown', (e) => {
     try { await app.resetAudio(); } finally { enBascule = false; }
   }
 
+  /* un seul redémarrage du son à la fois : deux ensemble fermeraient deux fois le même contexte */
+  const redemarrer = app.resetAudio;
+  let suite = Promise.resolve();
+  app.resetAudio = () => (suite = suite.then(redemarrer).then(() => app.ensureAudio()).catch((e) => console.warn(e)));
+
   /* claviers : une imitation de Web MIDI, alimentée par le moteur */
   const acces = { inputs: new Map(), outputs: new Map(), onstatechange: null };
   const claviers = (ports) => {

@@ -197,11 +197,13 @@ try {
   await page.keyboard.press('Control+Shift+s');
   await dialogue(trois);
   verifier('le fichier enregistré contient les réglages des VST', await attendre(() => fs.existsSync(trois)) && Object.keys(JSON.parse(fs.readFileSync(trois)).vstEtats || {}).length >= 1, fs.existsSync(trois) ? `${fs.statSync(trois).size} octets` : '');
+  await page.evaluate(() => { window.exportPret = false; window.addEventListener('click', (e) => { if (e.target.closest && e.target.closest('a[download]')) window.exportPret = true; }, true); });
   await page.click('#expwav');
-  await pause(20000);
-  await dialogue(wavVst);
+  const calcule = await attendre(() => page.evaluate(() => window.exportPret), 150000);
+  console.log('export avec VST : ' + JSON.stringify({ calcule, message: await page.locator('#toast').textContent() }));
+  if (!calcule) ecran('export.png'); else await dialogue(wavVst);
   const creteWav = () => { const o = fs.readFileSync(wavVst); let max = 0; for (let i = 44; i + 2 < o.length; i += 100) max = Math.max(max, Math.abs(o.readInt16LE(i))); return max; };
-  verifier('export WAV avec les VST', await attendre(() => fs.existsSync(wavVst) && fs.statSync(wavVst).size > 100000, 90000) && creteWav() > 300);
+  verifier('export WAV avec les VST', await attendre(() => fs.existsSync(wavVst) && fs.statSync(wavVst).size > 100000, 90000) && creteWav() > 300, fs.existsSync(wavVst) ? `${fs.statSync(wavVst).size} octets, crête ${creteWav()}` : 'pas de fichier');
   await pause(4000);
   /* le moteur plante, puis se fige : le morceau reste, Zik continue */
   const sain = async () => await page.evaluate(() => !!(Zik.natif && Zik.app.engine.ctx && Zik.app.engine.ctx.createWorklet));
@@ -216,7 +218,12 @@ try {
   await page.locator('#vst-dlg button', { hasText: 'Réessayer' }).first().click();
   verifier('Réessayer les recharge', await attendre(async () => (await prets()).every(Boolean), 90000));
   await fermerDialogue();
+  await fermerDialogue();
   verifier('après un gel : moteur relancé', await panne('essai_gel'));
+  await page.click('#vst');
+  await page.locator('#vst-dlg button', { hasText: 'Réessayer' }).first().click();
+  await attendre(async () => (await prets()).every(Boolean), 90000);
+  await fermerDialogue();
   /* un morceau qui demande un VST absent */
   await page.evaluate(() => Zik.app.history.commit('essai', (d) => { d.vst = { bass: { uid: 'ABSENT', nom: 'Disparu' } }; }, { raw: true }));
   await pause(3000);
