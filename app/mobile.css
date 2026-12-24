@@ -117,3 +117,6 @@ html.phone .insp>.lbl:only-child{display:none}
   html.phone .tab,html.phone .play-m{height:45px}
   html.phone body{padding-bottom:calc(46px + env(safe-area-inset-bottom))}
 }
+
+/* l'offre du mode Léger reste au-dessus de la barre du bas */
+html.phone .perf-offre{bottom:calc(64px + env(safe-area-inset-bottom))}
