@@ -105,6 +105,22 @@ fn f32s(b64: &str) -> Vec<f32> {
     octets.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect()
 }
 
+/// Rééchantillonnage droit : suffisant pour une queue de réverbération.
+fn a_la_frequence(b: &AudioBuffer, frequence: f32) -> AudioBuffer {
+    let pas = b.sample_rate() as f64 / frequence as f64;
+    let longueur = ((b.length() as f64 / pas) as usize).max(1);
+    let canaux = (0..b.number_of_channels()).map(|c| {
+        let d = b.get_channel_data(c);
+        (0..longueur).map(|i| {
+            let x = i as f64 * pas;
+            let (j, r) = (x as usize, x.fract() as f32);
+            let a = d.get(j).copied().unwrap_or(0.0);
+            a + (d.get(j + 1).copied().unwrap_or(a) - a) * r
+        }).collect()
+    }).collect();
+    AudioBuffer::from(canaux, frequence)
+}
+
 fn options<C>(entrees: usize, processeur: C) -> AudioWorkletNodeOptions<C> {
     AudioWorkletNodeOptions {
         number_of_inputs: entrees,
@@ -288,6 +304,10 @@ impl Graphe {
 
     fn regler(&mut self, id: u32, nom: &str, v: &Value) {
         let son = v.as_u64().and_then(|b| self.sons.get(&(b as u32)));
+        let frequence = match &self.ctx {
+            Contexte::Direct(c) => Some(c.sample_rate()),
+            Contexte::HorsLigne(c) => c.as_ref().map(|c| c.sample_rate()),
+        };
         let Some(n) = self.noeuds.get_mut(&id) else { return };
         match (nom, n) {
             ("cc", n) => n.audio().set_channel_count((v.as_u64().unwrap_or(2) as usize).clamp(1, 32)),
@@ -314,8 +334,9 @@ impl Graphe {
                 }
             }
             ("buffer", Noeud::Convolution(c)) => {
-                if let Some(b) = son {
-                    c.set_buffer(b.clone());
+                // la convolution exige la fréquence du contexte (sinon elle fait tomber le moteur)
+                if let (Some(b), Some(f)) = (son, frequence) {
+                    c.set_buffer(if b.sample_rate() == f { b.clone() } else { a_la_frequence(b, f) });
                 }
             }
             ("loop", Noeud::Source(s)) => s.set_loop(v.as_bool().unwrap_or(false)),
