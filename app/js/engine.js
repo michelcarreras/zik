@@ -10,6 +10,9 @@ const TRACKS = ['drums', 'bass', 'chords', 'lead', 'slices'];
 const POLY_SMP = 24;
 const SCRIPT = (document.currentScript && document.currentScript.src) || '';
 
+/* Le programme de bureau (natif/zik) fournit son propre contexte, qui crée lui-même les processeurs. */
+const worklet = (ctx, name, options) => (ctx.createWorklet ? ctx.createWorklet(name, options) : new AudioWorkletNode(ctx, name, options));
+
 /* Placement fixe des voix de batterie : grosse caisse, claire et clap au centre */
 const DRUM_PAN = { chh: 0.28, ohh: 0.28, perc: -0.45, ride: 0.45, tom: -0.18 };
 /* Élargissement par décorrélation : passe-haut (Hz) et dose par piste. Le côté est ajouté à gauche
@@ -241,7 +244,7 @@ class Graph {
     this.sum = G(1);
     this.djLP = F('lowpass', ctx.sampleRate / 2, 0); this.djHP = F('highpass', 10, 0);
     this.mStage = new Stage(ctx, latency, offline, light);
-    this.master = new AudioWorkletNode(ctx, 'zik-master', {
+    this.master = worklet(ctx, 'zik-master', {
       numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit',
       processorOptions: { meter: !offline, params: { glue: 0.3, vol: 1 } }
     });
@@ -294,7 +297,7 @@ class Graph {
       s.input = s.stage.input; s.input.gain.value = LEVEL[name];
       if (name === 'drums') {
         // saturation parallèle (même suréchantillonnage, donc alignée) puis compression
-        s.glue = new AudioWorkletNode(ctx, 'zik-glue', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit' });
+        s.glue = worklet(ctx, 'zik-glue', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit' });
         s.parPre = G(0.25); s.par = S(curve('par', 0)); s.parGain = G(0.2);
         chain(s.input, s.parPre, s.par, s.parGain, s.glue);
         chain(s.stage.output, s.glue, s.cut);
@@ -344,7 +347,7 @@ class Graph {
   }
 
   makeSynth(track, params, events) {
-    const n = new AudioWorkletNode(this.ctx, 'zik-synth', {
+    const n = worklet(this.ctx, 'zik-synth', {
       numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2],
       processorOptions: { params: params || {}, events: events || [], poly: this.light ? Zik.perf.LIGHT.poly : 0 }
     });
@@ -863,8 +866,9 @@ class Engine {
   async init() {
     if (this.ctx && this._ready) { this._resume(); return this._ready; }
     if (this._ready) return this._ready;
-    const AC = window.AudioContext || window.webkitAudioContext;
-    if (!AC || !window.AudioWorkletNode) {
+    const natif = Zik.natif;              // programme de bureau : le son est calculé hors de la page
+    const AC = natif ? natif.AudioContext : window.AudioContext || window.webkitAudioContext;
+    if (!AC || !(natif || window.AudioWorkletNode)) {
       throw new Error('Ce navigateur ne permet pas de produire le son (AudioWorklet absent). ' +
         'Utilisez une version récente de Chrome, Edge, Firefox ou Safari, sur une page en https.');
     }
@@ -880,7 +884,7 @@ class Engine {
     this._sent = {};
     this._ready = (async () => {
       await addWorklet(ctx, this.workletUrl);
-      const latency = this.light ? 0 : await shaperLatency(ctx.sampleRate);   // Léger : pas de suréchantillonnage
+      const latency = this.light ? 0 : ctx.shaperLatency != null ? ctx.shaperLatency : await shaperLatency(ctx.sampleRate);   // Léger : pas de suréchantillonnage
       await this.loadManifest();
       await this._packIndex().catch(() => null);
       this._watchLibrary();
@@ -1294,7 +1298,7 @@ class Engine {
   _tick() {
     if (!this.playing || !this.project) return;
     const ctx = this.ctx, p = this.project, now = ctx.currentTime;
-    const horizon = document.hidden ? 0.6 : this.light ? Zik.perf.LIGHT.horizon : 0.12;
+    const horizon = document.hidden ? 0.6 : ctx.horizon ? ctx.horizon : this.light ? Zik.perf.LIGHT.horizon : 0.12;
     if (this._next < now && !document.hidden) this.late = (this.late || 0) + 1;     // note en retard (voir perf.js)
     if (this._next < now - 0.05) this._next = now + 0.02;      // reprise après un blocage
     let guard = 0;
@@ -1427,6 +1431,7 @@ class Engine {
   noteOn(track, midi, vel = 0.8) {
     if (!this.graph || !this.project) return;
     this._resume();
+    if (this.ctx.played && this.ctx.played(track, midi)) { this._held.set(track + ':' + midi, { synth: true }); return; }
     this.noteOff(track, midi);
     const p = this.project, sound = String((p.sound && p.sound[track]) || ''), t = this.ctx.currentTime;
     const key = track + ':' + midi;
@@ -1532,7 +1537,8 @@ class Engine {
     const sr = opts.sampleRate || 44100, mode = opts.mode === 'song' ? 'song' : 'pattern';
     const loops = Math.max(1, opts.loops | 0 || 1), tail = opts.tail == null ? 2.5 : Math.max(0, opts.tail);
     const need = await this._loadSounds(project, sr);
-    const ws = await shaperLatency(sr);
+    const autre = opts.context || null;       // (longueur, fréquence) -> contexte hors ligne ; essais de natif/zik
+    const ws = autre ? autre.shaperLatency : await shaperLatency(sr);
     this.latency.set(sr, ws);
     const stem = opts.stem || null;             // { track?, voice? } : sans compresseur ni limiteur ; une piste seule, ou toutes
     const skip = 2 * ws + (stem ? 0 : limiterLatency(sr));
@@ -1542,7 +1548,7 @@ class Engine {
     const sd = stepDuration(project);
     const steps = order.reduce((a, pi) => a + patternLength(project.patterns[pi]), 0);
     const length = Math.max(1, Math.round((steps * sd + tail) * sr));
-    const ctx = new OfflineAudioContext(2, length + skip, sr);
+    const ctx = autre ? autre(length + skip, sr) : new OfflineAudioContext(2, length + skip, sr);
     await addWorklet(ctx, this.workletUrl);
     const graph = new Graph(ctx, true, null, ws);
     const ext = opts.external || null;          // { solo, prepare(ctx, entrée), step(index, temps, durée), finish() }
@@ -1553,7 +1559,7 @@ class Engine {
     graph.apply(project, true);
     // le maître est recréé avec ses réglages : pas de message de port hors ligne
     graph.master.disconnect(); graph.mStage.output.disconnect();
-    graph.master = new AudioWorkletNode(ctx, 'zik-master', {
+    graph.master = worklet(ctx, 'zik-master', {
       numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit',
       processorOptions: { meter: false, params: graph.masterParams }
     });
@@ -1601,6 +1607,7 @@ class Engine {
     await Promise.all(MELODIC.filter((tr) => synths.events[tr].length && (!stem || !stem.track || stem.track === tr)).map(async (tr) => {
       const params = (project.params && project.params[tr]) || {};
       let stem;
+      if (ctx.createWorklet) { graph.makeSynth(tr, params, synths.events[tr]); return; }
       try { stem = await renderStem(this.workletUrl, params, synths.events[tr], length + skip, sr); }
       catch (e) { graph.makeSynth(tr, params, synths.events[tr]); return; }
       const b = new AudioBuffer({ numberOfChannels: 2, length: length + skip, sampleRate: sr });

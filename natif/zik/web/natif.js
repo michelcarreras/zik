@@ -1,0 +1,246 @@
+/* Imitation de Web Audio : engine.js construit son graphe comme dans un navigateur, et chaque
+   opération part au moteur Rust (natif/zik/son). Rien ici ne fait de son.
+   Zik.natif.creer(envoyer, options) ; envoyer(objet) transmet un message au moteur. */
+(() => {
+'use strict';
+const Zik = (window.Zik = window.Zik || {});
+
+const octets = (f32) => {
+  const u = new Uint8Array(f32.buffer, f32.byteOffset, f32.byteLength);
+  let s = '';
+  for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000));
+  return btoa(s);
+};
+const lire = (b64) => {
+  const s = atob(b64), u = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i);
+  return u.buffer;
+};
+
+function creer(envoyer, reglages) {
+  const etat = { frequence: reglages.frequence, attente: reglages.attente || 0, retard: reglages.retard || 0 };
+  let courant = null;                       // le contexte qui reçoit les réponses du moteur
+  let prochainSon = 1, numero = 0;
+  const sons = new WeakMap();               // AudioBuffer -> identifiant chez le moteur
+  const oublierSon = new FinalizationRegistry((id) => { if (courant) courant.op(['unpcm', id]); });
+  const envoyes = new Set();                // sons connus du moteur (ils survivent aux contextes)
+
+  /* un réglage automatisable : on garde la même chronologie que lui pour pouvoir le relire */
+  class Reglage {
+    constructor(noeud, nom, defaut) { this.n = noeud; this.nom = nom; this.base = defaut; this.ev = []; }
+    _op(m, ...a) { this.n.ctx.op(['p', this.n.id, this.nom, m, ...a]); return this; }
+    get value() { return this._calcul(this.n.ctx.currentTime); }
+    set value(v) { this.base = v; this.ev = []; this._op('v', v); }
+    _ajouter(e) {
+      const l = this.ev;
+      let i = l.length;
+      while (i && l[i - 1].t > e.t) i--;
+      l.splice(i, 0, e);
+      if (l.length > 64) {                  // le passé est résumé par sa valeur
+        const maintenant = this.n.ctx.currentTime;
+        while (l.length > 1 && l[1].t < maintenant) { const x = l.shift(); this.base = x.v; }
+      }
+    }
+    _calcul(t) {
+      let v = this.base, t0 = 0, cible = null;
+      for (const e of this.ev) {
+        if (e.t > t) {
+          if (e.type === 'lin') return v + (e.v - v) * (t - t0) / (e.t - t0 || 1);
+          if (e.type === 'exp' && v > 0 && e.v > 0) return v * Math.pow(e.v / v, (t - t0) / (e.t - t0 || 1));
+          break;
+        }
+        if (cible) v = cible.v + (v - cible.v) * Math.exp(-(e.t - cible.t) / (cible.tau || 1e-6));
+        cible = e.type === 'tgt' ? e : null;
+        if (!cible) v = e.v;
+        t0 = e.t;
+      }
+      return cible ? cible.v + (v - cible.v) * Math.exp(-Math.max(0, t - cible.t) / (cible.tau || 1e-6)) : v;
+    }
+    setValueAtTime(v, t) { this._ajouter({ type: 'sv', v, t }); return this._op('sv', v, t); }
+    linearRampToValueAtTime(v, t) { this._ajouter({ type: 'lin', v, t }); return this._op('lin', v, t); }
+    exponentialRampToValueAtTime(v, t) { this._ajouter({ type: 'exp', v, t }); return this._op('exp', v, t); }
+    setTargetAtTime(v, t, tau) { this._ajouter({ type: 'tgt', v, t, tau }); return this._op('tgt', v, t, tau); }
+    cancelScheduledValues(t) { this.ev = this.ev.filter((e) => e.t < t); return this._op('cancel', t); }
+    cancelAndHoldAtTime(t) { const v = this._calcul(t); this.ev = this.ev.filter((e) => e.t < t); this._ajouter({ type: 'sv', v, t }); return this._op('hold', t); }
+  }
+
+  class Noeud {
+    constructor(ctx, genre, arg, params) {
+      this.ctx = ctx; this.id = ctx.prochain++;
+      this._cc = 2; this._ccm = 'max';
+      ctx.op(['new', this.id, genre, arg === undefined ? null : arg]);
+      for (const k in params || {}) this[k] = new Reglage(this, k, params[k]);
+      ctx.liberation.register(this, this.id);
+    }
+    connect(dest, sortie = 0, entree = 0) { this.ctx.op(['con', this.id, dest.id, sortie, entree]); return dest; }
+    disconnect(dest) { this.ctx.op(dest ? ['dis', this.id, dest.id] : ['dis', this.id]); }
+    set channelCount(v) { this._cc = v; this.ctx.op(['set', this.id, 'cc', v]); }
+    get channelCount() { return this._cc; }
+    set channelCountMode(v) { this._ccm = v; this.ctx.op(['set', this.id, 'ccm', v]); }
+    get channelCountMode() { return this._ccm; }
+  }
+  /* propriété simple d'un nœud, transmise telle quelle */
+  const prop = (classe, nom, defaut, conv = (v) => v) => Object.defineProperty(classe.prototype, nom, {
+    get() { return this['_' + nom] === undefined ? defaut : this['_' + nom]; },
+    set(v) { this['_' + nom] = v; this.ctx.op(['set', this.id, nom, conv(v, this.ctx)]); }
+  });
+
+  class Filtre extends Noeud {}
+  prop(Filtre, 'type', 'lowpass');
+  class Forme extends Noeud {}
+  prop(Forme, 'curve', null, (c) => (c ? octets(c) : ''));
+  prop(Forme, 'oversample', 'none');
+  class Convolution extends Noeud {}
+  prop(Convolution, 'buffer', null, (b, ctx) => ctx.son(b));
+  class Analyse extends Noeud {
+    getFloatTimeDomainData(a) {
+      const o = this.ctx.onde;
+      a.fill(0);
+      if (o) for (let i = 0; i < a.length && i < o.length; i++) a[i] = o[i] / 32767;
+    }
+  }
+  prop(Analyse, 'fftSize', 2048);
+
+  class Source extends Noeud {
+    constructor(ctx, genre, params) { super(ctx, genre, undefined, params); this.onended = null; }
+    start(quand = 0, debut = 0, duree) {
+      this.ctx.jouent.set(this.id, this);
+      this.ctx.op(['start', this.id, quand, debut, duree === undefined ? null : duree]);
+    }
+    stop(quand = 0) { this.ctx.op(['stop', this.id, quand]); }
+  }
+  class Lecteur extends Source {}
+  prop(Lecteur, 'buffer', null, (b, ctx) => ctx.son(b));
+  prop(Lecteur, 'loop', false);
+  prop(Lecteur, 'loopStart', 0);
+  prop(Lecteur, 'loopEnd', 0);
+
+  class Worklet extends Noeud {
+    constructor(ctx, nom, options) {
+      super(ctx, nom, { processorOptions: (options && options.processorOptions) || {} });
+      const id = this.id;
+      this.port = { onmessage: null, postMessage: (m) => ctx.op(['msg', id, m]) };
+      this.parameters = new Map(nom === 'zik-master' ? [['level', new Reglage(this, 'level', -1)]] : []);
+      if (nom === 'zik-master') ctx.maitre = this;
+      if (nom === 'zik-synth') ctx.synthes.push(this);
+    }
+  }
+
+  class Contexte {
+    /* horsLigne : { longueur, frequence } pour les essais de comparaison */
+    constructor(horsLigne) {
+      this.frequence = horsLigne ? horsLigne.frequence : etat.frequence;
+      this.horsLigne = !!horsLigne; this.length = horsLigne ? horsLigne.longueur : 0;
+      this.prochain = 1; this.ops = []; this.jouent = new Map(); this.synthes = [];
+      this.destination = { ctx: this, id: 0 };
+      this.state = 'running';
+      this.audioWorklet = { addModule: async () => {} };
+      this._moteur = 0; this._recu = 0; this._dernier = 0;
+      this.baseLatency = etat.attente; this.outputLatency = 0;
+      this.shaperLatency = etat.retard;
+      this.horizon = horsLigne ? 0 : 0.25;      // un peu d'avance : la fenêtre peut ramer sans que le son bronche
+      this.liberation = new FinalizationRegistry((id) => { if (courant === this) this.op(['free', id]); });
+      this.dejaJouees = new Set();
+      courant = this;
+      this.numero = ++numero;
+      envoyer(Object.assign({ t: 'contexte', n: this.numero }, horsLigne));
+    }
+    get sampleRate() { return this.frequence; }
+    /* l'heure du moteur, prolongée entre deux messages ; elle ne recule jamais */
+    get currentTime() {
+      if (this.horsLigne || !this._recu) return 0;
+      const t = this._moteur + Math.min(0.1, (performance.now() - this._recu) / 1000);
+      return (this._dernier = Math.max(this._dernier, t));
+    }
+    op(o) {
+      if (courant !== this) return;
+      if (!this.ops.length) queueMicrotask(() => this.vider());
+      this.ops.push(o);
+    }
+    vider() {
+      if (!this.ops.length || courant !== this) return;
+      const ops = this.ops; this.ops = [];
+      envoyer({ t: 'son', ops });
+    }
+    son(b) {
+      if (!b) return null;
+      let id = sons.get(b);
+      if (!id) { id = prochainSon++; sons.set(b, id); oublierSon.register(b, id); }
+      if (!envoyes.has(id)) {
+        envoyes.add(id);
+        const canaux = [];
+        for (let c = 0; c < b.numberOfChannels; c++) canaux.push(octets(b.getChannelData(c)));
+        this.op(['pcm', id, b.sampleRate, canaux]);
+      }
+      return id;
+    }
+
+    createGain() { return new Noeud(this, 'gain', undefined, { gain: 1 }); }
+    createBiquadFilter() { return new Filtre(this, 'biquad', undefined, { frequency: 350, Q: 1 }); }
+    createDelay(max = 1) { return new Noeud(this, 'delay', max, { delayTime: 0 }); }
+    createStereoPanner() { return new Noeud(this, 'panner', undefined, { pan: 0 }); }
+    createChannelSplitter(n) { return new Noeud(this, 'splitter', n); }
+    createChannelMerger(n) { return new Noeud(this, 'merger', n); }
+    createConvolver() { return new Convolution(this, 'conv'); }
+    createWaveShaper() { return new Forme(this, 'shaper'); }
+    createAnalyser() { return new Analyse(this, 'analyser'); }
+    createBufferSource() { return new Lecteur(this, 'source', { playbackRate: 1, detune: 0 }); }
+    createOscillator() { return new Source(this, 'osc', { frequency: 440 }); }
+    createBuffer(canaux, longueur, frequence) { return new AudioBuffer({ numberOfChannels: canaux, length: longueur, sampleRate: frequence }); }
+    createWorklet(nom, options) { return new Worklet(this, nom, options); }
+
+    /* une note déjà partie au synthé depuis le clavier : engine.noteOn ne la rejoue pas */
+    played(piste, note) { return this.dejaJouees.delete(piste + ':' + note); }
+
+    addEventListener() {}
+    removeEventListener() {}
+    async resume() {}
+    async close() {
+      if (courant !== this) return;
+      this.ops = []; courant = null; envoyes.clear();
+      this.state = 'closed';
+      envoyer({ t: 'fermer' });
+    }
+    startRendering() {
+      this.vider();
+      return new Promise((ok, ko) => {
+        this._rendu = (m) => {
+          const c = m.canaux.map((x) => new Float32Array(lire(x)));
+          const b = new AudioBuffer({ numberOfChannels: c.length, length: c[0].length, sampleRate: this.frequence });
+          c.forEach((d, i) => b.getChannelData(i).set(d));
+          ok(b);
+        };
+        this._echec = ko;
+        envoyer({ t: 'rendre' });
+      });
+    }
+  }
+
+  return {
+    etat,
+    get courant() { return courant; },
+    AudioContext: class extends Contexte { constructor() { super(null); } },
+    horsLigne: (longueur, frequence) => new Contexte({ longueur, frequence }),
+    /* un message du moteur */
+    recu(m) {
+      const c = courant;
+      if (m.t === 'pret' && m.frequence) Object.assign(etat, { frequence: m.frequence, attente: m.attente, retard: m.retard });
+      if (!c || (m.n !== undefined && m.n !== c.numero)) return;      // réponse d'un contexte remplacé
+      if (m.t === 'h') { c._moteur = m.s; c._recu = performance.now(); c.outputLatency = m.l; }
+      else if (m.t === 'fin') {
+        for (const id of m.ids) {
+          const s = c.jouent.get(id);
+          if (!s) continue;
+          c.jouent.delete(id);
+          if (s.onended) s.onended();
+        }
+      } else if (m.t === 'vu') { const port = c.maitre && c.maitre.port; if (port && port.onmessage) port.onmessage({ data: m }); }
+      else if (m.t === 'onde') c.onde = new Int16Array(lire(m.d));
+      else if (m.t === 'rendu' && c._rendu) c._rendu(m);
+      else if (m.t === 'panne' && c._echec) c._echec(new Error(m.message));
+    }
+  };
+}
+
+Zik.natifCreer = creer;
+})();

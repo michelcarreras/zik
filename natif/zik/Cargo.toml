@@ -1,7 +1,7 @@
 # Zik pour Windows. Étape 1 : une fenêtre qui affiche app/ du site. Le moteur de son (étape 2)
-# sera un second programme, à côté de fenetre/.
+# est dans son/ : le même exécutable le lance à part (zik.exe --moteur).
 [workspace]
-members = ["fenetre"]
+members = ["calcul", "fenetre", "son"]
 resolver = "2"
 
 [profile.release]

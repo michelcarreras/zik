@@ -20,6 +20,8 @@ fn main() {
     let mut liste = Vec::new();
     parcourir(&app, &app, &mut liste);
     liste.push(("pont.js".into(), pont.to_string_lossy().into_owned()));
+    let natif = Path::new(&ici).join("../web/natif.js");
+    liste.push(("natif.js".into(), natif.to_string_lossy().into_owned()));
     liste.sort();
     let mut code = String::from("static FICHIERS: &[(&str, &[u8])] = &[\n");
     for (nom, chemin) in liste {
@@ -29,4 +31,5 @@ fn main() {
     fs::write(Path::new(&env::var("OUT_DIR").unwrap()).join("fichiers.rs"), code).unwrap();
     println!("cargo:rerun-if-changed={}", app.display());
     println!("cargo:rerun-if-changed={}", pont.display());
+    println!("cargo:rerun-if-changed={}", natif.display());
 }

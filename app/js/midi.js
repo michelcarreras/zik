@@ -211,6 +211,22 @@
     if (cc === 1) host.mod(value / 127, targetOf(input));                   // molette de modulation
   }
 
+  /* programme de bureau : ce qu'une touche jouerait sur chaque entrée, pour qu'elle parte sans détour.
+     Les pads sont exclus : « canaux » entiers ou « canal:note ». Rien pendant une détection ou une association. */
+  function routes() {
+    if (detecting || learning) return [];
+    return inputs().map(input => {
+      const own = (plugged.get(input.id) || {}).learned, pre = presetOf(input.id);
+      let canaux = [], pads = [];
+      if (own && Object.keys(own.pads).length) pads = Object.keys(own.pads);
+      else if (pre && pre.pads) {
+        if (pre.pads.notes) pads = Object.keys(pre.pads.notes).map(n => pre.pads.ch + ':' + n);
+        else canaux = [pre.pads.ch];
+      }
+      return { id: input.id, want: targetOf(input.id), canaux, pads };
+    });
+  }
+
   /* ---------- Boutons à l'écran ---------- */
   function knobKey(el) {
     const view = el.closest('[role="tabpanel"]');
@@ -458,7 +474,7 @@
     return section;
   }
 
-  Zik.midi = {
+  Zik.midi = { routes,
     init(h) { host = h; },
     request, panel, learn, stopLearn, detect, cleanLearned, handle,
     get state() { return state; },

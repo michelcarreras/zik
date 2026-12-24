@@ -7,6 +7,7 @@ publish = false
 description = "Zik byMdS : le studio du site dans une fenêtre, sans connexion"
 
 [dependencies]
+zik-son = { path = "../son" }
 wry = "0.58"
 tao = "0.38"
 rfd = "0.18"

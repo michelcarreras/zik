@@ -1,0 +1,12 @@
+[package]
+name = "zik-calcul"
+version = "0.1.0"
+edition = "2021"
+license = "AGPL-3.0-only"
+publish = false
+description = "Zik byMdS : le calcul du son (synthé, compresseur, limiteur, saturation)"
+
+# Ni carte son, ni fichiers, ni threads, ni rien de propre à un système :
+# ce module doit pouvoir être compilé en WebAssembly pour le site.
+[dependencies]
+serde_json = "1"

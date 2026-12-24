@@ -68,6 +68,9 @@ Dans les essais d'interface, attendre un élément ou un focus posé en différ�
 
 ## Programme Windows (`natif/zik/`)
 Fenêtre (`fenetre/`, Rust, wry) qui embarque `app/` à la compilation ; `web/pont.js` (ajouté par la fenêtre, jamais par le site) fait Ouvrir, Enregistrer et les exports via `Zik.app.files`. La page ne donne jamais de chemin. Ce qui dépend du système est dans `fenetre/src/systeme.rs` (Linux envisagé plus tard). Compilé et essayé sous Windows par `.github/workflows/windows.yml` (`essai/essai.mjs`).
+- Son : `engine.js` est repris tel quel ; `web/natif.js` imite Web Audio et envoie chaque opération au processus `zik.exe --moteur` (`son/` : graphe sur la crate `web-audio-api`, carte son, claviers MIDI). L'export WAV reste rendu par la fenêtre, comme sur le site. Modulaire et Strudel gardent le son de la fenêtre.
+- `calcul/` : synthé, compresseur, limiteur, saturation, **port de `worklets.js` à reporter à chaque changement**. Règle : ni carte son, ni fichiers, ni threads, rien de propre à un système (WebAssembly pour le site un jour).
+- Tout ce qu'`engine.js` emploie de neuf dans Web Audio doit exister dans `natif.js` et `son/src/graphe.rs`. Comparaison avec le site : `cargo build --release -p zik-son` puis `node natif/zik/essai/comparer.mjs`.
 
 ## Mise en ligne
 Un envoi sur `main` touchant `app/`, `deploy/`, `tools/pack.py` ou le workflow déclenche `.github/workflows/mise-en-ligne.yml` : `tools/pack.py` produit `dist/` à partir d'`app/`, le secret `CONTACT_EMAIL` devient `dist/contact-config.php` (jamais dans le dépôt), puis `deploy/envoyer.sh` envoie le tout (FTPS, sinon SFTP) sur zik.tarkalys.com. **Dépôt public : ne jamais écrire dans les journaux un nom de fichier du serveur.**

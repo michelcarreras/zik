@@ -1,4 +1,4 @@
-Zik byMdS pour Windows, étape 1
+Zik byMdS pour Windows, étape 2
 
 1. Décompressez le fichier .zip, puis double-cliquez sur Zik.exe. Rien à installer.
 2. Au premier lancement, Windows peut afficher « Windows a protégé votre ordinateur »
@@ -7,4 +7,10 @@ Zik byMdS pour Windows, étape 1
    Un morceau exporté du site en .json s'ouvre aussi.
 4. Le programme garde le morceau en cours d'une fois sur l'autre. Vos morceaux et vos sons du site
    n'y sont pas : sur le site, Réglages > Tout sauvegarder, puis ici Réglages > Tout restaurer.
-5. Le son est encore celui du site, et les VST ne sont pas là : ce sera les étapes 2 et 3.
+5. Le son est calculé par un nouveau moteur, à part de la fenêtre. Il suit la sortie son de
+   Windows : branchez un casque, le son y passe. Si la lecture s'arrête à ce moment-là, relancez-la.
+6. Claviers MIDI : branchez-les, ils sont reconnus sans rien demander. Chacun joue la piste
+   choisie dans les Réglages, comme sur le site.
+7. Le synthé modulaire et Strudel gardent le son de la fenêtre. L'export WAV aussi : il est
+   identique à celui du site.
+8. Les VST ne sont pas là : ce sera l'étape 3.

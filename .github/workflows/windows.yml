@@ -4,7 +4,7 @@ name: zik-windows
 
 on:
   push:
-    branches: [claude/project-thread-yqq066]
+    branches: [claude/project-thread-nqqfgb]
     paths: ['natif/zik/**', 'app/**', '.github/workflows/windows.yml']
   workflow_dispatch:
 
@@ -103,10 +103,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           DEPOT: ${{ github.repository }}
         run: |
-          cd livraison && zip -9 ../Zik-Windows-etape1.zip Zik.exe LISEZMOI.txt && cd ..
-          if gh release view windows-etape1 -R "$DEPOT" >/dev/null 2>&1; then
-            gh release upload windows-etape1 Zik-Windows-etape1.zip --clobber -R "$DEPOT"
+          cd livraison && zip -9 ../Zik-Windows-etape2.zip Zik.exe LISEZMOI.txt && cd ..
+          if gh release view windows-etape2 -R "$DEPOT" >/dev/null 2>&1; then
+            gh release upload windows-etape2 Zik-Windows-etape2.zip --clobber -R "$DEPOT"
           else
-            gh release create windows-etape1 Zik-Windows-etape1.zip -R "$DEPOT" --target "$GITHUB_SHA" --prerelease \
-              --title "Zik pour Windows, étape 1 (essai)" --notes "Le studio du site dans une fenêtre Windows, sans connexion. Décompresser, puis lancer Zik.exe."
+            gh release create windows-etape2 Zik-Windows-etape2.zip -R "$DEPOT" --target "$GITHUB_SHA" --prerelease \
+              --title "Zik pour Windows, étape 2 (essai)" --notes "Le studio dans une fenêtre Windows, sans connexion, avec le nouveau moteur de son et les claviers MIDI. Décompresser, puis lancer Zik.exe."
           fi

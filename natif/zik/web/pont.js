@@ -72,6 +72,101 @@ window.addEventListener('keydown', (e) => {
   if (k === 'o') ouvrir(); else enregistrer(e.shiftKey);
 }, true);
 
+/* ---------- Le son et les claviers : le moteur Rust, à côté de la page ----------
+   La page garde son séquenceur et son mélange (engine.js) ; natif.js lui fait croire à un
+   navigateur. Sans réponse du moteur, le son du navigateur reste en place. */
+(() => {
+  const natifVers = (m) => window.ipc.postMessage('S' + JSON.stringify(m));
+  let natif = null, pret = false, strudel = false, enBascule = false, pertes = [];
+  const dejaLu = Zik.perf && Zik.perf.light;
+  if (dejaLu) Zik.perf.light = () => !Zik.natif && dejaLu();   // le mode Léger ne concerne que le navigateur
+
+  /* le synthé modulaire et Strudel gardent le son du navigateur (voir le plan) */
+  const besoinNavigateur = () => {
+    const p = app.history.get();
+    return strudel || app.ui.tab === 'synthe' || ['bass', 'chords', 'lead'].some((t) => String(p.sound[t]).startsWith('mod:'));
+  };
+  async function choisir(force) {
+    if (!pret || enBascule) return;
+    const navigateur = besoinNavigateur();
+    Zik.natif = navigateur ? null : natif;
+    const ctx = app.engine && app.engine.ctx;
+    if (!ctx || !!ctx.createWorklet === !navigateur) return;
+    if (!navigateur && app.engine.playing && !force) return;    // on revient au moteur à l'arrêt seulement
+    enBascule = true;
+    try { await app.resetAudio(); } finally { enBascule = false; }
+  }
+
+  /* claviers : une imitation de Web MIDI, alimentée par le moteur */
+  const acces = { inputs: new Map(), outputs: new Map(), onstatechange: null };
+  const claviers = (ports) => {
+    const la = new Set(ports.map((p) => p.id));
+    for (const id of Array.from(acces.inputs.keys())) if (!la.has(id)) acces.inputs.delete(id);
+    for (const p of ports) if (!acces.inputs.has(p.id)) acces.inputs.set(p.id, { id: p.id, name: p.nom, manufacturer: '', state: 'connected', onmidimessage: null });
+    if (acces.onstatechange) acces.onstatechange({});
+  };
+  function touche(m) {
+    const port = acces.inputs.get(m.id), e = app.engine, ctx = e && e.ctx;
+    if (m.joue != null && ctx && e.graph) {
+      const piste = ['bass', 'chords', 'lead'].find((t) => e.graph.synth[t] && e.graph.synth[t].id === m.joue);
+      const cle = piste + ':' + m.d[1];
+      ctx.dejaJouees.add(cle);
+      /* la page n'a finalement pas pris la note (dialogue ouvert…) : on ne la laisse pas tenue */
+      setTimeout(() => {
+        if (ctx.dejaJouees.delete(cle) && e.graph) e.graph.synth[piste].port.postMessage({ type: 'events', events: [{ type: 'off', t: 0, key: m.d[1] }] });
+      }, 500);
+    }
+    if (port && port.onmidimessage) port.onmidimessage({ data: new Uint8Array(m.d) });
+  }
+  let envoyees = '';
+  function routes() {
+    const e = app.engine, g = e && e.graph, actif = Zik.natif && g && e.ctx.createWorklet && Zik.midi && !document.querySelector('dialog[open]');
+    const liste = !actif ? [] : Zik.midi.routes().map((r) => {
+      const piste = app.midiSynth(0, r.want);
+      if (!piste || !g.synth[piste]) return null;
+      const canaux = app.midiSynth(9, r.want) === piste ? r.canaux : r.canaux.concat(9);
+      return { id: r.id, noeud: g.synth[piste].id, canaux, pads: r.pads };
+    }).filter(Boolean);
+    const texte = JSON.stringify(liste);
+    if (texte !== envoyees) { envoyees = texte; natifVers({ t: 'routes', routes: liste }); }
+  }
+
+  Zik.pont.son = (m) => {
+    if (m.t === 'midi') return touche(m);
+    if (m.t === 'echo') { if (Zik.pont.echo) Zik.pont.echo(m.n); return; }
+    if (m.t === 'claviers') return claviers(m.ports);
+    if (m.t === 'sortie') return app.toast('Le son sort maintenant sur ' + m.nom + '.');
+    if (m.t === 'perdu' || m.t === 'mort' || (m.t === 'panne' && !(natif.courant && natif.courant.horsLigne))) {
+      /* trois pertes en une minute : la carte son ne veut pas de nous, on laisse la main à la fenêtre */
+      pertes = pertes.filter((t) => t > Date.now() - 60000).concat(Date.now());
+      if (m.t === 'perdu' && pertes.length >= 3) m = { t: 'mort' };
+      if (m.t !== 'perdu') { pret = false; Zik.natif = null; }
+      app.toast(m.t === 'perdu' ? 'Sortie son perdue : le son redémarre. Relancez la lecture.' : 'Le moteur de son ne répond plus : retour au son de la fenêtre.');
+      if (app.engine && app.engine.ctx) app.resetAudio();
+      return;
+    }
+    if (natif) natif.recu(m);
+    if (m.t === 'pret' && !pret && m.frequence) {
+      pret = true;
+      Object.assign(natif.etat, { frequence: m.frequence, attente: m.attente, retard: m.retard });
+      navigator.requestMIDIAccess = () => Promise.resolve(acces);
+      natifVers({ t: 'midi' });
+      if (Zik.midi) Zik.midi.request();
+      choisir(true);
+    }
+  };
+
+  natif = Zik.natifCreer(natifVers, { frequence: 48000 });
+  natifVers({ t: 'contexte', n: 0 });  // le moteur démarre-t-il ? Sa réponse donne la fréquence de la carte son.
+  app.history.on(() => choisir(false));
+  setInterval(() => { choisir(false); routes(); }, 150);
+  if (Zik.strudel) {
+    const jouer = Zik.strudel.play, taire = Zik.strudel.stop;
+    Zik.strudel.play = async (p) => { strudel = true; await choisir(true); return jouer(p); };
+    Zik.strudel.stop = () => { strudel = false; return taire(); };
+  }
+})();
+
 /* page neuve (ou rechargée après une restauration) : aucun fichier n'est considéré comme ouvert */
 envoyer({ t: 'oublier' });
 })();

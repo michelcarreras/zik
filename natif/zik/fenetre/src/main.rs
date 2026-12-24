@@ -2,6 +2,7 @@
 //! La fenêtre s'occupe des fichiers ; elle ne fait aucun son (celui de l'étape 1 vient de la page).
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod moteur;
 mod systeme;
 
 use std::{borrow::Cow, fs, io, path::{Path, PathBuf}};
@@ -22,8 +23,14 @@ include!(concat!(env!("OUT_DIR"), "/fichiers.rs"));
 /// Les mêmes protections que sur le site (deploy/.htaccess).
 const CSP: &str = "default-src 'self'; script-src 'self' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' data: blob:; connect-src 'self' data: blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
+/// les premiers sont ceux que wry pose de lui-même
+#[cfg(windows)]
+const REGLAGES_NAVIGATEUR: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,CalculateNativeWinOcclusion --autoplay-policy=no-user-gesture-required --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows";
+
 enum Demande {
     Page(String),
+    /// une ligne venue du moteur de son ; None : le moteur s'est arrêté
+    Son(Option<String>),
     Quitter,
 }
 
@@ -38,7 +45,7 @@ fn servir(chemin: &str) -> http::Response<Cow<'static, [u8]>> {
     let mut corps: Cow<'static, [u8]> = Cow::Borrowed(FICHIERS[i].1);
     if nom == "index.html" {
         // le pont vient après l'interface ; le site, lui, ne le charge jamais
-        let page = String::from_utf8_lossy(FICHIERS[i].1).replace("</body>", "<script src=\"pont.js\"></script>\n</body>");
+        let page = String::from_utf8_lossy(FICHIERS[i].1).replace("</body>", "<script src=\"natif.js\"></script>\n<script src=\"pont.js\"></script>\n</body>");
         corps = Cow::Owned(page.into_bytes());
     }
     let genre = match nom.rsplit('.').next().unwrap_or("") {
@@ -203,14 +210,14 @@ fn lancer() -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(windows)]
     let constructeur = {
         use wry::WebViewBuilderExtWindows;
-        // pas de F5, Ctrl+P ni Ctrl+F du navigateur dans le studio
-        let constructeur = constructeur.with_https_scheme(true).with_browser_accelerator_keys(false);
+        // pas de F5, Ctrl+P ni Ctrl+F du navigateur dans le studio ; et pas de ralentissement quand la
+        // fenêtre est cachée : c'est la page qui tient le séquenceur
+        let constructeur = constructeur.with_https_scheme(true).with_browser_accelerator_keys(false)
+            .with_additional_browser_args(REGLAGES_NAVIGATEUR);
         // pour l'essai automatique (essai/essai.mjs), qui ouvre le port de débogage du navigateur ;
         // les premiers réglages sont ceux que wry pose de lui-même
         match std::env::var("ZIK_ARGS_NAVIGATEUR") {
-            Ok(plus) => constructeur.with_additional_browser_args(format!(
-                "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required {plus}"
-            )),
+            Ok(plus) => constructeur.with_additional_browser_args(format!("{REGLAGES_NAVIGATEUR} {plus}")),
             Err(_) => constructeur,
         }
     };
@@ -222,6 +229,11 @@ fn lancer() -> Result<(), Box<dyn std::error::Error>> {
         use wry::WebViewBuilderExtUnix;
         constructeur.build_gtk(fenetre.default_vbox().ok_or("pas de zone d'affichage")?)?
     };
+
+    let son = boucle.create_proxy();
+    let mut moteur = moteur::Moteur::lancer(move |ligne| {
+        let _ = son.send_event(Demande::Son(ligne));
+    });
 
     let mut fichiers = Fichiers::default();
     let mut fermeture = false;
@@ -240,8 +252,15 @@ fn lancer() -> Result<(), Box<dyn std::error::Error>> {
                 fermeture = true;
             }
             Event::UserEvent(Demande::Quitter) => *suite = ControlFlow::Exit,
+            Event::UserEvent(Demande::Son(ligne)) => {
+                let message = ligne.unwrap_or_else(|| "{\"t\":\"mort\"}".into());
+                let _ = page.evaluate_script(&format!("Zik.pont && Zik.pont.son && Zik.pont.son({message})"));
+            }
             Event::UserEvent(Demande::Page(message)) => {
-                if let Some(reponse) = fichiers.traiter(&message, &fenetre) {
+                // « S » : un message pour le moteur, transmis sans le relire
+                if let Some(ordre) = message.strip_prefix('S') {
+                    moteur.envoyer(ordre);
+                } else if let Some(reponse) = fichiers.traiter(&message, &fenetre) {
                     let _ = page.evaluate_script(&format!("Zik.pont.recu({reponse})"));
                 }
             }
@@ -251,6 +270,11 @@ fn lancer() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 fn main() {
+    // le même exécutable sert de moteur de son, dans un processus à part
+    if std::env::args().nth(1).as_deref() == Some("--moteur") {
+        zik_son::lancer();
+        return;
+    }
     if let Err(e) = lancer() {
         MessageDialog::new()
             .set_title("Zik byMdS")

@@ -62,6 +62,11 @@ try {
   // l'aide du premier lancement
   for (let i = 0; i < 3 && await page.locator('dialog[open]').count(); i++) await page.keyboard.press('Escape');
 
+  /* le moteur Rust doit avoir répondu : la page ne fabrique plus le son elle-même */
+  verifier('moteur de son prêt', await attendre(() => page.evaluate(() => !!Zik.natif)));
+  const processus = () => ps(`(Get-CimInstance Win32_Process -Filter "Name='Zik.exe'" | Where-Object { $_.CommandLine -like '*--moteur*' }).ProcessId`).trim();
+  const pid = processus();
+  verifier('le moteur tourne dans un processus à part', /^\d+$/.test(pid), pid);
   await page.click('#play');
   await pause(5000);
   let crete = 0;
@@ -71,8 +76,39 @@ try {
   }
   const contexte = await page.evaluate(() => ({ etat: Zik.app.engine.ctx.state, temps: Zik.app.engine.ctx.currentTime }));
   verifier('le son tourne', contexte.etat === 'running' && contexte.temps > 2 && crete > 0.02, `${JSON.stringify(contexte)} crête ${crete.toFixed(3)}`);
+  const moteur = await page.evaluate(() => ({ natif: !!Zik.app.engine.ctx.createWorklet, frequence: Zik.app.engine.ctx.sampleRate, attente: Zik.app.engine.ctx.outputLatency, niveau: Zik.app.engine.meter().peak, retards: Zik.app.engine.late || 0, pas: Zik.app.engine.position().step }));
+  verifier('le son vient du moteur Rust', moteur.natif && moteur.niveau > 0.02, JSON.stringify(moteur));
+  const cpu = () => Number(ps(`(Get-Process -Id ${pid}).TotalProcessorTime.TotalMilliseconds`).trim().replace(',', '.'));
+  const c0 = cpu(), t0 = Date.now();
+  await pause(10000);
+  console.log(`processeur du moteur en lecture : ${((cpu() - c0) / (Date.now() - t0) * 100).toFixed(1)} % d'un cœur`);
+  const apres = await page.evaluate(() => ({ retards: Zik.app.engine.late || 0, voix: Zik.app.engine.player.active.size }));
+  verifier('lecture sans note en retard', apres.retards <= moteur.retards + 1, JSON.stringify(apres));
+  const allers = await page.evaluate(async () => {
+    const temps = [];
+    for (let n = 0; n < 40; n++) {
+      const t = performance.now();
+      await new Promise((ok) => { Zik.pont.echo = ok; window.ipc.postMessage('S' + JSON.stringify({ t: 'essai', n })); });
+      temps.push(performance.now() - t);
+      await new Promise((ok) => setTimeout(ok, 20));
+    }
+    return temps.sort((a, b) => a - b);
+  });
+  console.log(`aller-retour page - moteur : médiane ${allers[20].toFixed(1)} ms, pire ${allers[39].toFixed(1)} ms`);
+  /* fenêtre réduite : le séquenceur de la page doit continuer d'alimenter le moteur */
+  ps(`Add-Type -Name W -Namespace U -MemberDefinition '[DllImport("user32.dll")] public static extern bool ShowWindow(System.IntPtr h, int c);'
+[U.W]::ShowWindow((Get-Process -Id ${programme.pid}).MainWindowHandle, 6) | Out-Null`);
+  await pause(6000);
+  const reduit = await page.evaluate(() => ({ niveau: Zik.app.engine.meter().peak, retards: Zik.app.engine.late || 0, cachee: document.hidden }));
+  verifier('lecture fenêtre réduite', reduit.niveau > 0.02 && reduit.retards <= apres.retards + 2, JSON.stringify(reduit));
+  ps(`Add-Type -Name W -Namespace U -MemberDefinition '[DllImport("user32.dll")] public static extern bool ShowWindow(System.IntPtr h, int c);'
+[U.W]::ShowWindow((Get-Process -Id ${programme.pid}).MainWindowHandle, 3) | Out-Null`);
   await page.screenshot({ path: path.join(sortie, 'zik.png') });
   await page.click('#play');
+
+  /* le moteur meurt : la fenêtre doit reprendre le son à son compte */
+  ps(`Stop-Process -Id ${pid} -Force`);
+  verifier('moteur arrêté : retour au son de la fenêtre', await attendre(() => page.evaluate(() => Zik.app.engine.ctx && !Zik.app.engine.ctx.createWorklet && Zik.app.engine.ctx.state === 'running')));
 
   const tempo = async (v) => { await page.fill('#bpm', String(v)); await page.press('#bpm', 'Enter'); await page.locator('#bpm').blur(); await pause(600); };
   const un = path.join(sortie, 'un.zik.json'), deux = path.join(sortie, 'deux.zik.json');
