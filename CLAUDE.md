@@ -27,7 +27,7 @@ Studio de musique dans le navigateur, affiché « Zik byMdS » (le dépôt, les 
 - `code.js` / `tab-code.js` : langage Zik / onglet Code.
 - `strudel-run.js`, `strudel-play.js`, `tab-strudel.js`, `strudel-examples.js` : interprète, son, éditeur, exemples Strudel.
 - `score.js` / `tab-score.js` : logique de la partition / onglet Partition.
-- `midi.js` : clavier MIDI.
+- `midi.js` : claviers MIDI ; une piste par appareil (`zik.mididevices`, reconnu par identifiant puis par nom), `zik.miditarget` pour les autres ; associations « canal:commande@appareil » (sans « @ » : tous). Essai `tests/AA-midi.js`.
 - `share.js` : partage d'un morceau par lien (tout après le #, rien sur le serveur ; lien = donnée non fiable). Aucun code Strudel reçu n'est lancé seul. Essai `tests/Z-partage.js`.
 - `mesure.js` + `deploy/stats.php` : statistiques anonymes (totaux par jour : visites, temps passé), sans accord préalable mais avec opposition dans les mentions ; aucune IP gardée ; `zik.mesure` (opposition) reste hors de la sauvegarde complète. Essai `tests/Y-stats.js` ; toute nouvelle donnée collectée doit être dite dans les mentions (`pages.js`) et le README.
 - `pages.js` : mentions légales et formulaire de contact (liens en bas à gauche) ; crédits : `creditSections` dans `ui.js`.

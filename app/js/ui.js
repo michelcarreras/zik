@@ -1339,8 +1339,10 @@ function noteStart(id, midi, vel, track) {
 function noteEnd(id) {
   const n = held.get(id); if (!n) return;
   held.delete(id);
-  lightKey(n.midi, false);
-  if (audioReady) engine.noteOff(n.t, n.midi);
+  if (!Array.from(held.values()).some(o => o.midi === n.midi)) lightKey(n.midi, false);
+  /* la même note reste tenue ailleurs (autre clavier) : elle continue de sonner */
+  const still = Array.from(held.values()).some(o => o.t === n.t && o.midi === n.midi);
+  if (audioReady && !still) engine.noteOff(n.t, n.midi);
   if (n.step != null) record(n);
 }
 function endHeldNotes() { for (const id of Array.from(held.keys())) noteEnd(id); }
@@ -1413,8 +1415,8 @@ function keyboardEvents(el) {
 const GM_PADS = { 35: 'kick', 36: 'kick', 37: 'perc', 38: 'snare', 39: 'clap', 40: 'snare', 41: 'tom', 42: 'chh', 43: 'tom', 44: 'chh', 45: 'tom', 46: 'ohh', 47: 'tom', 48: 'tom', 49: 'ride', 50: 'tom', 51: 'ride', 52: 'ride', 53: 'ride', 54: 'perc', 56: 'perc', 75: 'perc' };
 const midiPlaying = new Map();          // identifiant MIDI -> comment l'arrêter
 const scoreTrack = () => { const t = (Zik.tabs || []).find(x => x.id === 'partition'); return t && t.midiTrack ? t.midiTrack() : ui.track; };
-function midiTarget(ch) {
-  const want = Zik.midi.target;
+/* want : la piste choisie pour l'appareil qui joue (Réglages) */
+function midiTarget(ch, want) {
   if (want !== 'auto') return want;
   if (ch === 9) return 'drums';
   if (ui.tab === 'decoupe') return 'slices';
@@ -1432,8 +1434,10 @@ function recordGrid(at, key, value) {
     else pat.drums[key][step] = value;
   });
 }
-function midiNoteOn(id, note, vel, ch) {
-  const to = midiTarget(ch), rec = ui.rec && playing() && !tooEarly(), v = Math.round(vel * 100) / 100;
+const melodicShown = () => (ui.tab === 'partition' ? scoreTrack() : ui.track);
+const midiTrack = to => (TRACKS.includes(to) ? to : melodicShown());
+function midiNoteOn(id, note, vel, ch, want) {
+  const to = midiTarget(ch, want), rec = ui.rec && playing() && !tooEarly(), v = Math.round(vel * 100) / 100;
   if (to === 'drums') {
     const voice = GM_PADS[note];
     if (!voice) return;
@@ -1444,7 +1448,8 @@ function midiNoteOn(id, note, vel, ch) {
     const i = note - 36, s = P().slicer;
     if (i < 0 || !s || !s.sample || i >= sliceCount()) return;
     const slicer = (Zik.tabs || []).find(x => x.id === 'decoupe');
-    if (ui.tab === 'decoupe' && slicer && slicer.midiHit) {
+    /* les pads de la découpe n'écrivent qu'avec leur propre enregistrement */
+    if (ui.tab === 'decoupe' && slicer && slicer.midiHit && !(rec && !ui.padRec)) {
       slicer.midiHit(i, vel);
       midiPlaying.set(id, () => slicer.midiRelease(i));
       return;
@@ -1454,8 +1459,7 @@ function midiNoteOn(id, note, vel, ch) {
     if (at) recordGrid(at, 'slices', { s: i, v, len: 1 });
     midiPlaying.set(id, () => { if (P().slicer.gate && audioReady) engine.stopSlice(i); });
   } else {
-    const track = ui.tab === 'partition' ? scoreTrack() : ui.track;
-    noteStart('midi:' + id, note, vel, track);
+    noteStart('midi:' + id, note, vel, midiTrack(to));
     midiPlaying.set(id, () => noteEnd('midi:' + id));
   }
 }
@@ -1465,19 +1469,25 @@ function midiNoteOff(id) {
   if (stopNote) stopNote();
 }
 /* molette : ouvre le filtre de la piste jouée ; une seule entrée dans l'historique */
-let wheelTimer = 0;
-function midiMod(x) {
-  const t = ui.tab === 'partition' ? scoreTrack() : ui.track;
+const wheelTimers = {};
+function midiMod(x, want) {
+  if (want === 'drums' || want === 'slices') return;   // pas de filtre de synthé à ouvrir
+  const t = midiTrack(want);
   const synth = !/^(smp|user|mod):/.test(P().sound[t]);
   const value = synth ? Math.round(80 * Math.pow(225, x)) : Math.round(x * 100) / 100;
   const apply = p => { if (synth) p.params[t].cut = value; else setMix(p, t, 'cut', value); };
   preview(apply);
-  clearTimeout(wheelTimer);
-  wheelTimer = setTimeout(() => commit('Molette de filtre', apply), 400);
+  clearTimeout(wheelTimers[t]);
+  wheelTimers[t] = setTimeout(() => commit('Molette de filtre', apply), 400);
 }
 if (Zik.midi) Zik.midi.init({
   toast, noteOn: midiNoteOn, noteOff: midiNoteOff, mod: midiMod,
-  bend: semis => { if (audioReady) engine.bend(ui.tab === 'partition' ? scoreTrack() : ui.track, semis); }
+  bend: (semis, want) => {
+    if (want === 'drums' || want === 'slices') return null;
+    const t = midiTrack(want);
+    if (audioReady) engine.bend(t, semis);
+    return t;
+  }
 });
 
 /* ---------- Son de la piste ---------- */

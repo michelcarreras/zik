@@ -40,8 +40,14 @@
     'zik.midimap': raw => {
       const o = JSON.parse(raw), out = {};
       if (!isObj(o)) return null;
-      for (const k of Object.keys(o).slice(0, 2000)) if (/^\d{1,2}:\d{1,3}$/.test(k) && typeof o[k] === 'string') out[k] = o[k].slice(0, 200);
+      for (const k of Object.keys(o).slice(0, 2000)) if (/^\d{1,2}:\d{1,3}(@[a-z0-9]{1,12})?$/.test(k) && typeof o[k] === 'string') out[k] = o[k].slice(0, 200);
       return JSON.stringify(out);
+    },
+    'zik.mididevices': raw => {
+      const a = JSON.parse(raw), str = v => (typeof v === 'string' ? v.slice(0, 200) : '');
+      if (!Array.isArray(a)) return null;
+      return JSON.stringify(a.slice(0, 32).filter(d => isObj(d) && typeof d.k === 'string' && /^[a-z0-9]{1,12}$/.test(d.k))
+        .map(d => ({ k: d.k, id: str(d.id), name: str(d.name), maker: str(d.maker), target: word(d.target) ? d.target : null })));
     },
     'zik.metro': raw => json(raw, { on: bool, vol: between(0, 1), countIn: bool }),
     'zik.ui': raw => json(raw, { slot: between(0, 15), follow: bool, mode: x => x === 'pattern' || x === 'song', track: x => ['bass', 'chords', 'lead'].includes(x), chromatic: bool, loops: between(1, 64) }),

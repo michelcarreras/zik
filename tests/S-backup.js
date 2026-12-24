@@ -61,7 +61,7 @@ fs.mkdirSync(SHOTS, { recursive: true });
     Zik.state.saveAs('Premier', p);
     Zik.state.saveAs('Second', Object.assign(structuredClone(p), { bpm: 102 }));
     Zik.app.history.commit('essai', d => { d.name = 'En chantier'; d.bpm = 133; d.voices.kick.sample = 'user:' + kickId; d.kit = kit.id; });
-    for (const [k, v] of Object.entries({ 'zik.theme': 'dark', 'zik.skin': 'sable', 'zik.synthview': 'cables', 'zik.miditarget': 'drums', 'zik.avance': '1' })) localStorage.setItem(k, v);
+    for (const [k, v] of Object.entries({ 'zik.theme': 'dark', 'zik.skin': 'sable', 'zik.synthview': 'cables', 'zik.miditarget': 'drums', 'zik.avance': '1', 'zik.mididevices': '[{"k":"ab12","id":"in-0","name":"Clavier","maker":"","target":"bass"}]' })) localStorage.setItem(k, v);
     localStorage.setItem('zik.metro', JSON.stringify({ on: true, vol: 0.25, countIn: true }));
   }, [kickId, kitSound]);
   const file = path.join(SHOTS, 'sauvegarde.zip');
@@ -91,6 +91,7 @@ fs.mkdirSync(SHOTS, { recursive: true });
   await B.waitForSelector('#view-groovebox .slot');
   const set = await B.evaluate(() => [document.documentElement.dataset.theme, document.documentElement.dataset.skin, localStorage.getItem('zik.synthview'), localStorage.getItem('zik.miditarget'), JSON.parse(localStorage.getItem('zik.metro')).vol]);
   ok(set.join() === 'dark,sable,cables,drums,0.25', 'réglages appliqués : ' + set.join());
+  ok(await B.evaluate(() => JSON.parse(localStorage.getItem('zik.mididevices'))[0].target) === 'bass', 'piste d’un clavier MIDI restaurée');
   ok(await B.getAttribute('#advanced', 'aria-checked') === 'true' && await B.locator('#tabbtn-code').isVisible(), 'mode avancé restauré');
   ok((await state(B)).projects.length === 3, 'projets toujours là après rechargement');
 

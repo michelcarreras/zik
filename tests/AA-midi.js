@@ -1,0 +1,151 @@
+// Deux claviers MIDI simulés : une piste par appareil, molettes, pédale, associations, enregistrement, sauvegarde : node tests/AA-midi.js
+const http = require('http'), fs = require('fs'), path = require('path');
+const { chromium } = require('/opt/node-tools/node_modules/playwright');
+const APP = path.join(__dirname, '..', 'app');
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.wav': 'audio/wav', '.mp3': 'audio/mpeg' };
+const server = http.createServer((req, res) => {
+  const file = path.join(APP, path.normalize(decodeURIComponent(req.url.split('?')[0]).slice(1) || 'index.html'));
+  if (!fs.existsSync(file)) { res.writeHead(404); return res.end(); }
+  res.writeHead(200, { 'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream' });
+  res.end(fs.readFileSync(file));
+});
+let failed = 0;
+const ok = (c, msg) => { console.log((c ? 'ok    ' : 'ÉCHEC ') + msg); if (!c) failed++; };
+
+/* faux Web MIDI : __in(cle, id, nom) branche, __out(cle) débranche, __m(cle, octets...) joue */
+function hooks() {
+  const inputs = new Map(), ports = {};
+  const access = { inputs, onstatechange: null };
+  navigator.requestMIDIAccess = () => Promise.resolve(access);
+  const tell = () => access.onstatechange && access.onstatechange({});
+  window.__in = (key, id, name) => { const p = ports[key] = { id, name, state: 'connected', onmidimessage: null }; inputs.set(id, p); tell(); };
+  window.__out = key => { ports[key].state = 'disconnected'; inputs.delete(ports[key].id); tell(); };
+  window.__m = (key, ...d) => ports[key].onmidimessage({ data: new Uint8Array(d) });
+  window.__in('a', 'in-0', 'Clavier A'); window.__in('b', 'in-1', 'Clavier B');
+  let Real;
+  window.Zik = window.Zik || {};
+  Object.defineProperty(window.Zik, 'Engine', { configurable: true, get: () => Real && class extends Real { constructor(...a) { super(...a); window.__eng = this; } }, set: v => { Real = v; } });
+}
+
+(async () => {
+  await new Promise(r => server.listen(0, '127.0.0.1', r));
+  const url = 'http://127.0.0.1:' + server.address().port + '/';
+  const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
+  const errors = [];
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  await ctx.addInitScript(hooks);
+  const page = await ctx.newPage();
+  page.on('pageerror', e => errors.push(e.message));
+  page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errors.push(m.text()); });
+  const spy = () => page.evaluate(() => {
+    window.__notes = [];
+    const e = __eng, wrap = (name, fn) => { const real = e[name].bind(e); e[name] = (...a) => { __notes.push([name, ...fn(a)].join()); return real(...a); }; };
+    wrap('noteOn', a => [a[0], a[1]]); wrap('noteOff', a => [a[0], a[1]]); wrap('trigger', a => [a[0]]); wrap('bend', a => [a[0], Math.round(a[1])]);
+  });
+  const notes = () => page.evaluate(async () => { await new Promise(r => setTimeout(r, 80)); return __notes.splice(0); });
+  const m = (...a) => page.evaluate(a => __m(...a), a);
+  const project = () => page.evaluate(() => Zik.app.history.get());
+  const stored = k => page.evaluate(k => JSON.parse(localStorage.getItem(k)), k);
+  const row = name => page.locator('#midiinputs li').filter({ has: page.getByText(name, { exact: true }) }).locator('select');
+  const settings = async () => { await page.click('#settings'); if (await page.locator('#midiallow').count()) await page.click('#midiallow'); await page.waitForSelector('#midiinputs li'); };
+  const close = () => page.click('dialog .dlg-head .btn');
+  const start = async () => {
+    await page.goto(url); await page.waitForSelector('.cell[data-v]');
+    await page.keyboard.press('Escape');
+  };
+
+  await start();
+  await settings();
+  await row('Clavier A').selectOption('lead');
+  await row('Clavier B').selectOption('drums');
+  await close();
+  await page.click('#play'); await page.waitForFunction(() => window.__eng && __eng.playing, null, { timeout: 20000 }); await page.click('#play');
+  await spy();
+  await m('a', 0x90, 60, 90); await m('b', 0x90, 38, 90);
+  let n = await notes();
+  ok(n.includes('noteOn,lead,60') && n.includes('trigger,snare'), 'chaque clavier sur sa piste ' + n.join(' '));
+  await m('a', 0x80, 60, 0); await m('b', 0x80, 38, 0);
+  await m('a', 0x99, 62, 90); await m('a', 0x89, 62, 0);
+  ok((await notes()).includes('noteOn,lead,62'), 'piste choisie : le canal 10 la suit');
+  await m('a', 0xe0, 127, 127); await m('b', 0xe0, 127, 127);
+  n = (await notes()).filter(x => x.startsWith('bend'));
+  ok(n.join(' ') === 'bend,lead,2', 'molette de hauteur : sur la piste de son clavier seulement ' + n.join(' '));
+  await m('a', 0xe0, 0, 64); await notes();
+
+  /* même note sur deux claviers, pédale, débranchement */
+  await settings(); await row('Clavier B').selectOption('lead'); await close(); await notes();
+  await m('a', 0x90, 64, 90); await m('b', 0x90, 64, 90); await notes(); await m('a', 0x80, 64, 0);
+  ok(!(await notes()).includes('noteOff,lead,64'), 'même note : reste tenue tant que l’autre la joue');
+  await m('b', 0x80, 64, 0);
+  ok((await notes()).includes('noteOff,lead,64'), 'même note : s’arrête au second relâchement');
+  await settings(); await row('Clavier B').selectOption('bass'); await close();
+  await m('a', 0xb0, 64, 127); await m('a', 0x90, 65, 90); await m('b', 0x90, 40, 90); await notes(); await m('a', 0x80, 65, 0); await m('b', 0x80, 40, 0);
+  n = await notes();
+  ok(n.includes('noteOff,bass,40') && !n.includes('noteOff,lead,65'), 'pédale : seulement pour son clavier');
+  await m('b', 0x90, 41, 90);
+  await m('a', 0xe0, 127, 127); await notes();
+  await page.evaluate(() => __out('a'));
+  n = await notes();
+  ok(n.includes('noteOff,lead,65') && n.includes('bend,lead,0') && !n.includes('noteOff,bass,41'), 'débranchement : ses notes et sa molette sont relâchées, pas celles de l’autre ' + n.join(' '));
+  await m('b', 0x80, 41, 0);
+
+  /* identifiant qui change au rebranchement */
+  await page.evaluate(() => __in('a', 'in-7', 'Clavier A'));
+  await m('a', 0x90, 67, 90); await m('a', 0x80, 67, 0);
+  ok((await notes()).includes('noteOn,lead,67'), 'rebranché avec un autre identifiant : le réglage revient');
+
+  /* enregistrement : chacun sur sa piste, quel que soit l'écran */
+  await settings(); await row('Clavier A').selectOption('chords'); await row('Clavier B').selectOption('drums'); await close();
+  await page.evaluate(() => Zik.app.history.commit('vide', p => { const pat = p.patterns[0]; for (const v of Zik.state.VOICES) pat.drums[v] = Array(64).fill(0); for (const k of ['bass', 'chords', 'lead']) pat[k] = Array(64).fill(null); }));
+  await page.click('#rec'); await page.waitForFunction(() => __eng.playing); await page.waitForTimeout(200);
+  await m('a', 0x90, 60, 90); await m('b', 0x90, 39, 90); await page.waitForTimeout(200); await m('a', 0x80, 60, 0); await m('b', 0x80, 39, 0);
+  let p = await project(), pat = p.patterns[0];
+  ok(pat.chords.some(e => e && e.n.includes(60)) && pat.drums.clap.some(Boolean) && !pat.bass.some(Boolean) && !pat.lead.some(Boolean), 'enregistrement : accords et batterie');
+  await page.click('#rec'); await page.click('#play');
+
+  /* associations : par clavier, les anciennes continuent */
+  await page.evaluate(() => localStorage.setItem('zik.midimap', JSON.stringify({ '0:20': 'view-groovebox|bass|Réverbe' })));
+  await start(); await settings(); await close();
+  await m('a', 0xb0, 20, 127); await page.waitForTimeout(700);
+  ok((await project()).mix.bass.rev === 1, 'ancienne association : toujours active');
+  await settings(); await page.click('#midilearn');
+  const knob = page.locator('#view-groovebox .ch[data-ch="lead"] .knob').filter({ hasText: 'Réverbe' });
+  await knob.scrollIntoViewIfNeeded(); await knob.click();
+  await m('b', 0xb0, 21, 127); await page.waitForTimeout(700);
+  const before = (await project()).mix.lead.rev;
+  await m('a', 0xb0, 21, 0); await page.waitForTimeout(700);
+  ok(before === 1 && (await project()).mix.lead.rev === 1, 'nouvelle association : seulement pour son clavier');
+  const map = await stored('zik.midimap');
+  ok(map['0:20'] && Object.keys(map).some(k => /^0:21@[a-z0-9]+$/.test(k)), 'les deux sont gardées ' + Object.keys(map));
+
+  /* deux appareils du même nom */
+  await page.evaluate(() => { localStorage.clear(); localStorage.setItem('zik.help', 'vu'); });
+  await start();
+  await page.evaluate(() => { __out('a'); __out('b'); __in('a', 'x1', 'Jumeau'); __in('b', 'x2', 'Jumeau'); });
+  await settings();
+  await row('Jumeau (1)').selectOption('bass'); await row('Jumeau (2)').selectOption('lead');
+  await close();
+  await page.click('#play'); await page.waitForFunction(() => window.__eng && __eng.playing, null, { timeout: 20000 }); await page.click('#play');
+  await spy();
+  await m('a', 0x90, 50, 90); await m('b', 0x90, 70, 90); await m('a', 0x80, 50, 0); await m('b', 0x80, 70, 0);
+  n = await notes();
+  ok(n.includes('noteOn,bass,50') && n.includes('noteOn,lead,70'), 'même nom : deux réglages distincts');
+  await page.evaluate(() => { __out('b'); __in('b', 'x9', 'Jumeau'); });
+  await m('b', 0x90, 71, 90); await m('b', 0x80, 71, 0);
+  ok((await notes()).includes('noteOn,lead,71'), 'même nom, identifiant changé : le bon réglage');
+  const devs = await stored('zik.mididevices');
+  ok(devs.length === 2 && devs.map(d => d.target).join() === 'bass,lead', 'deux appareils mémorisés');
+  await settings();
+  await page.locator('#midipanel').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: '/tmp/aa-midi.png' });
+  await close();
+
+  /* données abîmées */
+  await page.evaluate(() => { localStorage.setItem('zik.mididevices', '[null,{"k":"<x>"},{"k":"ab","name":5,"target":"evil"}]'); localStorage.setItem('zik.miditarget', 'evil'); });
+  await start(); await settings();
+  ok(await page.locator('#miditarget').inputValue() === 'auto' && await page.locator('#midiinputs li').count() === 2, 'réglages abîmés ignorés');
+
+  ok(!errors.length, 'aucune erreur dans la console ' + errors.join(' | '));
+  await browser.close(); server.close();
+  process.exit(failed ? 1 : 0);
+})().catch(e => { console.error(e); process.exit(1); });
