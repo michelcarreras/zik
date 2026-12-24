@@ -204,7 +204,15 @@ fn lancer() -> Result<(), Box<dyn std::error::Error>> {
     let constructeur = {
         use wry::WebViewBuilderExtWindows;
         // pas de F5, Ctrl+P ni Ctrl+F du navigateur dans le studio
-        constructeur.with_https_scheme(true).with_browser_accelerator_keys(false)
+        let constructeur = constructeur.with_https_scheme(true).with_browser_accelerator_keys(false);
+        // pour l'essai automatique (essai/essai.mjs), qui ouvre le port de débogage du navigateur ;
+        // les premiers réglages sont ceux que wry pose de lui-même
+        match std::env::var("ZIK_ARGS_NAVIGATEUR") {
+            Ok(plus) => constructeur.with_additional_browser_args(format!(
+                "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required {plus}"
+            )),
+            Err(_) => constructeur,
+        }
     };
     #[cfg(windows)]
     let page: WebView = constructeur.build(&fenetre)?;

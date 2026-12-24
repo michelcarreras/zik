@@ -30,7 +30,7 @@ async function dialogue(chemin, capture) {
 
 let programme;
 async function ouvrirZik() {
-  programme = spawn(exe, [], { env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=9222' }, stdio: 'ignore' });
+  programme = spawn(exe, [], { env: { ...process.env, ZIK_ARGS_NAVIGATEUR: '--remote-debugging-port=9222' }, stdio: 'ignore' });
   let nav;
   if (!await attendre(async () => { try { nav = await chromium.connectOverCDP('http://127.0.0.1:9222'); return true; } catch { return false; } }, 60000)) throw new Error('WebView2 ne répond pas');
   let page;
