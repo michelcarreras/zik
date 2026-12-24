@@ -819,6 +819,8 @@ function gridEvents(grid) {
   window.addEventListener('pointermove', e => {
     if (!g) return;
     if (g.stop && Math.hypot(e.clientX - g.x, e.clientY - g.y) > 6) g.stop();
+    /* au téléphone, un doigt qui glisse fait défiler : ni peinture, ni force, ni coup posé */
+    if (g.touch && Zik.phone && Zik.phone()) { if (Math.hypot(e.clientX - g.x, e.clientY - g.y) > 10) g = null; return; }
     if (ui.detail) return;
     const dx = e.clientX - g.x, dy = e.clientY - g.y;
     if (!g.mode && g.v > 0 && Math.abs(dy) > 5 && Math.abs(dy) > Math.abs(dx)) g.mode = 'vel';
@@ -1100,7 +1102,7 @@ function scrollRoll() {
 }
 function renderRoll(force) {
   const p = P(), pat = p.patterns[ui.slot], arr = pat[ui.track], base = ui.bar * 16;
-  const rows = rollRows(), rh = matchMedia('(max-width:759px)').matches ? 24 : 18;
+  const rows = rollRows(), rh = matchMedia('(max-width:759px)').matches || (Zik.phone && Zik.phone()) ? 24 : 18;
   const sig = [ui.track, ui.slot, ui.bar, p.root, p.scale, rh, rows.join(), JSON.stringify(arr), JSON.stringify((pat.mods || {})[ui.track] || 0), ui.sel ? ui.sel.step + '.' + ui.sel.n : ''].join('|');
   R.trackBtns.forEach(b => pressed(b, b.dataset.track === ui.track));
   R.chordType.hidden = ui.track !== 'chords';
@@ -1190,8 +1192,22 @@ function rollEvents() {
     return { col: clamp(Math.floor((e.clientX - r.left) / r.width * 16), 0, 15), row: clamp(Math.floor((e.clientY - r.top) / rh), 0, R.rows_.length - 1) };
   };
   const listen = notes => withAudio(() => engine.preview(ui.track, notes, 0.8, 0.25));
+  /* au téléphone, la note n'est posée qu'au lever du doigt, et seulement s'il n'a pas bougé */
+  let tap = null;
   lane.addEventListener('pointerdown', e => {
     if (e.button !== 0) return;
+    if (e.pointerType !== 'mouse' && Zik.phone && Zik.phone()) { tap = { e, x: e.clientX, y: e.clientY, top: R.rollbox.scrollTop, left: R.rollbox.scrollLeft }; return; }
+    press(e);
+  });
+  lane.addEventListener('pointerup', e => {
+    const t = tap; tap = null;
+    if (!t || Math.hypot(e.clientX - t.x, e.clientY - t.y) > 10 || R.rollbox.scrollTop !== t.top || R.rollbox.scrollLeft !== t.left) return;
+    press(t.e);
+    g = g && g.type === 'draw' ? g : null;
+    end();
+  });
+  lane.addEventListener('pointercancel', () => { tap = null; });
+  function press(e) {
     e.preventDefault();
     /* sinon un champ ou une liste garde le clavier, et Suppr n'atteint pas la note */
     if (document.activeElement && /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName)) document.activeElement.blur();
@@ -1226,8 +1242,8 @@ function rollEvents() {
       if (chord < 0) ui.sel = { step, n: midi };
       renderRoll();
     }
-    lane.setPointerCapture(e.pointerId);
-  });
+    try { lane.setPointerCapture(e.pointerId); } catch (err) { /* doigt déjà levé */ }
+  }
   lane.addEventListener('pointermove', e => {
     if (!g) return;
     const at = locate(e), base = ui.bar * 16;
@@ -1252,7 +1268,7 @@ function rollEvents() {
       if (el) { el.style.left = (ns - base) / 16 * 100 + '%'; el.style.top = (R.rows_.indexOf(nn) * (lane.clientHeight / R.rows_.length) + 1) + 'px'; }
     }
   });
-  const end = () => {
+  function end() {
     if (!g) return;
     const c = g; g = null;
     if (c.type === 'draw') {
@@ -1272,7 +1288,7 @@ function rollEvents() {
       listen([c.to.n]);
     }
     renderRoll(true); paintHead();
-  };
+  }
   lane.addEventListener('pointerup', end);
   lane.addEventListener('pointercancel', end);
   const noteDetails = (el, field) => {
@@ -1283,6 +1299,7 @@ function rollEvents() {
   lane.addEventListener('contextmenu', e => {
     const el = e.target.closest('.note'); if (!el) return;
     e.preventDefault();
+    if (Zik.phone && Zik.phone()) return;           // un appui long pour faire défiler n'efface rien
     if (!document.querySelector('dialog[open]')) removeNote(el);
   });
   lane.addEventListener('keydown', e => {
@@ -2426,7 +2443,7 @@ function showIntro() {
   const close = () => { intro.remove(); intro = null; store.set('zik.help', 'vu'); };
   intro = h('section', { class: 'panel intro', id: 'intro', 'aria-label': 'Premiers pas' },
     h('div', null,
-      h('p', null, h('strong', { text: 'Pour commencer : ' }), 'appuyez sur Lecture (ou Espace), puis cliquez les cases de la grille pour ajouter ou enlever des coups.'),
+      h('p', null, h('strong', { text: 'Pour commencer : ' }), Zik.phone && Zik.phone() ? 'choisissez Style pour obtenir une boucle, puis appuyez sur le bouton de lecture en bas à droite. Dans Batterie, touchez les cases pour ajouter ou enlever des coups.' : 'appuyez sur Lecture (ou Espace), puis cliquez les cases de la grille pour ajouter ou enlever des coups.'),
       h('p', null, h('strong', { text: 'Motif' }), ' : une boucle de 1, 2 ou 4 mesures (A à P). ', h('strong', { text: 'Morceau' }), ' : les motifs mis bout à bout.'),
       h('p', null, h('strong', { text: 'Swing' }), ' : retarde un coup sur deux, pour balancer. ', h('strong', { text: 'Bloquer' }), ' : garde une partie telle quelle quand vous relancez.'),
       h('p', null, h('strong', { text: 'Partager' }), ' : un lien qui contient le morceau ; son contenu ne passe pas par le serveur.')),

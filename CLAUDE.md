@@ -5,7 +5,7 @@ Studio de musique dans le navigateur, affiché « Zik byMdS » (le dépôt, les 
 ## Règles
 - Site statique sans build : scripts classiques (pas de modules ES), une IIFE par fichier sur `window.Zik`, ordre des `<script>` dans `app/index.html`.
 - Interface et commentaires en français naturel, **jamais de tiret long**. Design sobre (variables CSS de `style.css`, un seul accent rouge, pas de dégradés ni d'icônes décoratives).
-- Ordinateur d'abord : la version téléphone est abandonnée.
+- Ordinateur d'abord. Au téléphone (`html.phone`, écran tactile étroit) : `js/mobile.js` + `app/mobile.css`, essai `tests/AC-telephone.js`. L'affichage sur ordinateur ne doit pas en être touché. Au doigt, rien ne se pose ni ne se déplace en faisant défiler. Seule l'automation est réservée à l'ordinateur.
 - Code sous AGPL 3.0. Toute licence de sample doit être vérifiée à la source avant ajout, puis notée dans `README.md`.
 - Jamais d'`eval` ni de `Function`.
 - Tout le code est écrit par des sous-agents Sonnet ; le coordinateur planifie et décide.
