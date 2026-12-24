@@ -1,0 +1,119 @@
+/* Téléphone (classe posée par js/mobile.js) : une tâche par écran, cibles au doigt. */
+html:not(.phone) :is(.m-only,.m-menu,.m-menubtn){display:none!important}
+
+html.phone body{display:block;padding:0 0 calc(56px + env(safe-area-inset-bottom));min-height:100dvh;font-size:14px}
+html.phone main{padding:0 6px 16px}
+html.phone :is(.btn,.field,.select){min-height:44px}
+html.phone :is(.field,.select){font-size:16px}
+html.phone input[type=range]{height:40px;touch-action:pan-y}
+html.phone input[type=range]::-webkit-slider-thumb{width:22px;height:28px;margin-top:-13px}
+html.phone input[type=range]::-moz-range-thumb{width:20px;height:26px}
+html.phone .panel{padding:8px}
+html.phone .view{gap:8px}
+
+/* En-tête : tempo, mode, annuler, menu */
+html.phone .top{position:sticky;top:0;flex-wrap:nowrap;gap:6px;padding:6px;z-index:32}
+html.phone .top>.top-g{gap:4px}
+html.phone .top>.top-g label,html.phone .top>.top-g #tap{display:none}
+html.phone .top>.top-g #bpm{width:58px}
+html.phone .top>.seg .btn{padding:0 8px}
+html.phone .top>#undo{padding:0 8px}
+html.phone .top>.status{position:absolute}
+html.phone .m-menubtn{margin-left:auto;padding:0 10px}
+html.phone .m-menubtn[aria-expanded="true"]{background:var(--ink);color:var(--panel2)}
+html.phone .m-menu{position:absolute;left:0;right:0;top:100%;max-height:calc(100dvh - 120px);overflow:auto;overscroll-behavior:contain;
+  display:flex;flex-direction:column;gap:10px;padding:10px;background:var(--panel);border-bottom:1px solid var(--line);z-index:40}
+html.phone .m-menu[hidden]{display:none}
+html.phone .m-menu .top-g{flex-wrap:wrap;width:100%;margin:0}
+html.phone .m-menu .top-transport #play,html.phone .m-menu .top-transport>.seg:not(.metro),html.phone .m-menu #meter{display:none}
+html.phone .m-menu .top-end{margin:0}
+html.phone .m-menu .lbl{position:static;width:64px;height:auto;clip-path:none;overflow:visible;display:block}
+html.phone .m-menu #pname{flex:1;width:auto}
+html.phone .m-menu #swing{flex:1;width:auto}
+html.phone .m-menu #swingv{display:block;width:40px}
+html.phone .m-menu #scale{width:auto;flex:1}
+html.phone .m-menu :is(#importbtn,#share){display:inline-flex;position:static;margin:0}
+html.phone .m-menu .metrobox{position:static;width:100%}
+html.phone .m-menu .foot{position:static;flex-direction:row;justify-content:flex-start;gap:14px;border:0;padding:0}
+html.phone .m-menu .link{min-height:40px;font-size:13px}
+html.phone .m-note{margin:0;font-size:12px;color:var(--ink2)}
+
+/* Barre du bas : onglets et lecture */
+html.phone .tabs{position:fixed;left:0;right:0;bottom:0;z-index:30;display:flex;flex-direction:row;border:0;border-top:1px solid var(--line);height:calc(56px + env(safe-area-inset-bottom));padding-bottom:env(safe-area-inset-bottom)}
+html.phone #tablist{position:static;flex-direction:row;flex:1;min-width:0}
+html.phone .tab{flex:1 1 0;min-width:0;min-height:0;height:55px;padding:0;font-size:11px;border-bottom:0;border-right:1px solid var(--line)}
+html.phone .play-m{display:inline-flex;width:64px;min-width:64px;height:55px;border-width:0;border-radius:0}
+html.phone .toast{bottom:calc(64px + env(safe-area-inset-bottom))}
+html.phone .banner{position:static}
+
+/* Groovebox : sous-navigation et parties */
+html.phone .m-nav{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));position:sticky;top:var(--toph,57px);z-index:18;background:var(--bg);padding:6px 0;margin-bottom:-4px}
+html.phone .m-nav .btn{border-radius:0;margin-left:-1px;padding:0;min-width:0;font-size:12px}
+html.phone .m-nav .btn:first-child{margin-left:0}
+html.phone #view-groovebox[data-m="style"]>[data-msec]:not([data-msec~="style"]),
+html.phone #view-groovebox[data-m="drums"]>[data-msec]:not([data-msec~="drums"]),
+html.phone #view-groovebox[data-m="notes"]>[data-msec]:not([data-msec~="notes"]),
+html.phone #view-groovebox[data-m="song"]>[data-msec]:not([data-msec~="song"]),
+html.phone #view-groovebox[data-m="mix"]>[data-msec]:not([data-msec~="mix"]){display:none!important}
+/* en Batterie et en Notes, le bandeau des motifs se réduit au choix et à la mesure */
+html.phone #view-groovebox:is([data-m="drums"],[data-m="notes"]) section[aria-label="Motifs"]>:not(.slots):not(.row){display:none}
+html.phone section[aria-label="Motifs"] .check{display:none}
+html.phone .gen .select{max-width:none;flex:1;min-width:130px}
+html.phone .gen .part{width:100%}
+html.phone .gen .part>span{margin-right:auto}
+html.phone .gen .lock{min-width:80px}
+
+/* Batterie : huit pads, puis les 16 cases de la voix choisie */
+html.phone .m-pads{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-bottom:8px}
+html.phone .m-pad{height:52px;border:1px solid var(--line);border-radius:2px;background:var(--panel2);color:var(--ink);font:600 12px var(--font);touch-action:manipulation;user-select:none;-webkit-user-select:none}
+html.phone .m-pad.on{background:var(--ink);color:var(--panel2)}
+html.phone .m-pad:active{background:var(--accent);color:var(--accent-ink)}
+html.phone .drums .drop-note,html.phone .drow.ruler{display:none}
+html.phone .drow[data-row]:not(.m-cur){display:none}
+html.phone .drow{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;padding:0;border:0}
+html.phone .dhead{flex-wrap:nowrap;gap:6px}
+html.phone .dhead .name{width:72px}
+html.phone .dhead .mini{min-width:44px}
+html.phone .dhead input[type=range]{display:block;flex:1;width:auto;min-width:0}
+html.phone .dhead .son{margin-left:0}
+html.phone .steps{grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+html.phone .steps>*{margin-left:0!important}
+html.phone .cell{height:56px;touch-action:manipulation!important}
+@media (orientation:landscape){
+  html.phone .m-pads{grid-template-columns:repeat(8,minmax(0,1fr))}
+  html.phone .steps{grid-template-columns:repeat(8,minmax(0,1fr))}
+  html.phone .cell{height:44px}
+}
+
+/* Notes */
+html.phone .melo-wrap{grid-template-columns:minmax(0,1fr)}
+html.phone .rollbox{max-height:44dvh;overscroll-behavior:contain}
+html.phone .lane{touch-action:pan-x pan-y}
+html.phone .roll{min-width:520px}
+html.phone :is(#rollhint,.velo,#kbdmode){display:none}
+html.phone .kbd{height:120px}
+
+/* Morceau : les blocs seulement, la frise détaillée reste à l'ordinateur */
+html.phone .arr-body{grid-template-columns:56px minmax(0,1fr)}
+html.phone :is(#autotoggle,.arr-tools,.arr-lanes,.arr-n-lane){display:none!important}
+
+/* Mixage */
+html.phone .strips{grid-template-columns:minmax(0,1fr);row-gap:12px}
+html.phone .ch{border-left:0;padding:0 0 10px!important;border-bottom:1px solid var(--hair)}
+html.phone .ch .chead .btn{min-width:48px}
+html.phone .fx-wrap{grid-template-columns:minmax(0,1fr)}
+html.phone:not(.m-fine) #view-groovebox .knobs{display:none}
+html.phone .hold{flex:1 1 40%}
+
+/* la consigne à la souris est remplacée par celle au doigt, au-dessus de la grille */
+html.phone .insp>.lbl:only-child{display:none}
+
+/* Téléphone couché : peu de hauteur, l'en-tête défile avec la page */
+@media (orientation:landscape){
+  html.phone .top{position:relative}
+  html.phone .m-nav{top:0}
+  html.phone .m-menu{max-height:calc(100dvh - 110px)}
+  html.phone .tabs{height:calc(46px + env(safe-area-inset-bottom))}
+  html.phone .tab,html.phone .play-m{height:45px}
+  html.phone body{padding-bottom:calc(46px + env(safe-area-inset-bottom))}
+}

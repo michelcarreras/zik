@@ -277,10 +277,11 @@ function hooks(refuse) {
     const small = await m.locator('dialog .btn, dialog .select').evaluateAll(l => l.filter(e => e.offsetParent && e.getBoundingClientRect().height < 43.5).map(e => e.textContent + ' ' + e.getBoundingClientRect().height));
     ok(!small.length, tag + ' : cibles de 44 px dans le panneau ' + small.join(', '));
     await m.tap('dialog .dlg-head .btn');
-    await m.tap('#settings'); await m.tap('#midiallow'); await m.waitForSelector('#midiinputs li');
+    await m.tap('#menubtn'); await m.tap('#settings'); await m.tap('#midiallow'); await m.waitForSelector('#midiinputs li');
     await m.locator('#midipanel').scrollIntoViewIfNeeded();
     await shot(m, 'midi-' + tag);
     await m.tap('dialog .dlg-head .btn');
+    await m.tap('.m-nav [data-s="mix"]');
     await m.locator('#resample').scrollIntoViewIfNeeded();
     await m.tap('#resample'); await shot(m, 'reenregistrer-' + tag);
     await m.tap('#rs-go');
