@@ -1078,7 +1078,7 @@
     // listes par défaut ; l'onglet les remplace par celles du manifeste
     instruments: ['rhodes', 'piano', 'bass', 'vibes', 'strings', 'kalimba'].map(id => ({ id, name: id })),
     kits: [['huit', 'Huit'], ['neuf', 'Neuf'], ['acier', 'Acier'], ['velours', 'Velours'], ['basse808', 'Trap'], ['club', 'Club'], ['rouille', 'Rouillé'], ['poussiere', 'Poussière']].map(([id, name]) => ({ id, name })),
-    soundNames, findPreset, noteName
+    soundNames, findPreset, noteName, readChordName, readRoman
   };
   if (typeof module === 'object' && module.exports) module.exports = Zik.code;
 })(typeof window !== 'undefined' ? window : globalThis);

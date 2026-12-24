@@ -2198,6 +2198,8 @@ function buildSons(root) {
 /* ---------- Onglets ---------- */
 const app = {
   get engine() { return engine; }, history, ensureAudio, toast, confirm: confirmBox, goTo, save,
+  // un onglet a lancé ou arrêté le moteur lui-même : le bouton Lecture et le vumètre suivent
+  transport: () => { renderTransport(); if (playing()) startLoop(); },
   resample: slot => resampleDialog(slot), renderLoop: resample, importSounds: () => Zik.importUI.open()
 };
 if (Zik.perf) Zik.perf.setup({ h, btn, engine: () => engine, restart: () => resetAudio() });

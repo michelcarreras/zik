@@ -79,6 +79,9 @@
   let result = null, spans = new Map(), pending = null, timer = 0, storeTimer = 0;
   let visible = false, raf = 0, lastKey = '', escaped = false, choices = [], chosen = 0, chW = 8, lineH = 22;
   const confirmed = new Set();
+  // aide à la composition (code-aide.js) : ses gestes passent par l'historique, « Annuler » rend aussi le texte
+  const aideSteps = new Map();           // libellé -> { before, beforeCode, after }
+  let inSync = false, quiet = false, aideCount = 0;
   // deux langages : « Zik » (ce fichier) et « Strudel » (tab-strudel.js, construit à la première ouverture)
   let lang = 'zik', zikView, strudelView, strudel = null, langBtns = [], tabShown = false;
 
@@ -108,8 +111,8 @@
   }
 
   /* ---------- coloration ---------- */
-  function paint() {
-    const lines = ta.value.split('\n');
+  function paint(source = ta.value) {
+    const lines = source.split('\n');
     const byLine = new Map();
     const range = (line, from, to, cls, key) => {
       if (!byLine.has(line)) byLine.set(line, []);
@@ -191,7 +194,7 @@
     let text, kind = '';
     if (pending) { text = 'Appliqué à la prochaine mesure…'; kind = 'wait'; }
     else if (n) { text = (n > 1 ? n + ' erreurs' : '1 erreur') + ' : la dernière version valide continue de jouer.'; kind = 'err'; }
-    else if (shape(result.project, slot) === shape(app.history.get(), slot) && settingsOf(result.project) === settingsOf(app.history.get())) {
+    else if (matches()) {
       text = 'Ce texte correspond au motif ' + letter + '.'; kind = 'ok';
     } else text = `Pas encore appliqué au motif ${letter} : ${MOD}+Entrée.`;
     statusBox.textContent = text;
@@ -200,6 +203,11 @@
       el('button', { type: 'button', class: 'co-errbtn', onclick: () => jump(e) },
         el('span', { class: 'co-where', text: 'Ligne ' + e.line }), el('span', { text: e.msg })))));
     errorList.hidden = !n;
+  }
+  // le texte dit la même chose que le motif de la groovebox
+  function matches() {
+    const slot = currentSlot(), now = app.history.get();
+    return !result.errors.length && shape(result.project, slot) === shape(now, slot) && settingsOf(result.project) === settingsOf(now);
   }
   const settingsOf = p => JSON.stringify([p.bpm, p.swing, p.root, p.scale, p.kit, p.sound]);
 
@@ -216,11 +224,76 @@
     if (!result.errors.length && shape(result.project, slot) === shape(app.history.get(), slot))
       live = { lines: ta.value.split('\n'), marks: result.marks, slot };
     paint();
+    inSync = matches();
     showStatus();
+    Zik.codeAide.render();
+  }
+
+  /* ---------- gestes de l'aide à la composition ---------- */
+  function aidePreview(text) {
+    result = C().compile(text, app.history.get(), currentSlot());
+    paint(text);
+    if (inSync && !result.errors.length && app.engine) app.engine.setProject(result.project);
+  }
+
+  // inscrit le texte dans l'historique, avec le motif si le texte précédent était appliqué
+  function aideCommit(before, apply) {
+    const after = ta.value, label = 'Aide code ' + (++aideCount);
+    const beforeCode = app.history.get().code || '';
+    const r = apply && !result.errors.length ? compile() : null;
+    if (r) {
+      confirmed.add(currentSlot());
+      live = { lines: after.split('\n'), marks: r.marks, slot: currentSlot() };
+    }
+    synced = after;
+    aideSteps.set(label, { before, beforeCode, after });
+    app.history.commit(label, p => r ? Object.assign(r.project, { code: after }) : void (p.code = after));
+    update();
+  }
+
+  function aideWrite(next) {
+    cancelPending();
+    clearTimeout(timer); clearTimeout(storeTimer);
+    const text = ta.value, apply = inSync;
+    if (next === text) { update(); if (app.engine) app.engine.setProject(app.history.get()); return; }
+    store();
+    auto = false;
+    quiet = true;
+    // au doigt, pas de focus : le clavier ne doit pas s'ouvrir
+    if (matchMedia('(pointer:coarse)').matches) ta.value = next;
+    else {
+      let a = 0, b = 0;
+      while (a < text.length && text[a] === next[a]) a++;
+      while (b < text.length - a && b < next.length - a && text[text.length - 1 - b] === next[next.length - 1 - b]) b++;
+      const focus = document.activeElement, x = window.scrollX, y = window.scrollY;
+      insert(next.slice(a, next.length - b), a, text.length - b);
+      if (focus !== ta) { if (focus && focus.isConnected && focus !== document.body) focus.focus({ preventScroll: true }); else ta.blur(); }
+      window.scrollTo(x, y);
+    }
+    quiet = false;
+    closePop();
+    result = compile();
+    aideCommit(text, apply);
+  }
+
+  // « Annuler » ou « Rétablir » sur un geste de l'aide : le texte suit
+  function aideHistory(p, label) {
+    const step = aideSteps.get(label);
+    const code = p.code || '';
+    if (!step || ta.value === code) return false;
+    let text = null;
+    if (ta.value === step.after && code === step.beforeCode) text = step.before;
+    else if (ta.value === step.before && code === step.after) text = step.after;
+    if (text === null) return false;
+    cancelPending();
+    ta.value = text; synced = code; auto = !code;
+    if (visible) update();
+    return true;
   }
 
   /* ---------- texte ---------- */
   function store() {
+    if (quiet) return;
     clearTimeout(storeTimer);
     const p = app.history.get();
     if (auto || p.code === ta.value) return;
@@ -329,9 +402,18 @@
     }
   }
 
-  function onInput() {
+  function onInput(e) {
+    if (quiet) return;
+    const was = inSync, before = synced;
+    Zik.codeAide.stop();
     auto = false;
     update();
+    // Annuler dans la zone de texte : le son revient aussi
+    if (was && !inSync && /^history/.test((e && e.inputType) || '') && !result.errors.length) {
+      clearTimeout(timer);
+      aideCommit(before || ta.value, true);
+      return;
+    }
     clearTimeout(storeTimer);
     storeTimer = setTimeout(store, 300);
     clearTimeout(timer);
@@ -510,6 +592,12 @@
       }, label)),
       el('button', { type: 'button', class: 'btn accent co-key', onpointerdown: e => e.preventDefault(), onclick: applyAndPlay }, 'Appliquer'));
 
+    const aideBox = el('div');
+    Zik.codeAide.mount(aideBox, {
+      text: () => ta.value, slot: currentSlot, preview: aidePreview, write: aideWrite,
+      compile: text => C().compile(text, app.history.get(), currentSlot())
+    }, app);
+    document.addEventListener('selectionchange', () => { if (visible && !quiet && document.activeElement === ta) Zik.codeAide.caret(ta.value, ta.selectionStart); });
     const help = el('details', { class: 'panel co-help' }, el('summary', { text: 'Aide-mémoire' }),
       el('p', { class: 'lbl', text: 'Touchez un exemple pour l’ajouter au texte. Une piste absente du texte se tait dans le motif.' }),
       ...HELP.map(([title, items]) => el('section', null, el('h3', { text: title }),
@@ -529,12 +617,14 @@
         el('div', { class: 'co-main' },
           el('div', { class: 'panel co-editor' }, beat,
             el('div', { class: 'co-code' }, gutter, scroller), pop),
-          keys, statusBox, errorList,
+          keys, statusBox, errorList, aideBox,
           el('p', { class: 'lbl co-tip', id: 'co-tip', text: `${MOD}+Entrée applique à la prochaine mesure. ${MOD}+Espace propose des mots. Tab décale ; Échap puis Tab quitte le texte.` })),
         help));
 
     app.history.on((p, info) => {
       const label = (info && info.label) || '';
+      Zik.codeAide.stop();
+      if (aideHistory(p, label)) return;
       if (/^(Nouveau|Ouvrir|Importer) /.test(label)) {   // un autre projet : son texte remplace le nôtre
         cancelPending(); confirmed.clear(); live = null; synced = ''; auto = true;
         if (visible) sync();
@@ -579,6 +669,7 @@
     lineH = parseFloat(getComputedStyle(probe).lineHeight) || 22;
     probe.remove();
     sync();
+    Zik.codeAide.show();
     if (!raf) raf = requestAnimationFrame(frame);
   }
 
@@ -591,6 +682,7 @@
   function hideZik() {
     if (!visible) return;
     visible = false;
+    Zik.codeAide.hide();
     store();
     closePop();
     cancelAnimationFrame(raf);
