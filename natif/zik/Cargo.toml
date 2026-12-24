@@ -1,0 +1,9 @@
+# Zik pour Windows. Étape 1 : une fenêtre qui affiche app/ du site. Le moteur de son (étape 2)
+# sera un second programme, à côté de fenetre/.
+[workspace]
+members = ["fenetre"]
+resolver = "2"
+
+[profile.release]
+lto = "thin"
+strip = true

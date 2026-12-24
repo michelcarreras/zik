@@ -1,0 +1,112 @@
+# Zik pour Windows (natif/zik) : compile l'exe, l'essaie sur ce Windows, puis le publie en
+# préversion pour qu'on puisse le télécharger. Ne touche pas au site.
+name: zik-windows
+
+on:
+  push:
+    branches: [claude/project-thread-yqq066]
+    paths: ['natif/zik/**', 'app/**', '.github/workflows/windows.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: zik-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: natif/zik
+    env:
+      CIBLE: x86_64-pc-windows-msvc
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            natif/zik/target
+          key: zik-windows-${{ hashFiles('natif/zik/Cargo.lock') }}-${{ github.sha }}
+          restore-keys: zik-windows-${{ hashFiles('natif/zik/Cargo.lock') }}-
+
+      - name: Compiler
+        run: |
+          rustup target add $env:CIBLE
+          cargo build --release --locked --target $env:CIBLE
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $exe = "target\$env:CIBLE\release\zik.exe"
+          $octets = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($exe))
+          if ($octets -match '(?i)vcruntime\d+\.dll') { Write-Error "L'exe demande un redistribuable"; exit 1 }
+          New-Item -ItemType Directory -Force livraison | Out-Null
+          Copy-Item $exe livraison\Zik.exe
+          Copy-Item LISEZMOI.txt livraison
+          "Taille de l'exe : $((Get-Item $exe).Length) octets"
+
+      # Carte son virtuelle VB-CABLE : sans elle, ce Windows n'a pas de sortie son.
+      - name: Sortie son virtuelle
+        continue-on-error: true
+        timeout-minutes: 6
+        uses: LABSN/sound-ci-helpers@19599c3a177e6420c061a473b5aa63d1bc73c925 # v1.0.6
+
+      - name: Essayer
+        timeout-minutes: 8
+        working-directory: natif/zik/essai
+        run: |
+          npm install --no-save --no-audit --no-fund playwright-core@1.56.1
+          node essai.mjs ..\livraison\Zik.exe resultats
+
+      # Vignettes en base64 dans le journal, pour relire les captures sans télécharger l'archive.
+      - name: Vignettes des captures
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          Get-ChildItem essai\resultats -Filter *.png | ForEach-Object {
+            $image = [Drawing.Image]::FromFile($_.FullName)
+            $l = [Math]::Min(1000, $image.Width)
+            $petite = [Drawing.Bitmap]::new($image, $l, [int]($image.Height * $l / $image.Width))
+            $flux = [IO.MemoryStream]::new()
+            $petite.Save($flux, [Drawing.Imaging.ImageFormat]::Jpeg)
+            "VIGNETTE $($_.BaseName)"
+            [Convert]::ToBase64String($flux.ToArray(), 'InsertLineBreaks')
+            "FIN"
+          }
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Zik-Windows
+          path: natif/zik/livraison
+          if-no-files-found: error
+
+  publier:
+    needs: windows
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Zik-Windows
+          path: livraison
+      - name: Préversion à télécharger
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEPOT: ${{ github.repository }}
+        run: |
+          cd livraison && zip -9 ../Zik-Windows-etape1.zip Zik.exe LISEZMOI.txt && cd ..
+          if gh release view windows-etape1 -R "$DEPOT" >/dev/null 2>&1; then
+            gh release upload windows-etape1 Zik-Windows-etape1.zip --clobber -R "$DEPOT"
+          else
+            gh release create windows-etape1 Zik-Windows-etape1.zip -R "$DEPOT" --target "$GITHUB_SHA" --prerelease \
+              --title "Zik pour Windows, étape 1 (essai)" --notes "Le studio du site dans une fenêtre Windows, sans connexion. Décompresser, puis lancer Zik.exe."
+          fi

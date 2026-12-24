@@ -66,5 +66,8 @@ Ailleurs : `app/style.css`, `app/themes.css` (thèmes de couleur, variables seul
 
 Dans les essais d'interface, attendre un élément ou un focus posé en différé (`waitFor`) au lieu de le compter aussitôt.
 
+## Programme Windows (`natif/zik/`)
+Fenêtre (`fenetre/`, Rust, wry) qui embarque `app/` à la compilation ; `web/pont.js` (ajouté par la fenêtre, jamais par le site) fait Ouvrir, Enregistrer et les exports via `Zik.app.files`. La page ne donne jamais de chemin. Ce qui dépend du système est dans `fenetre/src/systeme.rs` (Linux envisagé plus tard). Compilé et essayé sous Windows par `.github/workflows/windows.yml` (`essai/essai.mjs`).
+
 ## Mise en ligne
 Un envoi sur `main` touchant `app/`, `deploy/`, `tools/pack.py` ou le workflow déclenche `.github/workflows/mise-en-ligne.yml` : `tools/pack.py` produit `dist/` à partir d'`app/`, le secret `CONTACT_EMAIL` devient `dist/contact-config.php` (jamais dans le dépôt), puis `deploy/envoyer.sh` envoie le tout (FTPS, sinon SFTP) sur zik.tarkalys.com. **Dépôt public : ne jamais écrire dans les journaux un nom de fichier du serveur.**

@@ -1,0 +1,10 @@
+Zik byMdS pour Windows, étape 1
+
+1. Décompressez le fichier .zip, puis double-cliquez sur Zik.exe. Rien à installer.
+2. Au premier lancement, Windows peut afficher « Windows a protégé votre ordinateur »
+   (le programme n'est pas signé) : « Informations complémentaires », puis « Exécuter quand même ».
+3. Ouvrir (Ctrl+O) et Enregistrer (Ctrl+S) sont en haut à droite. Ctrl+Maj+S : sous un autre nom.
+   Un morceau exporté du site en .json s'ouvre aussi.
+4. Le programme garde le morceau en cours d'une fois sur l'autre. Vos morceaux et vos sons du site
+   n'y sont pas : sur le site, Réglages > Tout sauvegarder, puis ici Réglages > Tout restaurer.
+5. Le son est encore celui du site, et les VST ne sont pas là : ce sera les étapes 2 et 3.

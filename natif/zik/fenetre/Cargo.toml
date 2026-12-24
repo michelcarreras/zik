@@ -1,0 +1,17 @@
+[package]
+name = "zik"
+version = "0.1.0"
+edition = "2021"
+license = "AGPL-3.0-only"
+publish = false
+description = "Zik byMdS : le studio du site dans une fenêtre, sans connexion"
+
+[dependencies]
+wry = "0.58"
+tao = "0.38"
+rfd = "0.18"
+serde_json = "1"
+base64 = "0.22"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }

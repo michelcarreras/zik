@@ -2198,7 +2198,13 @@ function buildSons(root) {
 /* ---------- Onglets ---------- */
 const app = {
   get engine() { return engine; }, history, ensureAudio, toast, confirm: confirmBox, goTo, save,
-  resample: slot => resampleDialog(slot), renderLoop: resample, importSounds: () => Zik.importUI.open()
+  resample: slot => resampleDialog(slot), renderLoop: resample, importSounds: () => Zik.importUI.open(),
+  /* pour le programme de bureau (natif/zik/web/pont.js), qui lit et écrit les fichiers lui-même */
+  files: {
+    project: projectFile,
+    name: () => fileName('x').slice(0, -2),
+    open: async text => replaceProject(await importProject(text), 'Ouvrir un fichier')
+  }
 };
 if (Zik.perf) Zik.perf.setup({ h, btn, engine: () => engine, restart: () => resetAudio() });
 /* Sauvegarde complète : après une restauration, ce qui peut suivre tout de suite le fait (le reste au rechargement). */

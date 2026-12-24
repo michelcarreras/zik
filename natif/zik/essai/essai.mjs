@@ -1,0 +1,116 @@
+// Essai du programme Windows sur un vrai Windows (GitHub Actions) : node essai.mjs <zik.exe> <dossier>
+// Pilote l'exe par le port de débogage de WebView2 et les fenêtres de fichiers au clavier.
+import { chromium } from 'playwright-core';
+import { spawn, execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const [exe, sortie] = process.argv.slice(2).map((p) => path.resolve(p));
+fs.mkdirSync(sortie, { recursive: true });
+const pause = (ms) => new Promise((ok) => setTimeout(ok, ms));
+const ps = (code) => execFileSync('powershell', ['-NoProfile', '-Command', code], { encoding: 'utf8' });
+let echecs = 0;
+const verifier = (nom, ok, detail = '') => { console.log(`${ok ? 'ok   ' : 'ECHEC'} ${nom} ${detail}`); if (!ok) echecs++; };
+const attendre = async (cond, ms = 15000) => { for (let t = 0; t < ms; t += 250) { if (await cond()) return true; await pause(250); } return false; };
+
+const ecran = (nom) => ps(`Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+$r=[Windows.Forms.Screen]::PrimaryScreen.Bounds; $i=[Drawing.Bitmap]::new($r.Width,$r.Height)
+[Drawing.Graphics]::FromImage($i).CopyFromScreen($r.Location,[Drawing.Point]::Empty,$r.Size)
+$i.Save('${path.join(sortie, nom)}')`);
+
+/* Tape un chemin dans la fenêtre « Ouvrir » ou « Enregistrer » qui vient de s'ouvrir. */
+async function dialogue(chemin, capture) {
+  await pause(2500);
+  if (capture) ecran(capture);
+  ps(`Add-Type -AssemblyName System.Windows.Forms
+[Windows.Forms.SendKeys]::SendWait('%n'); Start-Sleep -Milliseconds 300
+[Windows.Forms.SendKeys]::SendWait('^a'); [Windows.Forms.SendKeys]::SendWait('${chemin}'); Start-Sleep -Milliseconds 300
+[Windows.Forms.SendKeys]::SendWait('{ENTER}')`);
+}
+
+let programme;
+async function ouvrirZik() {
+  programme = spawn(exe, [], { env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=9222' }, stdio: 'ignore' });
+  let nav;
+  if (!await attendre(async () => { try { nav = await chromium.connectOverCDP('http://127.0.0.1:9222'); return true; } catch { return false; } }, 60000)) throw new Error('WebView2 ne répond pas');
+  let page;
+  await attendre(() => (page = nav.contexts()[0].pages().find((p) => p.url().includes('zik.localhost'))));
+  await page.waitForSelector('#enregistrer', { timeout: 60000 });
+  return { nav, page };
+}
+async function fermerZik(nav) {
+  await nav.close();
+  ps(`(Get-Process -Id ${programme.pid}).CloseMainWindow() | Out-Null`);
+  return attendre(() => programme.exitCode !== null, 10000);
+}
+
+try {
+  let { nav, page } = await ouvrirZik();
+  const erreurs = [], ailleurs = [];
+  page.on('console', (m) => { if (m.type() === 'error') erreurs.push(m.text()); });
+  page.on('pageerror', (e) => erreurs.push(String(e)));
+  page.on('request', (r) => { if (!/^(https:\/\/zik\.localhost\/|blob:|data:)/.test(r.url())) ailleurs.push(r.url()); });
+  await page.reload();
+  await page.waitForSelector('#enregistrer');
+  const infos = await page.evaluate(async () => {
+    await document.fonts.ready;
+    return { url: location.href, sur: isSecureContext, midi: typeof navigator.requestMIDIAccess, police: document.fonts.check('16px Inter'), agent: navigator.userAgent };
+  });
+  console.log(JSON.stringify(infos));
+  verifier('page servie par le programme, contexte sûr', infos.sur && infos.url.startsWith('https://zik.localhost/'));
+  verifier('Web MIDI présent', infos.midi === 'function');
+  // l'aide du premier lancement
+  for (let i = 0; i < 3 && await page.locator('dialog[open]').count(); i++) await page.keyboard.press('Escape');
+
+  await page.click('#play');
+  await pause(5000);
+  let crete = 0;
+  for (let i = 0; i < 20; i++) {
+    crete = Math.max(crete, await page.evaluate(() => Math.max(...Zik.app.engine.scope(new Float32Array(2048)).map(Math.abs))));
+    await pause(150);
+  }
+  const contexte = await page.evaluate(() => ({ etat: Zik.app.engine.ctx.state, temps: Zik.app.engine.ctx.currentTime }));
+  verifier('le son tourne', contexte.etat === 'running' && contexte.temps > 2 && crete > 0.02, `${JSON.stringify(contexte)} crête ${crete.toFixed(3)}`);
+  await page.screenshot({ path: path.join(sortie, 'zik.png') });
+  await page.click('#play');
+
+  const tempo = async (v) => { await page.fill('#bpm', String(v)); await page.press('#bpm', 'Enter'); await page.locator('#bpm').blur(); await pause(600); };
+  const un = path.join(sortie, 'un.zik.json'), deux = path.join(sortie, 'deux.zik.json');
+  await tempo(111);
+  await page.keyboard.press('Control+s');
+  await dialogue(un, 'dialogue.png');
+  verifier('Enregistrer (nouveau fichier)', await attendre(() => fs.existsSync(un)) && JSON.parse(fs.readFileSync(un)).bpm === 111);
+  await tempo(112);
+  await page.click('#enregistrer');
+  verifier('Enregistrer réécrit le même fichier sans rien demander', await attendre(() => JSON.parse(fs.readFileSync(un)).bpm === 112));
+  const autre = JSON.parse(fs.readFileSync(un)); autre.bpm = 133; fs.writeFileSync(deux, JSON.stringify(autre));
+  await page.keyboard.press('Control+o');
+  await dialogue(deux);
+  verifier('Ouvrir', await attendre(async () => await page.inputValue('#bpm') === '133'));
+  const titre = () => ps(`(Get-Process -Id ${programme.pid}).MainWindowTitle`).trim();
+  verifier('titre de la fenêtre', await attendre(() => titre().startsWith('deux.zik.json')), titre());
+
+  const midi = path.join(sortie, 'export.mid'), wav = path.join(sortie, 'export.wav');
+  await page.click('#expmidi');
+  await dialogue(midi);
+  verifier('export MIDI', await attendre(() => fs.existsSync(midi)) && fs.readFileSync(midi).subarray(0, 4).toString() === 'MThd');
+  await page.click('#expwav');
+  await pause(8000);
+  await dialogue(wav);
+  verifier('export WAV', await attendre(() => fs.existsSync(wav) && fs.statSync(wav).size > 100000, 60000), fs.existsSync(wav) ? `${fs.statSync(wav).size} octets` : '');
+
+  verifier('aucune erreur dans la page', !erreurs.length, erreurs.join(' | '));
+  verifier('aucune requête vers l’extérieur', !ailleurs.length, ailleurs.join(' '));
+
+  await tempo(124);
+  verifier('la fenêtre se ferme', await fermerZik(nav));
+  ({ nav, page } = await ouvrirZik());
+  verifier('le morceau en cours est retrouvé', await page.inputValue('#bpm') === '124', await page.inputValue('#bpm'));
+  await fermerZik(nav);
+} catch (e) {
+  verifier('essai interrompu', false, String(e.stack || e));
+  try { ecran('panne.png'); } catch {}
+} finally {
+  programme?.kill();
+}
+process.exit(echecs ? 1 : 0);
