@@ -39,6 +39,11 @@ jobs:
           key: zik-windows-${{ hashFiles('natif/zik/Cargo.lock') }}-${{ github.sha }}
           restore-keys: zik-windows-${{ hashFiles('natif/zik/Cargo.lock') }}-
 
+      - name: NSIS (fabrique l'installateur ; absent de cette image Windows)
+        run: |
+          choco install nsis --version=3.11.0 -y --no-progress
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
       - name: Compiler
         run: |
           rustup target add $env:CIBLE
