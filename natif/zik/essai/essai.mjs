@@ -180,6 +180,10 @@ try {
   console.log(`processeur du moteur avec quatre VST : ${((lu() - v0) / (Date.now() - d0) * 100).toFixed(1)} % d'un cœur`);
   /* ouvrir une fenêtre pendant la lecture ne doit pas couper le son */
   await pause(1500);
+  /* d'abord sans rien toucher, pour savoir ce que la lecture seule manque déjà */
+  await page.evaluate(() => { Zik.pont.rates = 0; });
+  await pause(5000);
+  const repos = await page.evaluate(() => Zik.pont.rates);
   await page.evaluate(() => { Zik.pont.rates = 0; });
   await page.click('#vst');
   await page.locator('#vst-dlg .vst-ligne').nth(0).locator('button').click();
@@ -188,7 +192,7 @@ try {
   const titreVst = () => ps(`(Get-Process -Id ${processus()}).MainWindowTitle`).trim();
   verifier('la fenêtre du VST s’ouvre', titreVst().startsWith('Surge XT'), titreVst());
   const rates = await page.evaluate(() => Zik.pont.rates);
-  verifier('pas de coupure à l’ouverture de la fenêtre', rates <= 2, `${rates} blocs de 128 échantillons manqués`);
+  verifier('pas de coupure à l’ouverture de la fenêtre', rates - repos <= 2, `${rates} blocs de 128 échantillons manqués, contre ${repos} sans rien toucher`);
   ps(`(Get-Process -Id ${processus()}).CloseMainWindow() | Out-Null`);
   verifier('réglages notés à la fermeture', await attendre(() => page.evaluate(() => !!Zik.app.history.get().vst.bass.etat)));
   await fermerDialogue();
