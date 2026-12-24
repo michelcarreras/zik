@@ -46,7 +46,7 @@ function hooks() {
   const m = (...a) => page.evaluate(a => __m(...a), a);
   const project = () => page.evaluate(() => Zik.app.history.get());
   const stored = k => page.evaluate(k => JSON.parse(localStorage.getItem(k)), k);
-  const row = name => page.locator('#midiinputs li').filter({ has: page.getByText(name, { exact: true }) }).locator('select');
+  const row = name => page.locator('#midiinputs li').filter({ has: page.getByText(name, { exact: true }) }).locator('select').first();
   const settings = async () => { await page.click('#settings'); if (await page.locator('#midiallow').count()) await page.click('#midiallow'); await page.waitForSelector('#midiinputs li'); };
   const close = () => page.click('dialog .dlg-head .btn');
   const start = async () => {
@@ -161,7 +161,7 @@ function hooks() {
   const base = await project();
   let q = await turn('b', 16, 127);
   ok(q.mix.bass.rev === base.mix.bass.rev, 'appareil inconnu : potards sans effet');
-  await turn('a', 16, 127); q = await turn('a', 82, 0);
+  await turn('a', 16, 100); await turn('a', 16, 127); await turn('a', 82, 60); q = await turn('a', 82, 0);
   ok(q.mix.bass.rev === 1 && q.mix.drums.vol === 0, 'potard et curseur préréglés');
   await page.evaluate(() => localStorage.setItem('zik.midimap', JSON.stringify({ '0:19': 'view-groovebox|bass|Réverbe' })));
   const replug = () => page.evaluate(() => { __out('a'); __in('a', 'p1', 'Minilab3 MIDI'); });
@@ -173,10 +173,91 @@ function hooks() {
   ok(q.mix.drums.vol === 0 && (await stored('zik.mididevices')).some(d => d.preset === false), 'préréglage désactivé et mémorisé');
   await start(); await replug(); await settings();
   ok(!(await li('Minilab3 MIDI').getByRole('checkbox').isChecked()), 'désactivation retrouvée après rechargement');
-  const names = await page.evaluate(() => ['MiniLab 3 DIN Thru', 'Minilab37 MIDI', 'Launchkey Mini MK3 MIDI', 'Launchkey MK3 49', 'Launchkey Mini MK4 25', 'KeyLab Essential 49 mk3', 'Arturia KeyLab Essential 61', 'MPK mini 3']
+  const names = await page.evaluate(() => ['MiniLab 3 DIN Thru', 'Minilab37 MIDI', 'Launchkey Mini MK3 MIDI', 'Launchkey MK3 49', 'Launchkey Mini MK4 25', 'KeyLab Essential 49 mk3', 'Arturia KeyLab Essential 61', 'MPK mini 3',
+    'MPKmini2', 'MPK mini', 'MPK Mini Play mk3', 'MPK mini IV', 'nanoKONTROL2 SLIDER/KNOB', 'nanoKONTROL Studio', 'V49', 'VI49']
     .map(n => { const p = Zik.midiPresets.find(p => p.match.test(n) && !(p.skip && p.skip.test(n))); return p ? p.name : '-'; }).join('|'));
-  ok(names === '-|-|-|Novation Launchkey MK3|Novation Launchkey MK4|-|Arturia KeyLab Essential|-', 'reconnaissance des noms ' + names);
+  ok(names === '-|-|Novation Launchkey Mini MK3|Novation Launchkey MK3|Novation Launchkey MK4|-|Arturia KeyLab Essential|Akai MPK mini mk3|Akai MPK mini mk2|Akai MPK mini (première version)|Akai MPK mini Play mk3|-|Korg nanoKONTROL2|-|Alesis V|Alesis VI', 'reconnaissance des noms ' + names);
   await close();
+
+  /* programme à choisir, mention « à confirmer » */
+  await page.evaluate(() => { localStorage.clear(); localStorage.setItem('zik.help', 'vu'); });
+  await start();
+  await page.evaluate(() => { __out('a'); __out('b'); __in('a', 'm2', 'MPKmini2'); __in('b', 'n1', 'Sans préréglage'); });
+  await settings();
+  ok(await li('MPKmini2').getByText('Préréglage : Akai MPK mini mk2 (à confirmer)').count() === 1, 'mention « à confirmer »');
+  await close(); await spy();
+  let was = await project(), now = await turn('a', 20, 100);
+  ok(now.mix.bass.cut === was.mix.bass.cut && JSON.stringify(now.params) === JSON.stringify(was.params), 'programme non choisi : rien n’est appliqué');
+  await settings(); await li('MPKmini2').locator('.midi-variant').selectOption('2'); await row('MPKmini2').selectOption('bass'); await close();
+  await turn('a', 17, 30); now = await turn('a', 17, 100);
+  ok(now.mix.bass.rev === 0.79, 'programme choisi : ses potards règlent ' + now.mix.bass.rev);
+
+  /* pas relatifs sur un potard préréglé : rien ne saute */
+  was = await project();
+  await m('a', 0xb0, 21, 1); await m('a', 0xb0, 21, 1); await m('a', 0xb0, 21, 127); await page.waitForTimeout(700);
+  ok(JSON.stringify((await project()).mix) === JSON.stringify(was.mix), 'pas relatifs : réglage inchangé');
+
+  /* détection guidée de bout en bout */
+  await settings(); await row('Sans préréglage').selectOption('lead'); await close();
+  await page.click('#play'); await page.waitForFunction(() => window.__eng && __eng.playing, null, { timeout: 20000 });
+  await settings(); await li('Sans préréglage').getByRole('button', { name: 'Détecter pads et potards' }).click();
+  await page.waitForSelector('#detect[open]');
+  ok(await page.evaluate(() => !__eng.playing), 'la lecture s’arrête pendant la détection');
+  const ask = () => page.locator('#detect-ask').innerText();
+  await notes();
+  const before2 = await project();
+  await m('b', 0x93, 70, 100); await m('b', 0x83, 70, 0);
+  ok((await ask()).includes('caisse claire'), 'un pad reconnu : étape suivante');
+  await m('b', 0x93, 70, 100);
+  ok((await page.locator('#detect-note').innerText()).includes('déjà pris'), 'pad déjà pris refusé');
+  await m('b', 0x93, 71, 100);
+  await page.click('#detect-skip');
+  for (let k = 0; k < 5; k++) await page.click('#detect-skip');
+  ok((await ask()).includes('potard'), 'étape des potards');
+  await m('b', 0xb0, 30, 127); await m('b', 0xb0, 30, 0);
+  ok(await page.locator('#detect-target').inputValue() === 'cut' && !(await page.locator('#detect-note').innerText()), 'bouton poussoir ignoré');
+  await m('b', 0xb0, 31, 65); await m('b', 0xb0, 31, 65);
+  ok((await page.locator('#detect-note').innerText()).includes('relatifs'), 'pas relatifs signalés');
+  await m('b', 0xb0, 40, 20); await m('b', 0xb0, 40, 40);
+  ok(await page.locator('#detect-target').inputValue() === 'drive', 'potard pris, réglage suivant proposé');
+  await page.selectOption('#detect-target', 'rev');
+  await m('b', 0xb0, 40, 60); await m('b', 0xb0, 41, 20); await m('b', 0xb0, 41, 90);
+  await page.click('#detect-save');
+  const after = await project();
+  ok(JSON.stringify(after.mix) === JSON.stringify(before2.mix) && JSON.stringify(after.patterns) === JSON.stringify(before2.patterns), 'rien ne change pendant la détection');
+  const learned = (await stored('zik.mididevices')).find(d => d.name === 'Sans préréglage').learned;
+  ok(JSON.stringify(learned) === JSON.stringify({ pads: { '3:70': 'kick', '3:71': 'snare' }, knobs: { '0:40': 'cut', '0:41': 'rev' } }), 'enregistré ' + JSON.stringify(learned));
+  await notes();
+  let heard = await hit('b', 0x93, 71);
+  ok(heard.includes('trigger,snare') && !heard.includes('noteOn'), 'pad détecté : batterie ' + heard);
+  now = await turn('b', 41, 100);
+  ok(now.mix.lead.rev === 0.79, 'potard détecté : règle la réverbe');
+
+  /* prioritaire sur le préréglage */
+  await settings(); await li('MPKmini2').getByRole('button', { name: 'Détecter pads et potards' }).click();
+  for (let k = 0; k < 8; k++) await page.click('#detect-skip');
+  await page.selectOption('#detect-target', 'dly');
+  await m('a', 0xb0, 17, 20); await m('a', 0xb0, 17, 90);
+  await page.click('#detect-save'); await notes();
+  was = await project(); now = await turn('a', 17, 100);
+  ok(now.mix.bass.dly === 0.79 && now.mix.bass.rev === was.mix.bass.rev, 'la détection remplace le préréglage');
+
+  /* sauvegarde complète, relecture, effacement */
+  const kept = await page.evaluate(async () => {
+    const raw = localStorage.getItem('zik.mididevices');
+    const clean = Zik.midi.cleanLearned({ pads: { '0:36': 'kick', '99:1': 'kick', '0:37': 'evil' }, knobs: { '0:1': '__proto__' } });
+    return { raw, clean: JSON.stringify(clean) };
+  });
+  ok(kept.clean === '{"pads":{"0:36":"kick"},"knobs":{}}', 'réglages détectés vérifiés à la relecture ' + kept.clean);
+  await start(); await page.evaluate(() => { __out('a'); __out('b'); __in('b', 'n2', 'Sans préréglage'); });
+  await settings();
+  ok(await li('Sans préréglage').getByText('Réglages détectés').count() === 1, 'retrouvés après rechargement, identifiant changé');
+  await li('Sans préréglage').getByRole('button', { name: 'Effacer' }).click();
+  ok((await stored('zik.mididevices')).find(d => d.name === 'Sans préréglage').learned === null, 'effacés');
+  await li('Sans préréglage').getByRole('button', { name: 'Détecter pads et potards' }).click();
+  await page.screenshot({ path: '/tmp/aa-detect.png' });
+  await page.click('#detect-cancel');
+  await page.evaluate(() => { __in('a', 'in-0', 'Clavier A'); });
 
   /* données abîmées */
   await page.evaluate(() => { localStorage.setItem('zik.mididevices', '[null,{"k":"<x>"},{"k":"ab","name":5,"target":"evil"}]'); localStorage.setItem('zik.miditarget', 'evil'); });
