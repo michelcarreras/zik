@@ -1,0 +1,126 @@
+# Essai de faisabilité du mini-programme natif (natif/essai-vst) : compile l'exe Windows,
+# puis l'essaie avec deux vrais plugins libres.
+name: essai-vst
+
+on:
+  push:
+    branches: [claude/project-thread-zrb80c]
+    paths: ['natif/**', '.github/workflows/essai-vst.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: essai-vst-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      CIBLE: x86_64-pc-windows-msvc
+      EXE: natif\essai-vst\target\x86_64-pc-windows-msvc\release\zik-essai-vst.exe
+      VST3: C:\Program Files\Common Files\VST3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            natif/essai-vst/target
+          key: essai-vst-${{ runner.os }}-${{ hashFiles('natif/essai-vst/Cargo.lock') }}-${{ github.sha }}
+          restore-keys: essai-vst-${{ runner.os }}-${{ hashFiles('natif/essai-vst/Cargo.lock') }}-
+
+      - name: Compiler
+        id: compiler
+        working-directory: natif/essai-vst
+        run: |
+          rustup target add $env:CIBLE
+          cargo build --release --locked --target $env:CIBLE
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $octets = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes("target\$env:CIBLE\release\zik-essai-vst.exe"))
+          if ($octets -match '(?i)vcruntime\d+\.dll') { Write-Error "L'exe demande un redistribuable"; exit 1 }
+          "Taille de l'exe : $((Get-Item target\$env:CIBLE\release\zik-essai-vst.exe).Length) octets"
+          New-Item -ItemType Directory -Force livraison | Out-Null
+          Copy-Item target\$env:CIBLE\release\zik-essai-vst.exe, LISEZMOI.txt livraison
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: zik-essai-vst
+          path: natif/essai-vst/livraison
+          if-no-files-found: error
+
+      - name: Installer Surge XT et Dexed (publications officielles, empreintes vérifiées)
+        run: |
+          $plugins = @(
+            @{ nom = 'surge'; url = 'https://github.com/surge-synthesizer/releases-xt/releases/download/1.3.4/surge-xt-win64-1.3.4-pluginsonly.zip'
+               sha = '564e162c560af07ad4ed47fe1bfcd827cf97a575de30d06c48249aad2e7c35e6'; dossier = 'Surge XT.vst3' },
+            @{ nom = 'dexed'; url = 'https://github.com/asb2m10/dexed/releases/download/v1.1.1/Dexed-1.1.1-win.zip'
+               sha = '567eabcfd15674aaae51ca8cbe30b003c6562aeb18ee5bef1f86249cbb3e319c'; dossier = 'Dexed.vst3' })
+          New-Item -ItemType Directory -Force "$env:VST3", resultats | Out-Null
+          foreach ($p in $plugins) {
+            $zip = "$env:RUNNER_TEMP\$($p.nom).zip"
+            Invoke-WebRequest $p.url -OutFile $zip
+            $lu = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+            if ($lu -ne $p.sha) { Write-Error "Empreinte inattendue pour $($p.nom) : $lu"; exit 1 }
+            Expand-Archive $zip "$env:RUNNER_TEMP\$($p.nom)" -Force
+            Copy-Item "$env:RUNNER_TEMP\$($p.nom)\$($p.dossier)" "$env:VST3" -Recurse -Force
+          }
+          Get-ChildItem "$env:VST3"
+
+      # Carte son virtuelle VB-CABLE, pour l'essai en temps réel. Sans elle, l'étape est
+      # notée NON ESSAYE par le programme.
+      - name: Sortie son virtuelle
+        continue-on-error: true
+        timeout-minutes: 6
+        uses: LABSN/sound-ci-helpers@19599c3a177e6420c061a473b5aa63d1bc73c925 # v1.0.6
+
+      - name: Essai automatique avec Surge XT
+        if: ${{ !cancelled() && steps.compiler.outcome == 'success' }}
+        timeout-minutes: 8
+        run: |
+          & $env:EXE --autotest "$env:VST3\Surge XT.vst3" --sortie resultats\surge | Out-Null
+          $code = $LASTEXITCODE
+          Get-Content resultats\surge\resultat.json
+          "code de sortie : $code"
+          exit $code
+
+      - name: Essai automatique avec Dexed
+        if: ${{ !cancelled() && steps.compiler.outcome == 'success' }}
+        timeout-minutes: 8
+        run: |
+          & $env:EXE --autotest "$env:VST3\Dexed.vst3" --sortie resultats\dexed | Out-Null
+          $code = $LASTEXITCODE
+          Get-Content resultats\dexed\resultat.json
+          "code de sortie : $code"
+          exit $code
+
+      - name: Capture de la fenêtre de commande
+        if: ${{ !cancelled() && steps.compiler.outcome == 'success' }}
+        timeout-minutes: 4
+        run: |
+          & $env:EXE --capture resultats\commande.png --charger "$env:VST3\Dexed.vst3" --journal resultats\journal-commande.txt | Out-Null
+          $code = $LASTEXITCODE
+          Get-Content resultats\journal-commande.txt
+          "code de sortie : $code"
+          exit $code
+
+      - name: Journaux
+        if: ${{ !cancelled() }}
+        run: Get-ChildItem resultats -Recurse -Filter zik-essai-journal.txt | ForEach-Object { "=== $($_.FullName)"; Get-Content $_ | Select-String -NotMatch '\[lib\] DEBUG' }
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ always() }}
+        with:
+          name: resultats
+          path: resultats
+          if-no-files-found: warn

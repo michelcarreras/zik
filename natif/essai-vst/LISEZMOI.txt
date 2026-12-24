@@ -1,0 +1,32 @@
+ESSAI VST (zik-essai-vst)
+
+Un petit programme pour vérifier qu'on peut charger un instrument VST3 sous Windows,
+afficher sa fenêtre et le jouer. Rien à installer.
+
+QUOI FAIRE
+
+1. Mets zik-essai-vst.exe dans un dossier à toi (Bureau ou Documents par exemple).
+2. Double-clique dessus. Le programme n'est pas signé : Windows affiche probablement
+   « Windows a protégé votre ordinateur ». Clique sur « Informations complémentaires »,
+   puis sur « Exécuter quand même ».
+3. Il te faut au moins un instrument VST3. Si la liste est vide, installe par exemple
+   Surge XT ou Dexed (gratuits), puis relance. Tu peux aussi montrer un fichier .vst3
+   avec « Choisir un fichier ».
+4. Choisis l'instrument, puis « Charger ». Sa fenêtre s'ouvre.
+5. Essaie « Jouer un accord d'essai », puis joue avec le clavier de l'ordinateur :
+   rangée Q S D F... pour les touches blanches, rangée du dessus pour les noires,
+   W et X pour changer d'octave. Les touches jouent quand la fenêtre d'essai ou celle
+   du plugin est devant. Si tu écris dans le plugin, décoche la case du clavier.
+6. Si tu as un clavier MIDI, choisis-le dans « Entrée MIDI » (bouton « Actualiser »
+   s'il vient d'être branché).
+7. « Provoquer un plantage » fait exprès de planter le plugin : la fenêtre d'essai
+   doit rester là et proposer de relancer.
+
+QUOI RENVOYER
+
+Réponds aux trois questions en bas, puis clique sur « Copier le rapport » et colle-le
+dans la conversation. Si tout se ferme d'un coup, envoie le fichier
+zik-essai-journal.txt qui se trouve à côté du programme.
+
+Le rapport et le journal ne contiennent pas ton nom d'utilisateur (il est remplacé
+par %USERPROFILE%). Le programme n'envoie rien sur Internet.

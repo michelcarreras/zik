@@ -1,0 +1,3 @@
+# Bibliothèque C liée dans l'exe : aucun redistribuable à installer.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
