@@ -205,6 +205,83 @@
     if (!p.auto) p.auto = {};
     if (list.length) p.auto[key] = list; else delete p.auto[key];
   }
+  /* ---- Les courbes suivent les blocs ----
+     Le format reste en mesures absolues : on découpe chaque courbe par bloc, puis on la recompose dans le nouvel ordre. */
+  const r4 = v => Math.round(v * 1e4) / 1e4;
+  /* écart d'un point b à la droite a-c */
+  const gap = (a, b, c) => Math.abs(b[1] - (c[0] === a[0] ? a[1] : a[1] + (c[1] - a[1]) * (b[0] - a[0]) / (c[0] - a[0])));
+  /* retire les points inutiles posés sur un bord de bloc (ceux de la découpe) ; l'intérieur des blocs n'est pas touché */
+  function simplify(pts, edges) {
+    const edge = q => edges.has(q[0]);
+    for (let i = pts.length - 2; i >= 0; i--) {
+      const a = pts[i], b = pts[i + 1];
+      // au même endroit : seuls comptent le premier et le dernier (au tout début, le dernier)
+      if (a[0] === b[0] && edge(a) && (a[0] === 0 || Math.abs(a[1] - b[1]) <= 1e-4)) pts.splice(i, 1);
+      else if (i && a[0] === b[0] && edge(a) && pts[i - 1][0] === a[0]) pts.splice(i, 1);
+    }
+    for (let i = 1; i < pts.length - 1;) {
+      if (edge(pts[i]) && gap(pts[i - 1], pts[i], pts[i + 1]) <= 2e-4) { pts.splice(i, 1); i = Math.max(1, i - 1); }
+      else i++;
+    }
+    // valeur tenue avant le premier point et après le dernier ; il reste toujours au moins un point
+    while (pts.length > 1 && edge(pts[pts.length - 1]) && Math.abs(pts[pts.length - 1][1] - pts[pts.length - 2][1]) <= 1e-4) pts.pop();
+    while (pts.length > 1 && edge(pts[0]) && Math.abs(pts[0][1] - pts[1][1]) <= 1e-4) pts.shift();
+    return pts;
+  }
+  /* au-delà de la limite : on retire les points qui changent le moins la courbe */
+  function thin(pts) {
+    while (pts.length > POINTS_MAX) {
+      let best = 1, min = Infinity;
+      for (let i = 1; i < pts.length - 1; i++) { const g = gap(pts[i - 1], pts[i], pts[i + 1]); if (g < min) { min = g; best = i; } }
+      pts.splice(best, 1);
+    }
+    return pts;
+  }
+  /* Fonction pure. starts : débuts des anciens blocs (barStarts) ; blocks : les nouveaux, { from, bars },
+     from = ancien bloc repris (sa portion est étirée à « bars » mesures) ou null (bloc neuf, à la valeur de la console).
+     Renvoie { auto, over } ; over : une courbe dépasse la limite de points (non réduite). */
+  function remapAuto(p, starts, blocks) {
+    const auto = {};
+    let over = false;
+    for (const key in p.auto || {}) {
+      const points = p.auto[key], t = AUTO_TARGETS[key];
+      if (!t || !points.length) continue;
+      const out = [], edges = new Set([0]);
+      let x = 0;
+      for (const { from, bars } of blocks) {
+        const end = x + bars;
+        if (from == null) out.push([x, r4(t.mixer(p))], [end, r4(t.mixer(p))]);
+        else {
+          const s0 = starts[from], s1 = starts[from + 1], k = bars / (s1 - s0);
+          out.push([x, r4(valueAt(points, s0))]);
+          for (const q of points) if (q[0] > s0 && q[0] < s1) out.push([r4(x + (q[0] - s0) * k), q[1]]);
+          out.push([end, r4(valueAt(points, s1, true))]);
+        }
+        edges.add(end);
+        x = end;
+      }
+      auto[key] = simplify(out, edges);
+      if (auto[key].length > POINTS_MAX) over = true;
+    }
+    return { auto, over };
+  }
+  /* nouvel ordre du morceau : from[i] = ancien bloc devenu le bloc i, ou null pour un bloc neuf */
+  function planChain(p, chain, from) {
+    return remapAuto(p, barStarts(p), chain.map((pi, i) => ({ from: from[i], bars: barsOf(p, pi) })));
+  }
+  function setChain(p, chain, from) {
+    const { auto } = planChain(p, chain, from);
+    for (const key in auto) p.auto[key] = thin(auto[key]);
+    p.chain = chain;
+  }
+  /* un motif a changé de longueur (même ordre) : ses portions de courbe s'étirent avec lui */
+  function followLengths(before, next) {
+    const a = barStarts(before), b = barStarts(next);
+    if (a.length !== b.length || a.every((v, i) => v === b[i])) return;
+    if (String(before.chain) !== String(next.chain) || JSON.stringify(before.auto) !== JSON.stringify(next.auto)) return;
+    const { auto } = remapAuto(next, a, next.chain.map((pi, i) => ({ from: i, bars: barsOf(next, pi) })));
+    for (const key in auto) next.auto[key] = thin(auto[key]);
+  }
   /* « Montée de filtre » : passe-haut qui monte sur [de, à], puis s'ouvre d'un coup */
   function riser(p, from, to) {
     const old = (p.auto && p.auto.dj) || [];
@@ -233,12 +310,16 @@
   /* retire un motif (jamais sous 4) et recale les indices du morceau */
   function removePattern(p, i) {
     if (p.patterns.length <= PAT_MIN || !p.patterns[i]) return false;
+    const from = [];
+    p.chain.forEach((x, k) => { if (x !== i) from.push(k); });
+    const chain = from.map(k => p.chain[k]);
+    if (!chain.length) { chain.push(i === 0 ? 1 : 0); from.push(null); }
+    setChain(p, chain, from);                       // avant de retirer le motif : les anciennes longueurs comptent
     p.patterns.splice(i, 1);
-    p.chain = p.chain.filter(x => x !== i).map(x => (x > i ? x - 1 : x));
-    if (!p.chain.length) p.chain = [0];
+    p.chain = chain.map(x => (x > i ? x - 1 : x));
     return true;
   }
-  Zik.song = { PAT_MIN, PAT_MAX, CHAIN_MAX, LETTERS, TARGETS: AUTO_TARGETS, barStarts, valueAt, setLane, riser, fadeOut, addPattern, removePattern, patternUses };
+  Zik.song = { PAT_MIN, PAT_MAX, CHAIN_MAX, LETTERS, TARGETS: AUTO_TARGETS, barStarts, valueAt, setLane, riser, fadeOut, addPattern, removePattern, patternUses, remapAuto, planChain, setChain };
 
   /* ---------- Projet vide ---------- */
   function emptyPattern(bars = 4) {
@@ -724,7 +805,7 @@
         const r = fn(next);
         if (isObj(r) && Array.isArray(r.patterns)) next = structuredClone(r);
         pruneMods(next);
-        if (!o.raw && !o.generated) { keepInRange(cur, next); markHand(cur, next); }
+        if (!o.raw && !o.generated) { keepInRange(cur, next); markHand(cur, next); followLengths(cur, next); }
         if (serialize(next) === serialize(cur)) return cur;
         const now = Date.now();
         const merge = past.length > 0 && label === lastLabel && now - lastTime < MERGE_MS;

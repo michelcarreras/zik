@@ -23,36 +23,41 @@ Zik.arrange = function (api) {
   const svg = (tag, at, parent) => { const e = document.createElementNS(NS, tag); for (const k in at) e.setAttribute(k, at[k]); if (parent) parent.append(e); return e; };
 
   /* ---------- Actions sur les blocs ---------- */
-  function setChain(name, chain, sel) {
+  /* from[i] : ancien bloc devenu le bloc i (null : bloc neuf) ; les courbes suivent */
+  function setChain(name, chain, from, sel) {
     if (chain.length > So.CHAIN_MAX) { toast('Le morceau est limité à ' + So.CHAIN_MAX + ' blocs.'); return false; }
+    if (So.planChain(P(), chain, from).over) { toast('Une courbe dépasserait 512 points : simplifiez-la avant.'); return false; }
     if (sel) { anchor = sel[0]; focus = sel[1]; }
-    commit(name, (p) => { p.chain = chain; });
+    commit(name, (p) => So.setChain(p, chain, from));
     render();
     return true;
   }
   const chain = () => P().chain.slice();
-  function append() { const c = chain(); c.push(ui.slot); setChain('Ajouter au morceau', c, [c.length - 1, c.length - 1]); }
-  function insert() { const c = chain(), [a] = range(); c.splice(a, 0, ui.slot); setChain('Insérer un bloc', c, [a, a]); }
+  const origin = () => P().chain.map((_, i) => i);
+  /* même découpe sur les motifs et sur les origines */
+  function splice(c, f, at, count, blocks, from) { c.splice(at, count, ...blocks); f.splice(at, count, ...from); }
+  function append() { const c = chain(), f = origin(); splice(c, f, c.length, 0, [ui.slot], [null]); setChain('Ajouter au morceau', c, f, [c.length - 1, c.length - 1]); }
+  function insert() { const c = chain(), f = origin(), [a] = range(); splice(c, f, a, 0, [ui.slot], [null]); setChain('Insérer un bloc', c, f, [a, a]); }
   function repeat(times) {
-    const c = chain(), [a, b] = range(), part = c.slice(a, b + 1), more = [];
-    for (let i = 1; i < times; i++) more.push(...part);
-    c.splice(b + 1, 0, ...more);
-    return setChain(times === 2 ? 'Dupliquer' : 'Répéter', c, [b + 1, b + more.length]);
+    const c = chain(), f = origin(), [a, b] = range(), part = c.slice(a, b + 1), src = f.slice(a, b + 1), more = [], moreFrom = [];
+    for (let i = 1; i < times; i++) { more.push(...part); moreFrom.push(...src); }
+    splice(c, f, b + 1, 0, more, moreFrom);
+    return setChain(times === 2 ? 'Dupliquer' : 'Répéter', c, f, [b + 1, b + more.length]);
   }
   function remove() {
-    const c = chain(), [a, b] = range();
+    const c = chain(), f = origin(), [a, b] = range();
     if (b - a + 1 >= c.length) { toast('Le morceau garde au moins un bloc.'); return; }
-    c.splice(a, b - a + 1);
+    splice(c, f, a, b - a + 1, [], []);
     const i = Math.min(a, c.length - 1);
-    setChain('Retirer du morceau', c, [i, i]);
+    setChain('Retirer du morceau', c, f, [i, i]);
   }
   /* déplace la sélection pour qu'elle commence à la position « to » (dans la liste sans elle) */
   function moveTo(to) {
-    const c = chain(), [a, b] = range(), part = c.splice(a, b - a + 1);
+    const c = chain(), f = origin(), [a, b] = range(), part = c.splice(a, b - a + 1), src = f.splice(a, b - a + 1);
     to = clamp(to, 0, c.length);
     if (to === a) return;
-    c.splice(to, 0, ...part);
-    setChain('Réordonner le morceau', c, [to, to + part.length - 1]);
+    splice(c, f, to, 0, part, src);
+    setChain('Réordonner le morceau', c, f, [to, to + part.length - 1]);
   }
   function clearSong() {
     anchor = focus = 0; shown.clear();
@@ -87,7 +92,7 @@ Zik.arrange = function (api) {
   R.tools = h('div', { class: 'row arr-tools' }, R.pick,
     btn('Montée de filtre', { id: 'riser', title: 'Sur les blocs sélectionnés : le filtre monte puis s’ouvre', onclick: helper('Montée de filtre', 'dj', So.riser) }),
     btn('Fondu de sortie', { id: 'fadeout', title: 'Sur les blocs sélectionnés : le volume descend jusqu’au silence', onclick: helper('Fondu de sortie', 'vol', So.fadeOut) }),
-    h('span', { class: 'drop-note', text: 'Les courbes suivent les numéros de mesure : déplacer un bloc ne les déplace pas. Elles jouent en mode Morceau.' }));
+    h('span', { class: 'drop-note', text: 'Les courbes suivent les blocs : un bloc déplacé, copié ou retiré emporte sa portion de courbe. Elles jouent en mode Morceau.' }));
 
   R.names = h('div', { class: 'arr-names' });
   R.ruler = h('div', { class: 'arr-ruler', role: 'group', 'aria-label': 'Mesures : cliquez pour lire à partir de là' });

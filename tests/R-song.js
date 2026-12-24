@@ -48,7 +48,73 @@ function model() {
   So.riser(old, 4, 8); So.fadeOut(old, 8, 12);
   check(So.valueAt(old.auto.dj, 6) === 0.375 && So.valueAt(old.auto.dj, 2) === 0 && So.valueAt(old.auto.dj, 8) === 0, 'montée de filtre', old.auto.dj);
   check(So.valueAt(old.auto.vol, 10) < 0.5 && So.valueAt(old.auto.vol, 0) === 0.8, 'fondu de sortie', old.auto.vol);
+  curves(S, So, G);
   return { S, So };
+}
+
+/* les courbes suivent les blocs : chaque bloc conservé doit sonner comme avant */
+function curves(S, So, G) {
+  console.log('-- courbes et blocs');
+  const make = () => {
+    const p = S.blank();
+    p.patterns[0].bars = 1; p.patterns[1].bars = 2; p.patterns[2].bars = 4; p.patterns[3].bars = 1;
+    p.chain = [0, 1, 2, 3];                                  // mesures 0, 1, 3, 7, 8
+    p.auto = { dj: [[0.5, -0.2], [1, 0.1], [1, 0.6], [2.25, -0.5], [5, 0.3], [7, 0.3], [7, 0], [7.5, 0.9]], 'lead.vol': [[2, 0.2], [6, 1]] };
+    return p;
+  };
+  /* valeurs d'un bloc, en positions relatives (les sauts restent hors des points échantillonnés) */
+  const sample = (p, i) => {
+    const s = So.barStarts(p), out = {};
+    for (const k in p.auto) out[k] = Array.from({ length: 64 }, (_, n) => So.valueAt(p.auto[k], s[i] + (n + 0.37) / 64 * (s[i + 1] - s[i])));
+    return out;
+  };
+  const near = (a, b) => Object.keys(a).every(k => a[k].every((v, n) => Math.abs(v - b[k][n]) < 2e-3));
+  /* joue une opération et compare chaque bloc à son origine (ou à la console pour un bloc neuf) */
+  const run = (label, p, chain, from) => {
+    const before = p.chain.map((_, i) => sample(p, i)), q = structuredClone(p);
+    So.setChain(q, chain, from);
+    const flat = Object.fromEntries(Object.keys(p.auto).map(k => [k, Array(64).fill(So.TARGETS[k].mixer(p))]));
+    check(from.every((f, i) => near(f == null ? flat : before[f], sample(q, i))), 'courbes : ' + label, q.auto['lead.vol']);
+    return q;
+  };
+  const p = make();
+  run('déplacer', p, [2, 0, 1, 3], [2, 0, 1, 3]);
+  run('dupliquer et répéter', p, [0, 1, 2, 1, 2, 1, 2, 3], [0, 1, 2, 1, 2, 1, 2, 3]);
+  run('retirer', p, [0, 3], [0, 3]);
+  run('insérer un bloc neuf', p, [0, 1, 1, 2, 3], [0, 1, null, 2, 3]);
+  run('ajouter à la fin', p, [0, 1, 2, 3, 2], [0, 1, 2, 3, null]);
+  let m = structuredClone(p);
+  for (let i = 0; i < 40; i++) { So.setChain(m, [m.chain[3], ...m.chain.slice(0, 3)], [3, 0, 1, 2]); }
+  check(m.auto.dj.length <= p.auto.dj.length + 2 && m.auto['lead.vol'].length <= 6 && [0, 1, 2, 3].every(i => near(sample(p, i), sample(m, i))), 'quarante déplacements : pas de points accumulés', [m.auto.dj.length, m.auto['lead.vol']]);
+  const ramp = make(); ramp.auto = { vol: [[0, 0], [8, 1]] };
+  So.setChain(ramp, [1, 0, 2, 3], [1, 0, 2, 3]); So.setChain(ramp, [0, 1, 2, 3], [1, 0, 2, 3]);
+  check(JSON.stringify(ramp.auto.vol) === '[[0,0],[8,1]]', 'aller et retour : la rampe revient telle quelle', ramp.auto.vol);
+  const none = make(); none.auto = {};
+  So.setChain(none, [1, 0], [1, 0]);
+  check(JSON.stringify(none.auto) === '{}', 'sans courbe, rien n’est créé');
+  const flat = make(); flat.auto = { vol: [[0, flat.master.vol], [8, flat.master.vol]] };
+  So.setChain(flat, [3, 2], [3, 2]);
+  check(flat.auto.vol && flat.auto.vol.length === 1, 'courbe plate à la valeur console : elle reste', flat.auto);
+
+  /* longueur d'un motif, par l'historique : une seule annulation */
+  const h = S.history(make()), start = S.serialize(h.get());
+  const q = h.get(), before = q.chain.map((_, i) => sample(q, i));
+  h.commit('longueur', x => { x.patterns[1].bars = 4; });
+  check(So.barStarts(h.get()).join() === '0,1,5,9,10' && before.every((b, i) => near(b, sample(h.get(), i))), 'motif allongé : la portion s’étire, la suite se recale', h.get().auto.dj);
+  h.undo();
+  check(S.serialize(h.get()) === start, 'longueur : une annulation rend motif et courbes');
+  h.commit('longueur', x => { x.patterns[2].bars = 1; });
+  check(before.every((b, i) => near(b, sample(h.get(), i))), 'motif raccourci : la portion se comprime');
+
+  const r = make(), rb = r.chain.map((_, i) => sample(r, i));
+  So.addPattern(r, 0);
+  So.removePattern(r, 1);
+  check(r.chain.join() === '0,1,2' && [0, 2, 3].every((f, i) => near(rb[f], sample(r, i))), 'motif supprimé : ses portions disparaissent', r.auto.dj);
+
+  const big = make(); big.auto = { vol: Array.from({ length: 512 }, (_, i) => [i / 512 * 8, i % 2]) };
+  check(So.planChain(big, [0, 1, 2, 3, 2], [0, 1, 2, 3, 2]).over, 'plus de 512 points : signalé');
+  const g = G.generate(make(), { style: 'techno', seed: 3, newStyle: true });
+  check(JSON.stringify(g.auto) === JSON.stringify(S.normalize(make()).auto), 'nouveau style : courbes inchangées, aux mêmes mesures');
 }
 
 (async () => {
@@ -273,6 +339,15 @@ function model() {
     check(await P('p.auto.dj.length >= 3 && p.auto.vol.length >= 3'), 'montée et fondu sur la sélection', await P('p.auto.dj'));
     await page.waitForTimeout(3200);
     await page.screenshot({ path: '/tmp/R-frise.png' });
+
+    /* les courbes suivent les blocs, dans la même annulation */
+    const state = () => P('JSON.stringify([p.chain, p.auto])');
+    await P('Zik.app.history.commit("essai courbes", q => { q.auto.vol = [[0, 0.2], [2, 1]]; })');
+    const avant = await state();
+    await page.click(blocks + ' >> nth=0'); await page.click('#arrdup');
+    check(await P('[0, 1, 1.5].every((x, i) => Math.abs(Zik.song.valueAt(p.auto.vol, Zik.song.barStarts(p)[1] + x) - Zik.song.valueAt(p.auto.vol, x)) < 1e-3)'), 'dupliquer dans la frise copie la courbe', await P('p.auto.vol'));
+    await page.click('#undo');
+    check(await state() === avant, 'une seule annulation rend blocs et courbes');
 
     /* lecture depuis une mesure, tête de lecture */
     await page.click('.arr-ruler button >> nth=8');
