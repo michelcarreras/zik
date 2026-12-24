@@ -88,6 +88,8 @@
 
   /* ---------------- audio ---------------- */
   function ensureInst() {
+    // le son relancé (changement de qualité) : l'instance de l'ancien contexte ne sonne plus
+    if (audio.inst && app.engine.ctx && audio.inst.node.context !== app.engine.ctx) { audio.inst.dispose(); audio.inst = audio.an = audio.promise = null; }
     if (audio.inst) return Promise.resolve(audio.inst);
     if (audio.promise) return audio.promise;
     audio.promise = Promise.resolve(app.ensureAudio()).then(function () {
@@ -99,7 +101,7 @@
         if (e.trackInput) try { dest = e.trackInput('lead'); } catch (x) { dest = null; }
         if (dest && dest.context && dest.context !== ctx) dest = null;
         var safe = !dest;
-        var inst = M().create(ctx, patch(), null, { bpm: project().bpm });
+        var inst = M().create(ctx, patch(), null, { bpm: project().bpm, light: !!app.engine.light });
         var an = ctx.createAnalyser();
         an.fftSize = 2048; an.smoothingTimeConstant = 0.7;
         if (safe) inst.output.gain.value = 0.7;
@@ -282,11 +284,25 @@
     if (list[0].ref === 'actuel') list[0] = { ref: 'actuel', name: cur.name, patch: cur.patch };
     return list;
   }
+  // en Léger, un doigt qui glisse n'envoie ses réglages au son qu'une vingtaine de fois par seconde
+  var pending = {}, sendTimer = 0;
+  function flushLive() {
+    clearTimeout(sendTimer); sendTimer = 0;
+    var list = pending; pending = {};
+    if (audio.inst) Object.keys(list).forEach(function (k) { audio.inst.setParam(list[k][0], list[k][1], list[k][2]); });
+  }
+  function sendLive(id, pid, v) {
+    if (!audio.inst) return;
+    if (!app.engine.light) return audio.inst.setParam(id, pid, v);
+    pending[id + ':' + pid] = [id, pid, v];
+    if (!sendTimer) sendTimer = setTimeout(flushLive, 50);
+  }
   var viewCtx = {
     id: function () { return current().id; },
     patch: patch, label: label, knob: knob, toast: function (t) { app.toast(t); }, seqBody: seqBody, sources: cornerSources,
-    live: function (id, pid, v) { if (audio.inst) audio.inst.setParam(id, pid, v); },
+    live: sendLive,
     save: function (list) {
+      flushLive();
       var key = list.map(function (x) { return x[0] + ' ' + x[1]; }).join(' ');
       commit('réglage ' + S.id + ' ' + key, function (e) {
         list.forEach(function (x) { var m = modById(e.patch, x[0]); if (m) { m.params = m.params || {}; m.params[x[1]] = x[2]; } });
@@ -446,7 +462,8 @@
     els.add.focus({ preventScroll: true });
   }
   function setParam(mid, q, v, done) {
-    if (audio.inst) audio.inst.setParam(mid, q.id, v);
+    sendLive(mid, q.id, v);
+    if (done) flushLive();
     if (done) commit('réglage ' + S.id + ' ' + mid + ' ' + q.id, function (e) { var m = modById(e.patch, mid); if (m) { m.params = m.params || {}; m.params[q.id] = v; } }, true);
   }
   // Range en colonnes avec les hauteurs réelles, puis montre tout
@@ -937,8 +954,10 @@
   function frame(t) {
     raf = 0;
     if (!visible) return;
-    if (t - lastDraw > (window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 250 : 30)) { lastDraw = t; drawScope(); drawBig(); }
-    raf = requestAnimationFrame(frame);
+    var every = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 250 : app.engine.light ? 120 : 30;
+    if (t - lastDraw > every) { lastDraw = t; drawScope(); drawBig(); }
+    if (app.engine.light) raf = setTimeout(function () { raf = requestAnimationFrame(frame); }, 100);
+    else raf = requestAnimationFrame(frame);
   }
 
   /* ---------------- montage ---------------- */

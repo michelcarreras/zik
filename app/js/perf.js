@@ -52,7 +52,7 @@ function panel() {
   sel.value = choice();
   return h('section', { id: 'quality' }, h('h3', { text: 'Qualité du son' }),
     h('div', { class: 'row' }, h('label', { class: 'lbl', for: 'qualite', text: 'Pendant la lecture' }), sel),
-    h('p', { class: 'lbl', text: 'Léger saccade moins sur un téléphone ou un ordinateur modeste : aigus un peu moins ouverts, réverbe plus courte, son moins large, pads et clavier un peu moins immédiats. ' +
+    h('p', { class: 'lbl', text: 'Léger saccade moins sur un téléphone ou un ordinateur modeste : aigus un peu moins ouverts, réverbe plus courte, son moins large, synthé plus simple (le carré de sons est plus mat), pads et clavier un peu moins immédiats. ' +
       'Automatique choisit Léger sur téléphone. Les exports restent toujours en pleine qualité. Changer de mode arrête la lecture.' }));
 }
 

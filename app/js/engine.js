@@ -1274,7 +1274,7 @@ class Engine {
         try {
           if (!m) {
             await Zik.modular.prepare(graph.ctx);
-            const inst = Zik.modular.create(graph.ctx, entry.patch, graph.strip[tr].input, { bpm: p.bpm });
+            const inst = Zik.modular.create(graph.ctx, entry.patch, graph.strip[tr].input, { bpm: p.bpm, light: graph.light });
             graph.mods[tr] = { inst, json, id: entry.id, bpm: p.bpm };
           } else {
             if (m.json !== json) { m.inst.update(entry.patch); m.json = json; }

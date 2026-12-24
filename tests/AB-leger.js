@@ -2,7 +2,7 @@
    accroche ; et la preuve que le mode Complet et les exports sonnent comme avant (comparaison avec une version git,
    HEAD par défaut, ZIK_REF pour une autre). node tests/AB-leger.js */
 'use strict';
-const http = require('http'), fs = require('fs'), path = require('path'), os = require('os');
+const http = require('http'), fs = require('fs'), path = require('path'), os = require('os'), vm = require('vm');
 const { execSync } = require('child_process');
 const { chromium, devices } = require('/opt/node-tools/node_modules/playwright');
 const ROOT = path.join(__dirname, '..'), REF = process.env.ZIK_REF || 'HEAD';
@@ -52,8 +52,13 @@ const HEAVY = `p => {
 const renders = page => page.evaluate(async HEAVY => {
   const base = Zik.state.create('house', 7), heavy = Zik.state.parse(Zik.state.serialize(base));
   eval(HEAVY)(heavy);
+  /* la mélodie jouée par un carré du synthé : le rack modulaire doit lui aussi exporter comme avant */
+  const carre = Zik.state.parse(Zik.state.serialize(base));
+  const coins = ['nappe', 'acide', 'cloche', 'pluck'].map(id => ({ ref: 'r:' + id, name: id, patch: Zik.modular.PRESETS.find(q => q.id === id).patch }));
+  carre.patches = [{ id: 'carre', name: 'Carré', patch: Zik.synthModel.square(coins) }];
+  carre.sound.lead = 'mod:carre';
   const engine = window.__eng, out = [];
-  for (const [p, o] of [[base, {}], [heavy, {}], [heavy, { stem: { track: 'chords' } }]]) {
+  for (const [p, o] of [[base, {}], [heavy, {}], [heavy, { stem: { track: 'chords' } }], [carre, { stem: { track: 'lead' } }]]) {
     const b = await engine.render(p, Object.assign({ mode: 'pattern', slot: 0, loops: 1, tail: 2, sampleRate: 44100 }, o));
     for (let c = 0; c < 2; c++) out.push(b.getChannelData(c));
   }
@@ -74,7 +79,48 @@ const gap = (a, b) => a.reduce((m, d, i) => {
 }, 0);
 const SAME = 1e-3;
 
+/* le rack du synthé seul, sans navigateur : temps de calcul, sommeil, réveil (fréquence du mode Léger) */
+function rack() {
+  const code = fs.readFileSync(path.join(ROOT, 'app/js/modular.js'), 'utf8'), SR = 32000;
+  let Rack;
+  const worklet = { sampleRate: SR, AudioWorkletProcessor: class { constructor() { this.port = {}; } }, registerProcessor: (n, c) => { Rack = c; } };
+  vm.runInNewContext(code, worklet);
+  const page = { window: {} };
+  vm.createContext(page);
+  for (const f of ['modular.js', 'synth-model.js']) vm.runInContext(fs.readFileSync(path.join(ROOT, 'app/js', f), 'utf8'), page);
+  const { modular, synthModel } = page.window.Zik;
+  const coins = ['nappe', 'acide', 'cloche', 'pluck'].map(id => ({ ref: id, name: id, patch: modular.PRESETS.find(q => q.id === id).patch }));
+  const square = JSON.stringify(synthModel.square(coins));
+  const make = light => {
+    const node = new Rack({ processorOptions: { patch: JSON.parse(square), light } });
+    const params = { pitch: [0], gate: [1], vel: [0.8], trig: [1] };
+    for (let i = 0; i < 8; i++) { params['k' + i] = [-1]; params['v' + i] = [0]; }
+    const out = [[new Float32Array(128), new Float32Array(128)]];
+    const run = seconds => {
+      let peak = 0;
+      const t = process.hrtime.bigint();
+      for (let i = 0; i < seconds * SR / 128; i++) {
+        node.process([], out, params);
+        for (const v of out[0][0]) peak = Math.max(peak, Math.abs(v));
+      }
+      return { peak, ms: Number(process.hrtime.bigint() - t) / 1e6 };
+    };
+    return { node, params, run };
+  };
+  const full = make(false), low = make(true);
+  full.run(1); low.run(1);                       // échauffement
+  const f = full.run(4), l = low.run(4);
+  check(f.ms / l.ms > 2.5 && l.peak > 0.05, 'carré en Léger : au moins 2,5 fois moins de calcul', { complet: Math.round(f.ms), leger: Math.round(l.ms) });
+  low.params.gate = full.params.gate = [0];
+  low.run(20); full.run(1);
+  check(low.node.asleep && !full.node.asleep && low.run(1).peak === 0, 'note finie : le rack s’endort (Léger seulement)');
+  low.params.gate = [1]; low.params.trig = [2];
+  check(low.run(2).peak > 0.05 && !low.node.asleep, 'et se réveille à la note suivante');
+}
+
 (async () => {
+  console.log('-- Rack du synthé');
+  rack();
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'zik-AB-'));
   execSync(`git archive ${REF} app | tar -x -C '${tmp}'`, { cwd: ROOT });
   const now = await serve(path.join(ROOT, 'app')), ref = await serve(path.join(tmp, 'app'));
@@ -114,6 +160,7 @@ const SAME = 1e-3;
   const a = await renders(before), b = await renders(after);
   const g = gap(a, b);
   check(g < SAME, 'export et piste séparée comme avant', { ecart: g });
+  check(b[6].some(v => Math.abs(v) > 0.01), 'et le carré du synthé s’y entend');
 
   console.log('-- Léger');
   const low = await open(now.url, 'leger');
@@ -140,6 +187,23 @@ const SAME = 1e-3;
     return info.settings['zik.qualite'];
   });
   check(saved === 'complet', 'dans la sauvegarde complète', saved);
+
+  console.log('-- synthé après un changement de qualité');
+  const synth = await open(now.url, 'leger');
+  await synth.click('#tablist [data-tab="synthe"]');
+  const tone = async () => {
+    await synth.click('.mo-hold');
+    const level = () => { if (!window.__an) return 0; const a = new Float32Array(2048); window.__an.getFloatTimeDomainData(a); const m = Math.max(...a.map(Math.abs)); return m > 0.01 && m; };
+    const peak = await synth.waitForFunction(level, null, { timeout: 30000 }).then(h => h.jsonValue(), () => 0);
+    await synth.click('.mo-hold');
+    return peak;
+  };
+  await synth.evaluate(() => { const f = AudioContext.prototype.createAnalyser; AudioContext.prototype.createAnalyser = function () { return (window.__an = f.call(this)); }; });
+  const first = await tone();
+  await synth.evaluate(() => { localStorage.setItem('zik.qualite', 'complet'); Zik.perf.apply(); });
+  await synth.waitForFunction(() => window.__eng.ctx && window.__eng.light === false && window.__eng.graph);
+  const second = await tone();
+  check(first > 0.01 && second > 0.01 && await synth.evaluate(() => window.__an.context === window.__eng.ctx), 'le synthé suit le nouveau son', [first, second]);
 
   console.log('-- Automatique');
   const phone = await open(now.url, null, devices['Pixel 5']);
