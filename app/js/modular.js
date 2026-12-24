@@ -457,6 +457,130 @@ function zikModularMain() {
       }
     };
 
+    /* ---- Mode Léger (téléphone, en direct seulement) : mêmes modules, calculs moins chers. Les réglages lents
+       (hauteur du filtre, chorus) sont recalculés toutes les 16 valeurs (R.ctl), pas de suréchantillonnage,
+       trois ondes au lieu de sept, réverbe à quatre retards. Complet et les exports ne passent jamais ici. ---- */
+    var soft = function (x) { return x > 3 ? 1 : x < -3 ? -1 : x * (27 + x * x) / (27 + 9 * x * x); };
+    var LIGHT = {};
+    LIGHT.osc = function () {
+      var v = this.v, inp = this.in;
+      var oct = (inp[0] ? inp[0].l : 0) + v[1] + v[2] / 12 + v[3] / 1200;
+      if (oct !== this.oct) { this.oct = oct; this.f = C4 * Math.pow(2, clamp(oct, -9, 7)); }
+      var shape = v[0] | 0, fm = inp[1] ? inp[1].l * v[6] * v[6] : 0;
+      var dt = this.f / SR, t = this.ph, y;
+      if (shape === 3) y = Math.sin(TAU * (t + fm * 1.6));
+      else {
+        if (fm) dt *= 1 + fm * 6;
+        var ad = Math.abs(dt); if (ad > 0.45) { ad = 0.45; dt = dt < 0 ? -0.45 : 0.45; }
+        if (ad < 1e-7) ad = 1e-7;
+        if (shape === 0) y = 2 * t - 1 - blep(t, ad);
+        else if (shape === 1) {
+          var pw = clamp(v[4] + (inp[2] ? inp[2].l * v[5] * 0.45 : 0), 0.05, 0.95);
+          var t2 = t - pw; if (t2 < 0) t2 += 1;
+          y = (t < pw ? 1 : -1) + blep(t, ad) - blep(t2, ad) - (2 * pw - 1);
+        } else y = 1 - 4 * Math.abs(t - 0.5);
+      }
+      t += dt; t -= Math.floor(t); this.ph = t;
+      this.o[0].l = this.o[0].r = y * v[7];
+    };
+    LIGHT.super = function (R) {
+      var v = this.v, oct = (this.in[0] ? this.in[0].l : 0) + v[0] + v[1] / 12;
+      if (oct !== this.oct) { this.oct = oct; this.f = C4 * Math.pow(2, clamp(oct, -9, 7)); }
+      var base = this.f / SR, det = v[2] * v[2] * 0.9 + v[2] * 0.1, mix = v[3], w = v[4], l = 0, r = 0;
+      for (var i = 0; i < 7; i += 3) {             // les deux extrêmes et le centre
+        var dt = Math.min(0.45, base * (1 + SUP[i] * det)), t = this.ph[i];
+        var y = 2 * t - 1 - blep(t, dt);
+        t += dt; if (t >= 1) t -= 1; this.ph[i] = t;
+        var g = i === 3 ? 1 - 0.45 * mix : 0.85 * mix;   // à peu près le niveau des sept ondes
+        var p = PAN[i] * w * 0.8;
+        l += y * g * (1 - p * 0.8); r += y * g * (1 + p * 0.8);
+      }
+      var k = Math.min(1, TAU * this.f * 0.5 / SR);
+      this.hl += (l - this.hl) * k; this.hr += (r - this.hr) * k;
+      var s = v[5] * 0.5;
+      this.o[0].l = (l - this.hl * 0.6) * s; this.o[0].r = (r - this.hr * 0.6) * s;
+    };
+    var ladder = function (f, x, G, g, k, mode) {
+      var G2 = G * G, S = (G2 * G * f.s1 + G2 * f.s2 + G * f.s3 + f.s4) / (1 + g);
+      var u = soft((x - k * S) / (1 + k * G2 * G2));
+      var v1 = (u - f.s1) * G, y1 = v1 + f.s1; f.s1 = y1 + v1;
+      var v2 = (y1 - f.s2) * G, y2 = v2 + f.s2; f.s2 = y2 + v2;
+      var v3 = (y2 - f.s3) * G, y3 = v3 + f.s3; f.s3 = y3 + v3;
+      var v4 = (y3 - f.s4) * G, y4 = v4 + f.s4; f.s4 = y4 + v4;
+      if (mode === 0) return y4;
+      if (mode === 1) return 4 * (y2 - 2 * y3 + y4);
+      return u - 4 * y1 + 6 * y2 - 4 * y3 + y4;
+    };
+    LIGHT.filtre = function (R) {
+      var v = this.v, inp = this.in, c = this.c || (this.c = new Float64Array(6));
+      if (R.ctl || !c[1]) {
+        var oct = (inp[1] ? inp[1].l * v[3] : 0) + (inp[2] ? inp[2].l * v[4] : 0) + (inp[3] ? inp[3].l * v[5] : 0);
+        var fc = clamp(v[1] * Math.pow(2, oct), 16, SR * 0.42);
+        var g = Math.tan(Math.PI * fc / SR), k = v[2] * 4.15, mode = v[0] | 0, drive = 0.6 + v[6] * v[6] * 5;
+        c[0] = g; c[1] = g / (1 + g); c[2] = k; c[3] = mode; c[4] = (mode === 0 ? 1 + k * 0.45 : 1) * drive * 0.8;
+        c[5] = 1.15 / Math.pow(drive, 0.7);
+      }
+      var a = inp[0] ? inp[0].l : 0;
+      this.o[0].l = ladder(this.fl, a * c[4] + (rnd() - 0.5) * 2e-5, c[1], c[0], c[2], c[3]) * c[5];
+      this.o[0].r = this.st ? ladder(this.fr, (inp[0] ? inp[0].r : 0) * c[4], c[1], c[0], c[2], c[3]) * c[5] : this.o[0].l;
+    };
+    var sat = function (s, x, gain, type) {
+      var y = type === 0 ? soft(x * gain + 0.18) - 0.178 : shape(x * gain, type);
+      s.dc += (y - s.dc) * 0.001; return y - s.dc;
+    };
+    LIGHT.disto = function (R) {
+      var v = this.v, type = v[0] | 0, i = this.in[0];
+      if (R.ctl || !this.gain) {
+        this.gain = 1 + v[1] * v[1] * (type === 2 ? 8 : 24);
+        this.make = v[2] / (type === 2 ? 1 : Math.pow(this.gain, 0.22));
+      }
+      this.o[0].l = sat(this.a, i ? i.l : 0, this.gain, type) * this.make;
+      this.o[0].r = this.st ? sat(this.b, i ? i.r : 0, this.gain, type) * this.make : this.o[0].l;
+    };
+    LIGHT.chorus = function (R) {
+      var v = this.v, i = this.in[0], l = i ? i.l : 0, r = i ? i.r : 0, k;
+      var at = this.at || (this.at = new Float64Array(4)), by = this.by || (this.by = new Float64Array(4));
+      this.a.write(l); this.b.write(r);
+      if (R.ctl || !at[0]) {
+        this.ph += v[0] * 16 / SR; if (this.ph >= 1) this.ph -= 1;
+        var d = v[1] * 0.0042 * SR, base = 0.011 * SR, p = TAU * this.ph;
+        for (k = 0; k < 4; k++) {
+          var to = base * (k & 1 ? 1.5 : 1) + d * Math.sin(p + (k === 0 ? 0 : k === 1 ? 2.1 : k === 2 ? Math.PI : 5.2));
+          if (!at[k]) at[k] = to;
+          by[k] = (to - at[k]) / 16;
+        }
+      }
+      for (k = 0; k < 4; k++) at[k] += by[k];
+      var wl = (this.a.read(at[0]) + this.a.read(at[1])) * 0.6, wr = (this.b.read(at[2]) + this.b.read(at[3])) * 0.6, m = v[2];
+      this.o[0].l = l * (1 - m * 0.5) + wl * m; this.o[0].r = r * (1 - m * 0.5) + wr * m;
+    };
+    LIGHT.reverbe = function (R) {
+      var v = this.v, i = this.in[0], l = i ? i.l : 0, r = i ? i.r : 0, k, x = this.x;
+      if (Math.abs(v[0] - this.size) > 0.001) {
+        this.size = v[0];
+        var t60 = 0.35 * Math.pow(26, v[0]);
+        for (k = 0; k < 8; k++) this.g[k] = Math.pow(10, -3 * this.len[k] / SR / t60);
+      }
+      var inx = (l + r) * 0.5;
+      this.hp += (inx - this.hp) * 0.025; inx -= this.hp;
+      for (k = 0; k < 2; k++) {
+        var a = this.ap[k], d = a.b[a.i], y = d - 0.62 * inx;
+        a.b[a.i] = inx + 0.62 * y; if (++a.i >= a.b.length) a.i = 0; inx = y;
+      }
+      var damp = 1 - v[1] * 0.82;
+      for (k = 0; k < 4; k++) {
+        var line = this.lines[k * 2 + 1], q = line.w - this.len[k * 2 + 1]; if (q < 0) q += line.n;
+        this.lp[k] += (line.b[q] - this.lp[k]) * damp; x[k] = this.lp[k] * this.g[k * 2 + 1];
+      }
+      var s0 = x[0] + x[1], s1 = x[0] - x[1], s2 = x[2] + x[3], s3 = x[2] - x[3], f = inx * 0.707;
+      this.lines[1].write((s0 + s2) * 0.5 + f); this.lines[3].write((s1 + s3) * 0.5 - f);
+      this.lines[5].write((s0 - s2) * 0.5 + f); this.lines[7].write((s1 - s3) * 0.5 - f);
+      var m = v[2], outL = (x[0] - x[2]) * 0.65, outR = (x[1] - x[3]) * 0.65;
+      this.o[0].l = l * (1 - m * 0.6) + outL * m * 0.9; this.o[0].r = r * (1 - m * 0.6) + outR * m * 0.9;
+    };
+    /* ceux-là ne font que du son : on peut les arrêter dans un coin du carré qu'on n'entend pas */
+    var SOUND = { osc: 1, super: 1, bruit: 1, filtre: 1, vca: 1, mix: 1, anneau: 1, disto: 1, chorus: 1, delai: 1, reverbe: 1 };
+
     IMPL.sortie = {
       tick: function (R) {
         var i = this.in[0], g = this.v[0] / 0.8;
@@ -466,6 +590,8 @@ function zikModularMain() {
 
     /* ---- Le rack : construit le graphe et le fait tourner ---- */
     var NAMES = ['pitch', 'gate', 'vel', 'trig'], SLOTS = 8;
+    var KNAMES = [], VNAMES = [];
+    for (var sl = 0; sl < SLOTS; sl++) { KNAMES.push('k' + sl); VNAMES.push('v' + sl); }
 
     class MoRack extends AudioWorkletProcessor {
       static get parameterDescriptors() {
@@ -480,13 +606,16 @@ function zikModularMain() {
         super();
         var o = opts.processorOptions || {};
         seed = 0x2f6e2b1 | 0;
-        this.R = { pitch: 0, gate: 0, vel: 0.8, trig: 0, bpm: o.bpm || 120, outL: 0, outR: 0 };
+        this.R = { pitch: 0, gate: 0, vel: 0.8, trig: 0, bpm: o.bpm || 120, outL: 0, outR: 0, ctl: false };
+        this.light = !!o.light; this.quiet = 0; this.asleep = false;
+        this.sr = sampleRate; this.kpl = 0; this.pl = 0; this.pr = 0;
         this.byId = new Map(); this.mods = []; this.fbs = [];
         this.fade = 1; this.pending = null; this.alive = true;
         this.dcl = [0, 0]; this.dcr = [0, 0]; this.lim = 1; this.seen = [];
         this.build(o.patch || { modules: [], cables: [] });
         this.port.onmessage = (e) => {
           var m = e.data;
+          this.asleep = false; this.quiet = 0;
           if (m.type === 'patch') this.change(m.patch);
           else if (m.type === 'param') this.set(m.id, m.param, m.value);
           else if (m.type === 'bpm') this.R.bpm = m.bpm;
@@ -517,6 +646,12 @@ function zikModularMain() {
       }
       build(patch) {
         var old = this.byId, byId = new Map(), list = [];
+        if (this.light) {
+          // un carré fait tourner quatre sons à la fois : en Léger il est calculé à demi-fréquence (aigus jusqu'à 7 kHz)
+          var sr = patch.modules.some(function (m) { return m.id === 'carre' && m.type === 'mix'; }) ? sampleRate / 2 : sampleRate;
+          if (sr !== this.sr) { this.sr = sr; old = new Map(); }
+          SR = this.sr; this.kpl = 1 - Math.pow(1 - smoothK(0.012), 16);
+        }
         this.sig = this.signature(patch);
         if (patch.bpm) this.R.bpm = patch.bpm;
         patch.modules.forEach(function (m) {
@@ -572,16 +707,27 @@ function zikModularMain() {
           if (m.srcs.some(function (c) { return c.a.st; })) m.st = true;
         });
         this.byId = byId; this.mods = order; this.list = list; this.fbs = fbs;
+        if (this.light) {
+          var carre = byId.get('carre');
+          this.carre = carre && carre.type === 'mix' ? carre : null;
+          this.seq = list.some(function (m) { return m.type === 'seq'; });
+          order.forEach(function (m) {
+            m.tick = LIGHT[m.type] || IMPL[m.type].tick;
+            var c = /^c([1-4])-/.exec(m.id);
+            m.corner = c && SOUND[m.type] ? +c[1] - 1 : -1;
+          });
+        }
       }
       process(inputs, outputs, params) {
         if (!this.alive) return false;
         var out = outputs[0], L = out[0], Rr = out[1] || out[0], R = this.R, n = L.length, i, m, k;
         for (i = 0; i < SLOTS; i++) {                // automations planifiées (setParam avec une date)
-          var key = params['k' + i][0], val = params['v' + i][0];
+          var key = params[KNAMES[i]][0], val = params[VNAMES[i]][0];
           if (key >= 0) {
             var s = this.seen[i];
             if (!s || s[0] !== key || s[1] !== val) {
               this.seen[i] = [key, val];
+              this.asleep = false; this.quiet = 0;
               var mm = this.list[Math.floor(key / 64)];
               if (mm) { var pd = mm.def.params[key % 64]; if (pd) this.set(mm.id, pd.id, val); }
             }
@@ -589,18 +735,35 @@ function zikModularMain() {
         }
         if (this.pending && this.fade <= 0) { this.build(this.pending); this.pending = null; }
         var pi = params.pitch, ga = params.gate, ve = params.vel, tr = params.trig;
+        var light = this.light;
+        if (light) {                                 // plus de note et plus d'écho : le rack dort
+          var on = ga[ga.length - 1] > 0.5 || ga[0] > 0.5;
+          if (on) { this.asleep = false; this.quiet = 0; }
+          if (this.asleep) { L.fill(0); Rr.fill(0); return true; }
+        }
+        SR = this.sr;                                // chaque rack a sa fréquence de calcul
+        var half = SR < sampleRate ? 2 : 1;
+        if (half === 2) n >>= 1;
         var fadeDown = 1 / (0.005 * SR), fadeUp = 1 / (0.015 * SR), rel = smoothK(0.12);
+        var kp = light ? this.kpl : KP, loud = 0;
         for (var j = 0; j < n; j++) {
-          R.pitch = pi.length > 1 ? pi[j] : pi[0]; R.gate = ga.length > 1 ? ga[j] : ga[0];
-          R.vel = ve.length > 1 ? ve[j] : ve[0]; R.trig = tr.length > 1 ? tr[j] : tr[0];
+          var at = j * half;
+          R.pitch = pi.length > 1 ? pi[at] : pi[0]; R.gate = ga.length > 1 ? ga[at] : ga[0];
+          R.vel = ve.length > 1 ? ve[at] : ve[0]; R.trig = tr.length > 1 ? tr[at] : tr[0];
           R.outL = 0; R.outR = 0;
           var fbs = this.fbs;
           for (i = 0; i < fbs.length; i++) { var px = fbs[i]; px.l = tanh(px.src.l); px.r = tanh(px.src.mod.st ? px.src.r : px.src.l); }
-          var mods = this.mods;
+          var mods = this.mods, smooth = !light || (j & 15) === 0, mute = 0;
+          R.ctl = smooth;
+          if (light && this.carre) {                 // coins qu'on n'entend pas : leur son n'est pas calculé
+            var cv = this.carre.v, ct = this.carre.t;
+            for (k = 0; k < 4; k++) if (cv[k] < 0.02 && ct[k] < 0.02) mute |= 1 << k;
+          }
           for (i = 0; i < mods.length; i++) {
             m = mods[i];
             var v = m.v, t = m.t;
-            for (k = 0; k < v.length; k++) if (v[k] !== t[k]) { v[k] += (t[k] - v[k]) * KP; if (Math.abs(t[k] - v[k]) < 1e-6) v[k] = t[k]; }
+            if (smooth) for (k = 0; k < v.length; k++) if (v[k] !== t[k]) { v[k] += (t[k] - v[k]) * kp; if (Math.abs(t[k] - v[k]) < 1e-6) v[k] = t[k]; }
+            if (mute && m.corner >= 0 && mute & (1 << m.corner)) { var z = m.o[0]; z.l = z.r = 0; continue; }
             m.tick(R);
             var os = m.o;
             for (k = 0; k < os.length; k++) {
@@ -624,7 +787,17 @@ function zikModularMain() {
           if (hr > 0.75) hr = 0.75 + 0.14 * tanh((hr - 0.75) / 0.14); else if (hr < -0.75) hr = -0.75 + 0.14 * tanh((hr + 0.75) / 0.14);
           if (this.pending) this.fade = Math.max(0, this.fade - fadeDown);
           else if (this.fade < 1) this.fade = Math.min(1, this.fade + fadeUp);
-          L[j] = hl * this.fade; Rr[j] = hr * this.fade;
+          hl *= this.fade; hr *= this.fade;
+          if (half === 1) { L[j] = hl; Rr[j] = hr; }
+          else {
+            L[at] = (this.pl + hl) * 0.5; Rr[at] = (this.pr + hr) * 0.5; L[at + 1] = hl; Rr[at + 1] = hr;
+            this.pl = hl; this.pr = hr;
+          }
+          if (light && (hl > 1e-4 || hl < -1e-4 || hr > 1e-4 || hr < -1e-4)) loud = 1;
+        }
+        if (light) {
+          if (loud || this.pending || this.seq || R.gate > 0.5) this.quiet = 0;
+          else if ((this.quiet += n) > 2 * SR) this.asleep = true;
         }
         return true;
       }
@@ -817,7 +990,7 @@ function zikModularMain() {
     var current = JSON.parse(JSON.stringify(patchIn || defaultPatch()));
     var node = new AudioWorkletNode(ctx, 'mo-rack', {
       numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2],
-      processorOptions: { patch: current, bpm: (opts && opts.bpm) || current.bpm || 120 }
+      processorOptions: { patch: current, bpm: (opts && opts.bpm) || current.bpm || 120, light: !!(opts && opts.light) }
     });
     var output = ctx.createGain();
     node.connect(output);
