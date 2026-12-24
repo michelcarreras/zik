@@ -266,12 +266,15 @@ try {
     && await attendre(() => page.evaluate(() => Zik.vst.pret('t1') && Zik.vst.pret('fx:t1')), 90000));
   await fermerDialogue();
   await pause(1500);
+  /* charger un VST reconstruit le son, ce qui arrête la lecture */
+  await jouer();
   const avecVst = await niveau();
   verifier('le son de la piste en plus passe par ses VST', avecVst > 0.01, avecVst.toFixed(3));
   await solo(null); await taire();
   await page.click('.z-bande[data-piste="t1"] .z-nom');
   await page.setViewportSize({ width: 1500, height: 1000 });
   await jouer(); await pause(1500);
+  await page.evaluate(() => document.querySelector('.z-haut').scrollIntoView());
   await page.screenshot({ path: path.join(sortie, 'etape4.png') });
   await taire();
 
