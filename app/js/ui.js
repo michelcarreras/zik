@@ -1706,7 +1706,9 @@ function buildExport() {
   const bar = h('progress', { max: 1, value: 0, hidden: true });
   const msg = h('p', { class: 'lbl', id: 'expmsg', role: 'status' });
   const wav = btn('Audio WAV', { id: 'expwav', onclick: async () => {
-    wav.disabled = true; bar.hidden = false; bar.value = 0;
+    wav.disabled = true; bar.hidden = false;
+    /* sans rendu découpé (Firefox), l'avancement n'est pas connu : barre animée plutôt que figée à zéro */
+    if (window.OfflineAudioContext && OfflineAudioContext.prototype.suspend) bar.value = 0; else bar.removeAttribute('value');
     try {
       await ensureAudio();
       msg.textContent = 'Calcul du fichier audio';

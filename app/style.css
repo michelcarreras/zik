@@ -85,7 +85,7 @@ html:not(.avance) :is(#tabbtn-code,[data-view="cables"],.adv-only){display:none!
 html.avance .simple-only{display:none!important}
 html:not(.avance) #importbtn{top:calc(var(--toph,49px) + 268px)}
 #scale{width:104px}
-.num{width:54px}
+.num{width:54px;-moz-appearance:textfield}   /* Firefox : sinon les flèches, toujours affichées, cachent le dernier chiffre */
 #swing{width:64px}
 #swingv{width:34px;font-size:12px}
 .play{min-width:86px;min-height:32px;font-size:13px}

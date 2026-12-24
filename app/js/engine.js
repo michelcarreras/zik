@@ -1588,7 +1588,9 @@ class Engine {
       const src = ctx.createBufferSource(); src.buffer = b;
       src.connect(graph.strip[tr].input); src.start(0);
     }));
-    const chunk = Math.round(0.75 * sr / 128) * 128 / sr, total = ctx.length / sr;
+    const total = ctx.length / sr;
+    /* Firefox ne sait pas suspendre un rendu hors ligne : tout y est programmé avant de le lancer (même son) */
+    const chunk = typeof ctx.suspend === 'function' ? Math.round(0.75 * sr / 128) * 128 / sr : total;
     let failure = null, full;
     try {
       if (ext) await ext.prepare(ctx, graph.external('strudel'));

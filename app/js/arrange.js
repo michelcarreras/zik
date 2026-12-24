@@ -303,7 +303,7 @@ Zik.arrange = function (api) {
     R.blocks.textContent = '';
     p.chain.forEach((pi, i) => {
       const w = p.patterns[pi].bars;
-      R.blocks.append(h('button', { type: 'button', role: 'option', class: 'arr-block', draggable: 'true', 'data-i': i, 'data-p': pi,
+      R.blocks.append(h('div', { role: 'option', class: 'arr-block', draggable: 'true', 'data-i': i, 'data-p': pi,
         'aria-selected': String(i >= a && i <= z), tabindex: i === focus ? '0' : '-1', style: 'width:' + w * ppb + 'px',
         'aria-label': 'Bloc ' + (i + 1) + ' sur ' + n + ', motif ' + label(pi) + ', ' + w + ' mesure(s), à la mesure ' + (s[i] + 1),
         title: 'Motif ' + label(pi) + ', ' + w + ' mesure(s)' }, h('b', { text: L[pi] }), p.patterns[pi].name ? h('span', { text: p.patterns[pi].name }) : null));

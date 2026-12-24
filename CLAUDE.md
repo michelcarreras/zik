@@ -57,6 +57,9 @@ Ailleurs : `app/style.css`, `app/themes.css` (thèmes de couleur, variables seul
 - Sécurité (fichiers piégés, serveur, formulaire) : `W-securite.js`.
 - Sons : `A-check.py` (acoustiques), `B-check.py` (électroniques), `J-packs.py` (après `tools/pack.py`). Hébergement en iframe et CSP : `I-sandbox.js`.
 
+- Vrais navigateurs, parcours complet (après `tools/pack.py`) : `X-navigateurs.js chromium|firefox|webkit` (préparation en tête du fichier). Ordinateur modeste, mesures : `X-modeste.js`.
+- Firefox ne sait pas suspendre un rendu hors ligne ni glisser un bouton : ne pas compter sur l’un ni l’autre.
+
 Dans les essais d'interface, attendre un élément ou un focus posé en différé (`waitFor`) au lieu de le compter aussitôt.
 
 ## Mise en ligne

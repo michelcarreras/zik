@@ -31,6 +31,12 @@ Deny from all
 <IfModule mod_mime.c>
 AddType font/woff2 .woff2
 </IfModule>
+# Textes compressés à l'envoi (chargement environ deux fois plus léger) ; les sons et les polices restent tels quels
+<IfModule mod_deflate.c>
+<IfModule mod_filter.c>
+AddOutputFilterByType DEFLATE text/html text/css text/plain text/javascript application/javascript application/json
+</IfModule>
+</IfModule>
 <IfModule mod_headers.c>
 <FilesMatch "\.(html|js|css|json)$">
 Header set Cache-Control "no-cache"
