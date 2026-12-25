@@ -158,13 +158,12 @@ function wavFile() {
   check(await page.evaluate(() => Zik.app.engine.playing), 'lecture');
   check(await page.locator('.cell.ph').count() > 0, 'tête de lecture');
   await page.screenshot({ path: '/tmp/E-shots/lecture.png' });
-  await page.click('#kbdmode');
-  await page.click('#rec');
+  await page.click('#rec');                                // prise : le clavier de l'ordinateur s'active seul
+  await page.waitForFunction(() => Zik.app.engine.heardStep() >= 0);
   await page.keyboard.down('a'); await page.waitForTimeout(300); await page.keyboard.up('a');
   await page.waitForTimeout(100);
   check(await P('p.patterns[0].chords.filter(Boolean).length') >= 1, 'jeu au clavier avec enregistrement');
-  await page.click('#rec'); await page.click('#kbdmode');
-  await page.click('#play');
+  await page.click('#rec'); await page.click('#takekeep');
   await page.keyboard.press('Space'); await page.waitForTimeout(200);
   check(await page.evaluate(() => Zik.app.engine.playing), 'espace lance la lecture');
   await page.keyboard.press('Space');

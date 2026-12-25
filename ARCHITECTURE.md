@@ -262,7 +262,8 @@ Analyseur maison (RIFF, phdr à shdr), tout est borné. Repris : notes et forces
 - `engine.play({mode, slot, bar, countIn})`, `engine.countingIn()`, `engine.metronome = {on, vol}` (clics en direct seulement, branchés après le limiteur), `engine.dropSlot(i)`.
 - `engine.render(p, {stem:{track?, voice?}})` : sans `zik-master` ni saturation générale ; `track` isole une piste (les autres restent calculées pour la pompe et les tirages), `voice` une voix de batterie.
 - `Zik.export.stems(engine, p, {mode, slot, loops, voices, exact, tail})` -> `{stems:[{name, buffer}], gain}` (gain commun : ni piste ni somme au-dessus de -1 dBFS) ; `foldTail(buffer, n)` (boucle exacte) ; `zip([{name, data}])`.
-- Interface : `app/js/arrange.js` (`Zik.arrange`, frise et courbes), `app/arrange.css` ; métronome et décompte : `localStorage` `zik.metro`.
+- Interface : `app/js/arrange.js` (`Zik.arrange`, frise et courbes), `app/arrange.css` ; métronome : `localStorage` `zik.metro`.
+- Prise au piano (`ui.js`) : `engine.heardStep()` (doubles croches entendues depuis le premier pas, négatif au décompte) ; `history.commit(.., { take })` regroupe les écritures en une entrée, `history.squash` la clôt, `history.guard` la fait garder avant tout autre changement du motif.
 - Limites : la somme des pistes par voix diffère du mixage (compression et saturation du bus batterie, non linéaires) ; la saturation générale, la compression et le limiteur ne sont pas dans les pistes ; Strudel non plus.
 - Essai : `tests/R-song.js` (référence du son d'un projet d'avant : `tests/fixtures/`).
 

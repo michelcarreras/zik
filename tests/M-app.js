@@ -174,8 +174,7 @@ function hooks(refuse) {
   await page.evaluate(() => __plug(true));
   // enregistrement
   await page.click('#rec');
-  await page.waitForFunction(() => __eng.playing);
-  await page.waitForTimeout(150);
+  await page.waitForFunction(() => __eng.heardStep() >= 0);
   await page.evaluate(() => { __midi(0x90, 40, 64); });
   await page.waitForTimeout(200);
   await page.evaluate(() => { __midi(0x80, 40, 0); });
@@ -185,7 +184,7 @@ function hooks(refuse) {
   p = await project(page);
   ok(p.patterns[0].bass.some(e => e && e.n === 40 && Math.abs(e.v - 0.5) < 0.02), 'enregistrement d’une note, avec sa force');
   ok(p.patterns[0].drums.clap.some(Boolean), 'enregistrement d’un pad de batterie');
-  await page.click('#rec'); await page.click('#play');
+  await page.click('#rec'); await page.click('#takekeep');
   // association d'un bouton
   await page.click('#settings'); await page.click('#set-tab-son'); await page.click('#midilearn');
   const knob = page.locator('#view-groovebox .ch[data-ch="bass"] .knob').filter({ hasText: 'Réverbe' });

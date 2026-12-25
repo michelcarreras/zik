@@ -181,7 +181,7 @@ engine = newEngine();
 const ui = {
   tab: 'groovebox', slot: 0, bar: 0, view: 1, box: null, cells: null, follow: true, mode: 'pattern', track: 'bass', chromatic: false,
   sel: null, chordType: 'triad', allKnobs: false, sliceNum: 0, clip: null,
-  gview: 'tout', kbd: false, rec: false, quant: 1, oct: { bass: 2, chords: 4, lead: 5 }, solo: null, expSource: 'pattern', loops: 2, kbps: 192
+  gview: 'tout', kbd: false, loopTake: false, oct: { bass: 2, chords: 4, lead: 5 }, solo: null, expSource: 'pattern', loops: 2, kbps: 192
 };
 try {
   const saved = JSON.parse(store.get('zik.ui') || '{}');
@@ -386,19 +386,18 @@ async function setVoiceFile(voice, file) {
 
 /* ---------- Transport ---------- */
 const playing = () => !!(engine && engine.playing);
-/* métronome et décompte : réglages de l'appareil, pas du morceau */
-const metro = { on: false, vol: 0.6, countIn: false };
+/* métronome : réglage de l'appareil, pas du morceau */
+const metro = { on: false, vol: 0.6 };
 try { Object.assign(metro, JSON.parse(store.get('zik.metro') || '{}')); } catch (e) { /* valeurs par défaut */ }
 function applyMetro() {
-  if (engine && engine.metronome) Object.assign(engine.metronome, { on: metro.on, vol: metro.vol });
-  pressed($('#metro'), metro.on);
+  const on = metro.on || !!(prise && prise.click);          // une prise met le métronome en route
+  if (engine && engine.metronome) Object.assign(engine.metronome, { on, vol: metro.vol });
+  pressed($('#metro'), on);
   $('#metrovol').value = metro.vol;
-  $('#countin').checked = metro.countIn;
 }
 function setMetro(change) { Object.assign(metro, change); store.set('zik.metro', JSON.stringify(metro)); applyMetro(); }
-const wantsCountIn = () => metro.countIn && (ui.rec || !!ui.padRec);
-/* vrai pendant le décompte, sauf dans le dernier demi-pas (un coup joué juste avant le 1 compte) */
-const tooEarly = () => !!(engine && engine.countingIn && engine.countingIn() > 30 / P().bpm / 4);
+/* « Enregistrer les pads » de la découpe : une mesure de décompte quand le métronome est en route */
+const wantsCountIn = () => metro.on && !!ui.padRec;
 function playFrom(bar) {
   wantPlay = true;
   if (ui.mode !== 'song') { ui.mode = 'song'; saveUi(); renderTransport(); }
@@ -423,6 +422,7 @@ function play() {
 }
 function stop() {
   wantPlay = false; auditionKit = null;
+  priseStopRec();                       // avant le moteur : il donne encore l'instant des notes tenues
   if (engine && engine.playing) engine.stop();
   recStop();
   endHeldNotes();
@@ -430,6 +430,7 @@ function stop() {
 }
 const togglePlay = () => playing() || wantPlay ? stop() : play();
 function setMode(m) {
+  if (prise) priseKeep();
   ui.mode = m; saveUi();
   if (playing()) { engine.stop(); engine.play({ mode: m, slot: ui.slot }); }
   renderTransport();
@@ -451,12 +452,13 @@ function renderFollow() {
   R.refollow.hidden = ui.follow;
 }
 function setSlot(i) {
+  if (prise && i !== prise.slot) priseKeep();
   ui.slot = i; ui.bar = 0; ui.sel = null; ui.box = null; saveUi();
   if (playing() && ui.mode === 'pattern') engine.queueSlot(i);
   render();
 }
 
-let loopOn = false, lastPos = null, stepStamp = 0;
+let loopOn = false, lastPos = null;
 function startLoop() {
   if (loopOn) return;
   loopOn = true;
@@ -509,7 +511,6 @@ function showPosition(pos) {
   const step = Math.floor(pos.step), slot = pos.slot, key = slot + ':' + step + ':' + pos.chainIndex;
   if (lastPos && lastPos.key === key) return;
   lastPos = { key, slot, step, chainIndex: pos.chainIndex };
-  stepStamp = performance.now();
   if (ui.follow) {
     const bar = Math.floor(step / 16);
     if (ui.mode === 'song' && slot !== ui.slot) { ui.slot = slot; ui.bar = bar; ui.sel = null; render(); }
@@ -617,6 +618,7 @@ function markGView() {
 function setGView(id) {
   if (id === ui.gview) return;
   releaseHolds();
+  if (prise && id !== 'tout' && id !== 'melodie') priseKeep();
   ui.gview = id; saveUi(); markGView();
   /* rien de caché ne garde le focus, la sélection ou des notes tenues */
   const a = document.activeElement;
@@ -736,7 +738,7 @@ function buildGroovebox(root) {
   VOICES.forEach((v, r) => {
     const steps = stepsBox();
     R.cells[v] = [];
-    const name = btn(VNAME[v], { class: 'btn name', title: 'Écouter', onpointerdown: e => { if (e.button === 0) hit(v); }, onclick: e => { if (e.detail === 0) hit(v); } });
+    const name = btn(VNAME[v], { class: 'btn name', title: 'Écouter', onpointerdown: e => { if (e.button === 0) padHit(v); }, onclick: e => { if (e.detail === 0) padHit(v); } });
     const mute = btn('M', { class: 'btn mini mute', title: 'Couper', 'aria-label': 'Couper ' + VNAME[v], onclick: () => { ui.solo = null; commit('Couper une voix', p => { p.voices[v].mute = !p.voices[v].mute; }); } });
     const solo = btn('S', { class: 'btn mini solo', title: 'Seule', 'aria-label': 'Écouter seule : ' + VNAME[v], onclick: () => soloVoice(v) });
     const vol = h('input', { type: 'range', min: 0, max: 1.5, step: 0.01, 'aria-label': 'Volume ' + VNAME[v],
@@ -1166,6 +1168,8 @@ function soloVoice(v) {
   commit('Écouter une voix seule', p => { VOICES.forEach(x => { p.voices[x].mute = x !== v; }); });
 }
 const hit = (v, vel) => withAudio(() => engine.trigger(v, vel || 0.85));
+/* nom d'une voix (et pads du téléphone) : écouté, et noté si une prise est en cours */
+function padHit(v) { hit(v); priseHit(v, 0.8); }
 
 function sliceEvents(box) {
   const set = (c, val) => (unfollow(), commit('Tranches', p => {
@@ -1485,7 +1489,7 @@ const notesOf = ev => ev ? (Array.isArray(ev.n) ? ev.n : [ev.n]) : [];
 const trackArr = () => P().patterns[ui.slot][ui.track];
 
 function buildMelodic() {
-  R.trackBtns = TRACKS.map(t => btn(TNAME[t], { 'data-track': t, onclick: () => { endHeldNotes(); ui.track = t; ui.sel = null; saveUi(); render(); scrollRoll(); } }));
+  R.trackBtns = TRACKS.map(t => btn(TNAME[t], { 'data-track': t, onclick: () => { if (prise && t !== ui.track) priseKeep(); endHeldNotes(); ui.track = t; ui.sel = null; saveUi(); render(); scrollRoll(); } }));
   R.chromatic = h('input', { type: 'checkbox', id: 'chroma', onchange: () => { ui.chromatic = R.chromatic.checked; saveUi(); renderRoll(true); scrollRoll(); } });
   R.chordType = h('select', { class: 'select', 'aria-label': 'Type d\u2019accord posé au clic', onchange: () => { ui.chordType = R.chordType.value; } });
   for (const k in CHORDS) R.chordType.append(opt(k, CHORDS[k][0]));
@@ -1497,8 +1501,8 @@ function buildMelodic() {
   for (let c = 0; c < 16; c++) R.velo.append(h('i', null, h('b')));
   R.insp = h('div', { class: 'row insp' });
   R.kbdBtn = btn('Clavier de l\u2019ordinateur', { id: 'kbdmode', onclick: () => { ui.kbd = !ui.kbd; if (!ui.kbd) endHeldNotes(); renderRecBar(); renderKeyboard(true); toast(ui.kbd ? 'Jouez avec les rangées du milieu et du haut. Octave : les deux premières touches du bas.' : 'Clavier de l\u2019ordinateur coupé.'); } });
-  R.recBtn = btn('Enregistrer', { id: 'rec', title: 'Écrit dans la grille les notes jouées pendant la lecture', onclick: () => { ui.rec = !ui.rec; renderRecBar(); if (ui.rec && !playing()) play(); } });
-  R.quant = h('select', { class: 'select', 'aria-label': 'Calage de l\u2019enregistrement', onchange: () => { ui.quant = +R.quant.value; } }, opt(1, '1/16'), opt(2, '1/8'), opt(4, '1/4'));
+  R.recBtn = btn('● Enregistrer', { id: 'rec', title: 'Une mesure de décompte, puis ce que vous jouez s\u2019écrit dans le motif', onclick: priseButton });
+  R.loopBox = h('input', { type: 'checkbox', id: 'takeloop', onchange: () => { ui.loopTake = R.loopBox.checked; } });
   R.octLbl = h('span', { class: 'mono' });
   R.kbd = h('div', { class: 'kbd', 'aria-label': 'Clavier' });
   const oct = d => { endHeldNotes(); ui.oct[ui.track] = clamp(ui.oct[ui.track] + d, 1, 6); renderKeyboard(true); };
@@ -1511,8 +1515,9 @@ function buildMelodic() {
     h('p', { class: 'drop-note', id: 'rollhint', text: Zik.touch() ? 'Touchez une note pour la choisir. Glissez-la pour la déplacer, ou tirez son bord droit pour l\u2019allonger. Touchez-la deux fois pour l\u2019effacer.' : 'Clic : choisir une note. Glisser : la déplacer, ou tirer son bord droit pour l\u2019allonger. Double-clic, clic droit ou Suppr : l\u2019effacer.' }),
     h('div', { class: 'velo' }, h('span', { text: 'Force' }), R.velo),
     R.insp,
-    h('div', { class: 'row' }, R.kbdBtn, R.recBtn, h('span', { class: 'lbl', text: 'Calage' }), R.quant, h('span', { class: 'grow' }),
-      btn('Octave -', { onclick: () => oct(-1) }), R.octLbl, btn('Octave +', { onclick: () => oct(1) })),
+    h('div', { class: 'row rec-row' }, R.recBtn, h('label', { class: 'check', title: 'La prise continue à chaque tour : on ajoute des notes, jusqu\u2019à Arrêter' }, R.loopBox, 'En boucle'), R.kbdBtn, h('span', { class: 'grow' }),
+      h('span', { class: 'oct-grp' }, btn('Octave -', { onclick: () => oct(-1) }), R.octLbl, btn('Octave +', { onclick: () => oct(1) }))),
+    buildPriseBar(),
     R.kbd);
   melo.addEventListener('pointerdown', e => { ui.zone = 'melo'; if (e.target.closest('#lane, .velo .bars')) unfollow(); }, true);
   melo.addEventListener('focusin', () => { ui.zone = 'melo'; });
@@ -1800,9 +1805,10 @@ const held = new Map(); /* identifiant de geste ou de touche -> note tenue */
 const baseNote = () => 12 * (ui.oct[ui.track] + 1);
 function noteStart(id, midi, vel, track) {
   if (held.has(id)) return;
-  const t = track || ui.track, rec = ui.rec && playing() && !tooEarly();
-  const n = { t, midi, at: performance.now(), vel: vel || null };
-  if (rec) n.step = nowStep();
+  const t = track || ui.track;
+  const n = { t, midi, vel: vel || null };
+  const at = priseNow();
+  if (at != null) { n.take = prise.id; n.s = at; }
   held.set(id, n);
   lightKey(midi, true);
   withAudio(() => { if (held.get(id) === n) engine.noteOn(t, midi, n.vel || 0.85); });
@@ -1814,36 +1820,13 @@ function noteEnd(id) {
   /* la même note reste tenue ailleurs (autre clavier) : elle continue de sonner */
   const still = Array.from(held.values()).some(o => o.t === n.t && o.midi === n.midi);
   if (audioReady && !still) engine.noteOff(n.t, n.midi);
-  if (n.step != null) record(n);
+  if (n.s != null) priseNote(n);
 }
 function endHeldNotes() { for (const id of Array.from(held.keys())) noteEnd(id); }
-const stepMs = () => 60000 / P().bpm / 4;
-function nowStep() {
-  const pos = engine.position();
-  if (engine.countingIn && engine.countingIn() > 0) return { slot: pos.slot, step: 0 };
-  const frac = pos.step % 1 || clamp((performance.now() - stepStamp) / stepMs(), 0, 0.99);
-  return { slot: pos.slot, step: Math.floor(pos.step) + frac };
-}
-function record(n) {
-  const slot = n.step.slot, q = ui.quant;
-  const total = P().patterns[slot].bars * 16;
-  const step = (Math.round(n.step.step / q) * q) % total;
-  const len = Math.max(q, Math.round((performance.now() - n.at) / stepMs() / q) * q);
-  commit('Enregistrer une note', p => {
-    const arr = p.patterns[slot][n.t], cur = arr[step];
-    const l = Math.min(len, total - step), v = n.vel ? Math.round(n.vel * 100) / 100 : 0.8;
-    if (!cur) St.set(p.patterns[slot], n.t, step, null);
-    if (n.t === 'chords') {
-      if (cur) cur.n = Array.from(new Set([...cur.n, n.midi])).sort((a, b) => a - b);
-      else placeEvent(arr, step, { n: [n.midi], v, len: l });
-    } else placeEvent(arr, step, Object.assign({ n: n.midi, v, len: l }, n.t === 'bass' ? { slide: false } : {}));
-  });
-}
 function lightKey(midi, on) { const k = R.built && $('[data-midi="' + midi + '"]', R.kbd); if (k) k.classList.toggle('down', on); }
 function renderRecBar() {
   pressed(R.kbdBtn, ui.kbd);
-  pressed(R.recBtn, ui.rec);
-  R.recBtn.classList.toggle('accent', ui.rec);
+  renderPrise();
   R.octLbl.textContent = 'Do' + ui.oct[ui.track];
 }
 function renderKeyboard(force) {
@@ -1882,6 +1865,226 @@ function keyboardEvents(el) {
   el.addEventListener('keyup', e => { if (e.key === 'Enter') noteEnd('enter'); });
 }
 
+/* ---------- Prise au piano ---------- */
+/* « ● Enregistrer » : métronome, une mesure de décompte, puis ce qu'on joue (écran, ordinateur, MIDI, noms des voix)
+   s'écrit dans le motif affiché. La prise garde les instants bruts : le calage et la gamme se rejouent depuis le
+   motif d'avant (base) jusqu'à « Garder ». Dans l'historique elle ne compte que pour une entrée (Zik.state, squash).
+   prise : { id, slot, base, events, state: 'count' | 'rec' | 'review', loop, quant, gamme, click, kbd, mode, lost } */
+let prise = null, priseSeq = 0, priseTimer = 0;
+const QUANTS = [[4, 'Noire'], [2, 'Croche'], [1, 'Double croche']];
+const recordingPrise = () => !!(prise && prise.state !== 'review');
+const priseTotal = () => prise.base.bars * 16;
+/* instant entendu, en doubles croches, si une note jouée maintenant entre dans la prise (sinon null).
+   Un quart de temps d'avance sur le 1 est admis. */
+function priseNow() {
+  if (!recordingPrise() || !engine || !engine.heardStep) return null;
+  const at = engine.heardStep();
+  return at == null || at < -1 || (!prise.loop && at >= priseTotal()) ? null : at;
+}
+const priseEnd = () => {
+  const at = engine && engine.heardStep ? engine.heardStep() : null;
+  return at == null || prise.loop ? at : Math.min(at, priseTotal());
+};
+function priseNote(n) {
+  if (!recordingPrise() || n.take !== prise.id) return;
+  const end = priseEnd();
+  prise.events.push({ key: n.t, midi: n.midi, v: n.vel ? Math.round(n.vel * 100) / 100 : 0.8, s: n.s, len: end == null ? 1 : end - n.s });
+  priseWrite();
+}
+/* coup de batterie ou tranche (i) */
+function priseHit(key, v, i) {
+  const at = priseNow();
+  if (at == null) return;
+  prise.events.push({ key, v, i, s: at, len: 1 });
+  priseWrite();
+}
+/* la note de la gamme la plus proche (à égalité, celle du dessous) */
+function inScale(midi) {
+  const steps = scaleSteps(), root = P().root;
+  for (const d of [0, -1, 1, -2, 2, -3, 3]) if (steps.includes((midi + d - root + 1200) % 12)) return midi + d;
+  return midi;
+}
+/* le motif d'avant, avec la prise calée ; lost : les notes tombées sur la même case */
+function priseBuild() {
+  const pat = clone(prise.base), total = priseTotal(), q = prise.quant, lost = [], taken = new Set();
+  const where = step => ' au pas ' + (step + 1);
+  for (const e of prise.events.slice().sort((a, b) => a.s - b.s)) {
+    let step = Math.round(e.s / q) * q;
+    step = step <= 0 ? 0 : prise.loop ? step % total : Math.min(step, total - q);
+    const len = Math.min(Math.max(q, Math.round(e.len / q) * q), total - step);
+    if (TRACKS.includes(e.key)) {
+      const midi = prise.gamme ? inScale(e.midi) : e.midi, arr = pat[e.key], cur = arr[step];
+      if (!cur) St.set(pat, e.key, step, null);
+      if (e.key === 'chords') {
+        if (!cur) placeEvent(arr, step, { n: [midi], v: e.v, len });
+        else if (cur.n.includes(midi)) lost.push(noteName(midi) + ' en double' + where(step));
+        else cur.n = [...cur.n, midi].sort((a, b) => a - b);
+      } else {
+        if (cur) lost.push((cur.n === midi ? noteName(midi) + ' en double' : noteName(cur.n) + ' remplacé par ' + noteName(midi)) + where(step));
+        placeEvent(arr, step, Object.assign({ n: midi, v: e.v, len }, e.key === 'bass' ? { slide: false } : {}));
+      }
+    } else {
+      const id = e.key + ':' + step;
+      if (taken.has(id)) lost.push((e.key === 'slices' ? 'Tranche' : VNAME[e.key]) + ' en double' + where(step));
+      taken.add(id);
+      St.set(pat, e.key, step, null);
+      if (e.key === 'slices') { if (!pat.slices) pat.slices = Array(64).fill(null); pat.slices[step] = { s: e.i, v: e.v, len: 1 }; }
+      else pat.drums[e.key][step] = e.v;
+    }
+  }
+  return { pat, lost };
+}
+function priseWrite() {
+  const built = priseBuild(), slot = prise.slot;
+  prise.lost = built.lost;
+  commit('Prise', p => { p.patterns[slot] = built.pat; }, { take: prise.id });
+  renderPrise();
+}
+function priseRestore() {
+  const slot = prise.slot, base = prise.base;
+  commit('Prise annulée', p => { p.patterns[slot] = clone(base); }, { take: prise.id, raw: true });
+}
+
+function priseButton() {
+  if (recordingPrise()) { priseStopRec(); return; }
+  if (prise) return;
+  endHeldNotes();
+  prise = { id: ++priseSeq, slot: ui.slot, base: clone(P().patterns[ui.slot]), events: [], lost: [], quant: 2, gamme: false, loop: ui.loopTake, mode: ui.mode };
+  priseRun();
+}
+/* (re)part avec le décompte : métronome et clavier de l'ordinateur le temps de la prise */
+function priseRun() {
+  const mine = prise;
+  Object.assign(mine, { state: 'count', events: [], lost: [], click: true, kbd: ui.kbd });
+  if (!Zik.touch()) ui.kbd = true;
+  applyMetro(); renderKeyboard(true); renderPrise();
+  ensureAudio().then(() => {
+    if (prise !== mine || mine.state !== 'count') return;
+    endHeldNotes();
+    if (engine.playing) { engine.stop(); recStop(); }
+    ui.mode = 'pattern';
+    applyMetro();
+    engine.play({ mode: 'pattern', slot: mine.slot, countIn: true });
+    startLoop(); renderTransport();
+    clearInterval(priseTimer);
+    priseTimer = setInterval(priseTick, 30);
+    priseTick();
+  }).catch(() => { if (prise === mine) priseClose(); });
+}
+function priseTick() {
+  if (!recordingPrise()) return;
+  const at = engine && engine.playing && engine.mode === 'pattern' && engine.slot === prise.slot ? engine.heardStep() : null;
+  if (at == null) { priseStopRec(); return; }
+  const n = at < 0 ? clamp(Math.ceil(-at / 4), 1, 4) : 0;
+  showCount(n);
+  if (!n && prise.state === 'count') { prise.state = 'rec'; renderPrise(); }
+  if (!prise.loop && at >= priseTotal()) priseStopRec();      // le motif tourne toujours : on entend le résultat
+}
+function showCount(n) {
+  if (!R.count) { R.count = h('div', { id: 'takecount', class: 'take-count', 'aria-live': 'assertive', hidden: true }); document.body.append(R.count); }
+  R.count.hidden = !n;
+  if (n && R.count.textContent !== String(n)) R.count.textContent = n;
+}
+/* métronome et clavier reviennent à leur réglage d'avant */
+function priseRelease() {
+  clearInterval(priseTimer);
+  showCount(0);
+  if (!prise.click) return;
+  prise.click = false;
+  applyMetro();
+  if (!metro.on && engine && engine._stopClicks) engine._stopClicks();
+  if (ui.kbd !== prise.kbd) { for (const id of Array.from(held.keys())) if (/^Key|^Semi/.test(id)) noteEnd(id); ui.kbd = prise.kbd; }
+  renderKeyboard(true);
+}
+/* fin du jeu : on passe au choix (calage, garder, refaire, annuler). write : faux quand un autre changement
+   est déjà en train de s'écrire. */
+function priseStopRec(write = true) {
+  if (!recordingPrise()) return;
+  if (prise.state === 'count' && !prise.events.length) { priseRelease(); priseClose(); return; }
+  const end = priseEnd();
+  let late = false;
+  for (const n of held.values()) {
+    if (n.take !== prise.id || n.s == null) continue;
+    if (write) { prise.events.push({ key: n.t, midi: n.midi, v: n.vel ? Math.round(n.vel * 100) / 100 : 0.8, s: n.s, len: end == null ? 1 : end - n.s }); late = true; }
+    n.s = null;
+  }
+  prise.state = 'review';
+  priseRelease();
+  if (late) priseWrite();
+  if (!prise.events.length) { priseClose(); toast('Aucune note jouée : rien n\u2019a changé.'); return; }
+  renderPrise();
+}
+/* oublie la prise en cours (l'historique est déjà réglé) */
+function priseClose() {
+  if (!prise) return;
+  priseRelease();
+  history.squash(prise.id, prise.slot, prise.base, 'Enregistrer une prise');
+  if (!playing() && ui.mode === 'pattern' && prise.mode !== ui.mode) ui.mode = prise.mode;
+  prise = null;
+  applyMetro(); renderTransport(); renderPrise(); renderTop();
+}
+function priseKeep(write) {
+  if (!prise) return;
+  priseStopRec(write);
+  if (!prise) return;
+  priseClose();
+  toast('Prise gardée. Le bouton Annuler la retire.');
+}
+function priseCancel() {
+  if (!prise) return;
+  priseStopRec(false);
+  if (!prise) { stop(); return; }
+  stop();
+  priseRestore();
+  priseClose();
+}
+function priseRedo() {
+  if (!prise) return;
+  priseRestore();
+  priseRun();
+}
+/* tout autre changement du motif, annuler ou rétablir : la prise est d'abord gardée */
+history.guard((cur, next) => {
+  if (!prise) return;
+  if (next && next.patterns.length === cur.patterns.length && JSON.stringify(next.patterns[prise.slot]) === JSON.stringify(cur.patterns[prise.slot])) return;
+  priseKeep(false);
+});
+/* calage ou gamme changés : réécrit, et se fait entendre aussitôt */
+function priseReplay() {
+  priseWrite();
+  if (prise && prise.state === 'review' && !playing()) play();
+}
+function buildPriseBar() {
+  R.priseMsg = h('span', { class: 'lbl', id: 'takemsg', role: 'status' });
+  R.priseQ = QUANTS.map(([q, name]) => btn(name, { 'data-q': q, onclick: () => { if (prise) { prise.quant = q; priseReplay(); } } }));
+  R.priseScale = h('input', { type: 'checkbox', id: 'takescale', onchange: () => { if (prise) { prise.gamme = R.priseScale.checked; priseReplay(); } } });
+  R.priseCal = h('span', { class: 'take-cal' }, h('span', { class: 'lbl', text: 'Calage' }), h('span', { class: 'seg', role: 'group', 'aria-label': 'Calage de la prise' }, R.priseQ));
+  R.priseEnd = h('span', { class: 'take-end' },
+    btn('Garder', { id: 'takekeep', class: 'btn accent', onclick: () => { if (prise) { stop(); priseKeep(); } } }),
+    btn('Refaire', { id: 'takeredo', onclick: priseRedo }),
+    btn('Annuler', { id: 'takecancel', title: 'Rend le motif comme avant la prise', onclick: priseCancel }));
+  R.priseBar = h('div', { class: 'row take-bar', id: 'takebar', hidden: true },
+    R.priseCal, h('label', { class: 'check', title: 'Ramène les notes jouées dans la tonalité du morceau' }, R.priseScale, 'Rester dans la gamme'), R.priseEnd, R.priseMsg);
+  return R.priseBar;
+}
+function renderPrise() {
+  if (!R.priseBar) return;
+  const on = recordingPrise(), review = !!prise && !on;
+  R.recBtn.textContent = on ? '■ Arrêter' : '● Enregistrer';
+  R.recBtn.classList.toggle('accent', on);
+  R.recBtn.disabled = review;
+  R.loopBox.checked = ui.loopTake;
+  R.loopBox.disabled = !!prise;
+  R.priseBar.hidden = !prise;
+  if (!prise) return;
+  R.priseCal.hidden = R.priseEnd.hidden = !review;
+  R.priseQ.forEach(b => pressed(b, +b.dataset.q === prise.quant));
+  R.priseScale.checked = prise.gamme;
+  const n = prise.lost.length;
+  const lost = n ? (n > 1 ? n + ' notes fondues par le calage : ' : '1 note fondue par le calage : ') + prise.lost.slice(0, 4).join(', ') + (n > 4 ? ' et ' + (n - 4) + ' autres' : '') + '.' : '';
+  R.priseMsg.textContent = lost || (on ? (prise.state === 'count' ? 'Préparez-vous.' : prise.loop ? 'Jouez, le motif tourne. Arrêter pour finir.' : 'Jouez jusqu\u2019à la fin du motif.') : 'Gardez cette prise ?');
+}
+
 /* ---------- Clavier MIDI (midi.js) ---------- */
 const GM_PADS = { 35: 'kick', 36: 'kick', 37: 'perc', 38: 'snare', 39: 'clap', 40: 'snare', 41: 'tom', 42: 'chh', 43: 'tom', 44: 'chh', 45: 'tom', 46: 'ohh', 47: 'tom', 48: 'tom', 49: 'ride', 50: 'tom', 51: 'ride', 52: 'ride', 53: 'ride', 54: 'perc', 56: 'perc', 75: 'perc' };
 const midiPlaying = new Map();          // identifiant MIDI -> comment l'arrêter
@@ -1894,41 +2097,28 @@ function midiTarget(ch, want) {
   if (ui.tab === 'groovebox' && ui.zone === 'drums') return 'drums';
   return 'melodic';
 }
-/* écrit dans la grille un coup joué pendant la lecture, au pas le plus proche */
-function recordGrid(at, key, value) {
-  const slot = at.slot, q = ui.quant, total = P().patterns[slot].bars * 16;
-  const step = (Math.round(at.step / q) * q) % total;
-  commit('Enregistrer un coup', p => {
-    const pat = p.patterns[slot];
-    St.set(pat, key, step, null);
-    if (key === 'slices') { if (!pat.slices) pat.slices = Array(64).fill(null); pat.slices[step] = value; }
-    else pat.drums[key][step] = value;
-  });
-}
 const melodicShown = () => (ui.tab === 'partition' ? scoreTrack() : ui.track);
 const midiTrack = to => (TRACKS.includes(to) ? to : melodicShown());
 /* pad : le préréglage de l'appareil a reconnu un pad ; il joue la batterie même si les touches jouent une piste */
 function midiNoteOn(id, note, vel, ch, want, pad) {
-  const to = pad && want !== 'slices' ? 'drums' : midiTarget(ch, want), rec = ui.rec && playing() && !tooEarly(), v = Math.round(vel * 100) / 100;
+  const to = pad && want !== 'slices' ? 'drums' : midiTarget(ch, want), v = Math.round(vel * 100) / 100;
   if (to === 'drums') {
     const voice = (pad && pad.voice) || GM_PADS[note];
     if (!voice) return;
-    const at = rec ? nowStep() : null;
     withAudio(() => engine.trigger(voice, vel));
-    if (at) recordGrid(at, voice, v);
+    priseHit(voice, v);
   } else if (to === 'slices') {
     const i = note - 36, s = P().slicer;
     if (i < 0 || !s || !s.sample || i >= sliceCount()) return;
     const slicer = (Zik.tabs || []).find(x => x.id === 'decoupe');
     /* les pads de la découpe n'écrivent qu'avec leur propre enregistrement */
-    if (ui.tab === 'decoupe' && slicer && slicer.midiHit && !(rec && !ui.padRec)) {
+    if (ui.tab === 'decoupe' && slicer && slicer.midiHit) {
       slicer.midiHit(i, vel);
       midiPlaying.set(id, () => slicer.midiRelease(i));
       return;
     }
-    const at = rec ? nowStep() : null;
     withAudio(() => engine.playSlice(i, vel));
-    if (at) recordGrid(at, 'slices', { s: i, v, len: 1 });
+    priseHit('slices', v, i);
     midiPlaying.set(id, () => { if (P().slicer.gate && audioReady) engine.stopSlice(i); });
   } else {
     noteStart('midi:' + id, note, vel, midiTrack(to));
@@ -2685,6 +2875,7 @@ function renderGroovebox() {
   paintHead();
 }
 function render() {
+  if (prise && !shownIn('melodie')) priseKeep();          // cadre des notes masqué
   renderTop(); renderTransport();
   if (ui.tab === 'groovebox' && R.built) renderGroovebox();
   if (ui.tab === 'sons') renderSons();
@@ -2971,7 +3162,7 @@ function goTo(id) {
   if (!next || (id === 'code' && !advanced)) return;
   const prev = tabs.find(t => t.id === ui.tab);
   try { if (prev && prev !== next && prev.mounted && prev.hide) prev.hide(); } catch (e) { console.warn(e); }
-  if (prev && prev !== next) { endHeldNotes(); releaseHolds(); }
+  if (prev && prev !== next) { priseKeep(); endHeldNotes(); releaseHolds(); }
   ui.tab = id;
   gvBox.hidden = !(id === 'groovebox' && gvOpen);
   $('#tabbtn-groovebox').setAttribute('aria-expanded', String(!gvBox.hidden));
@@ -3283,6 +3474,7 @@ const firstSteps = () => [
   h('p', null, h('strong', { text: 'Bloquer' }), ' et ', h('strong', { text: 'Relancer' }), ' : au-dessus de la batterie pour le kick et les autres percussions, dans les notes pour la basse, les accords et la mélodie. ', h('strong', { text: 'Kit' }), ' : au-dessus de la batterie.'),
   h('p', null, h('strong', { text: 'Longueur' }), ' : la durée du motif. ', h('strong', { text: 'Voir' }), ' : les mesures affichées dans la grille. ', h('strong', { text: 'Écouter' }), ', en haut : le motif affiché ou le morceau entier.'),
   h('p', null, Zik.touch() ? 'En touchant le ' : 'Un clic sur le ', h('strong', { text: 'nom du morceau' }), Zik.phone && Zik.phone() ? ' (dans le menu) : nouveau,' : ' : nouveau, ouvrir, enregistrer, renommer. Votre travail est gardé automatiquement dans ce navigateur. ', h('strong', { text: 'Enregistrer sur l\u2019ordinateur' }), Zik.phone && Zik.phone() ? ' : télécharge un fichier avec vos sons, à rouvrir par Ouvrir.' : ' : un fichier avec vos sons, où vous voulez (Ctrl+S le réécrit) ; Ouvrir le relit.'),
+  h('p', null, h('strong', { text: '● Enregistrer' }), ' (au-dessus du piano) : quatre temps de décompte avec le métronome, puis jouez au piano ' + (Zik.touch() ? 'à l\u2019écran' : 'à l\u2019écran, au clavier de l\u2019ordinateur') + ' ou au clavier MIDI ; les noms des voix et les pads comptent aussi. La prise s\u2019arrête à la fin du motif (ou continue avec ', h('strong', { text: 'En boucle' }), ') et se rejoue. Choisissez alors le calage (noire, croche, double croche), au besoin ', h('strong', { text: 'Rester dans la gamme' }), ', puis ', h('strong', { text: 'Garder' }), ', ', h('strong', { text: 'Refaire' }), ' ou ', h('strong', { text: 'Annuler' }), '. Changer de motif, de piste ou d\u2019onglet garde la prise ; le bouton Annuler d\u2019en haut la retire.'),
   h('p', null, h('strong', { text: 'Export' }), Zik.phone && Zik.phone() ? ' : dans le menu. WAV, MP3, MIDI, fichier du morceau, pistes séparées ou lien.' : ' : en haut. WAV, MP3, MIDI, fichier du morceau, pistes séparées ou lien.'),
   h('p', null, h('strong', { text: 'Partager' }), ' : un lien qui contient le morceau ; son contenu ne passe pas par le serveur.'),
   !(Zik.phone && Zik.phone()) && h('p', null, h('strong', { text: 'Groovebox' }), ' : ' + (Zik.touch() ? 'touchez' : 'cliquez') + ' son onglet, à gauche, pour n\u2019afficher que le rythme, la mélodie, l\u2019arrangement ou le mixage. Dans la frise, ' + (Zik.touch() ? 'toucher deux fois' : 'un double-clic sur') + ' un bloc ouvre son motif dans Rythme.')
@@ -3363,13 +3555,15 @@ function conflictBanner() {
 /* ---------- Branchements ---------- */
 NOTES.forEach((n, i) => $('#root').append(opt(i, n)));
 for (const k in S.SCALES || SCALE_FR) $('#scale').append(opt(k, SCALE_FR[k] || k));
-$('#metro').addEventListener('click', () => setMetro({ on: !metro.on }));
+$('#metro').addEventListener('click', () => {
+  if (prise && prise.click) { prise.click = false; applyMetro(); return; }   // coupé pour cette prise seulement
+  setMetro({ on: !metro.on });
+});
 const metroBox = show => { $('#metrobox').hidden = !show; $('#metromore').setAttribute('aria-expanded', String(show)); };
 $('#metromore').addEventListener('click', () => metroBox($('#metrobox').hidden));
 document.addEventListener('pointerdown', e => { if (!e.target.closest('#metrobox,#metromore')) metroBox(false); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#metrobox').hidden) { metroBox(false); $('#metromore').focus(); } });
 $('#metrovol').addEventListener('input', e => setMetro({ vol: +e.target.value }));
-$('#countin').addEventListener('change', e => setMetro({ countIn: e.target.checked }));
 applyMetro();
 $('#play').addEventListener('click', togglePlay);
 $('#play2').addEventListener('click', togglePlay);

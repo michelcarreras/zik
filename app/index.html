@@ -41,11 +41,10 @@
     </div>
     <div class="seg metro" role="group" aria-label="Métronome">
       <button id="metro" class="btn" type="button" aria-pressed="false" aria-label="Métronome" title="Métronome : battement à chaque temps, plus aigu sur le premier. Jamais dans les exports.">Clic</button>
-      <button id="metromore" class="btn" type="button" aria-label="Réglages du métronome et décompte" title="Volume et décompte" aria-expanded="false" aria-controls="metrobox">▾</button>
+      <button id="metromore" class="btn" type="button" aria-label="Volume du métronome" title="Volume du métronome" aria-expanded="false" aria-controls="metrobox">▾</button>
     </div>
     <div id="metrobox" class="metrobox" hidden>
       <label class="row"><span class="lbl">Volume du métronome</span><input id="metrovol" type="range" min="0" max="1" step="0.01"></label>
-      <label class="check"><input id="countin" type="checkbox">Une mesure de décompte avant d’enregistrer</label>
     </div>
     <div id="status" class="status" role="status" aria-live="polite" hidden><span id="statustxt"></span><progress id="statusbar" max="1" value="0"></progress></div>
   </div>

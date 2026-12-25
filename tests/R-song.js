@@ -362,9 +362,10 @@ function curves(S, So, G) {
     /* décompte : rien ne s'enregistre avant le premier temps */
     await page.click('[data-mode="pattern"]');
     await page.click('#view-groovebox .slot >> nth=10');
-    await page.click('#metro'); await page.click('#metromore'); await page.check('#countin');
+    await page.click('#metromore');
     await page.screenshot({ path: '/tmp/R-metro.png' });
     await page.click('#metromore');
+    await page.check('#takeloop');
     await page.click('#rec');
     await page.waitForTimeout(300);
     check(await page.evaluate(() => Zik.app.engine.countingIn() > 1), 'Enregistrer démarre avec le décompte');
@@ -374,7 +375,8 @@ function curves(S, So, G) {
     await page.waitForTimeout(2600);
     await kbd.dispatchEvent('keydown', { key: 'Enter' }); await page.waitForTimeout(100); await kbd.dispatchEvent('keyup', { key: 'Enter' });
     check(await P('p.patterns[10].bass.some(x => x)'), 'après le décompte, elle l’est');
-    await page.click('#rec'); await page.click('#play');
+    await page.click('#rec'); await page.click('#takekeep');
+    await page.uncheck('#takeloop');
 
     /* export : boucle exacte et pistes séparées */
     await page.click('#view-groovebox .slot >> nth=0');

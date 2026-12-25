@@ -97,11 +97,11 @@ function hooks() {
   /* enregistrement : chacun sur sa piste, quel que soit l'écran */
   await settings(); await row('Clavier A').selectOption('chords'); await row('Clavier B').selectOption('drums'); await close();
   await page.evaluate(() => Zik.app.history.commit('vide', p => { const pat = p.patterns[0]; for (const v of Zik.state.VOICES) pat.drums[v] = Array(64).fill(0); for (const k of ['bass', 'chords', 'lead']) pat[k] = Array(64).fill(null); }));
-  await page.click('#rec'); await page.waitForFunction(() => __eng.playing); await page.waitForTimeout(200);
+  await page.click('#rec'); await page.waitForFunction(() => __eng.heardStep() >= 0);
   await m('a', 0x90, 60, 90); await m('b', 0x90, 39, 90); await page.waitForTimeout(200); await m('a', 0x80, 60, 0); await m('b', 0x80, 39, 0);
   let p = await project(), pat = p.patterns[0];
   ok(pat.chords.some(e => e && e.n.includes(60)) && pat.drums.clap.some(Boolean) && !pat.bass.some(Boolean) && !pat.lead.some(Boolean), 'enregistrement : accords et batterie');
-  await page.click('#rec'); await page.click('#play');
+  await page.click('#rec'); await page.click('#takekeep');
 
   /* associations : par clavier, les anciennes continuent */
   await page.evaluate(() => localStorage.setItem('zik.midimap', JSON.stringify({ '0:20': 'view-groovebox|bass|Réverbe' })));

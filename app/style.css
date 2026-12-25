@@ -224,6 +224,13 @@ main{grid-area:main;padding:8px;min-width:0}
 
 /* Détails des pas : roulement (traits), chance (contour en tirets), une fois sur (texte) */
 .off-sign{color:var(--accent);border-color:var(--accent);white-space:nowrap}
+/* prise au piano : le bouton et, dessous, le choix après la prise ; décompte en grand au milieu */
+#rec{white-space:nowrap}
+.oct-grp{display:inline-flex;align-items:center;gap:8px}
+.take-bar .take-cal,.take-bar .take-end{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap}
+.take-bar [hidden]{display:none}
+.take-count{position:fixed;left:50%;top:45%;transform:translate(-50%,-50%);z-index:60;pointer-events:none;min-width:1.6em;text-align:center;
+  font:700 120px/1.4 var(--font);color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:4px}
 .drum-tools{margin-bottom:6px;column-gap:8px}
 .drum-tools h2{margin-right:4px}
 .drum-tools .sep{margin:0}

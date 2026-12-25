@@ -1537,7 +1537,7 @@ class Engine {
       // index : doubles croches depuis le départ (16 par mesure), sans swing
       this._emit({ type: 'step', index: this._count++, time: this._next, dur: sd });
       this._pos.push({ time: this._next + swingOffset(p, this._step, sd), step: this._step, slot, chainIndex: this.chainIndex,
-        g: this._next, sd, u: this.mode === 'song' ? this._uNext() : 0 });
+        g: this._next, sd, k: this._count - 1, u: this.mode === 'song' ? this._uNext() : 0 });
       if (this._pos.length > 128) this._pos.shift();
       this._next += sd;
       this._step++;
@@ -1655,6 +1655,18 @@ class Engine {
     for (const q of this._pos) { if (q.time <= heard) cur = q; else break; }
     out.slot = cur.slot; out.step = cur.step; out.chainIndex = cur.chainIndex;
     return out;
+  }
+
+  /* doubles croches entendues depuis le premier pas (négatif pendant le décompte), latence de sortie comprise,
+     sans le swing : c'est sur cette grille que se cale une prise. null à l'arrêt. */
+  heardStep() {
+    if (!this.playing || !this.ctx || !this.project) return null;
+    const c = this.ctx;
+    const lat = (this.graph ? this.graph.latency : 0) * 2 + limiterLatency(c.sampleRate);
+    const heard = c.currentTime - (c.outputLatency || c.baseLatency || 0) - lat / c.sampleRate;
+    let cur = null;
+    for (const q of this._pos) { if (q.g <= heard) cur = q; else break; }
+    return cur ? cur.k + (heard - cur.g) / cur.sd : (heard - this._startAt) / stepDuration(this.project);
   }
 
   meter() { return this._meter; }

@@ -20,6 +20,7 @@ Studio de musique dans le navigateur, affiché « Zik byMdS » (le dépôt, les 
 - Gestes « En direct » enregistrés (`project.gestes`, piste « Gestes » de la frise) : voir ARCHITECTURE.md ; joués et exportés en mode Morceau seulement. Essai `tests/AM-gestes.js`.
 - Grille de batterie (`ui.js`) : 1, 2 ou 4 mesures affichées (`ui.view` ; une seule au téléphone et en fenêtre étroite), `ui.bar` reste la mesure de la grille des notes ; une case = `drumBase() + data-c`. Bloc de cases `ui.box` (Maj, Suppr, Ctrl+C/X/V), absent du piano roll. Essai `tests/AE-grille.js`.
 - `state.js` : modèle du projet, préréglages, validation, annuler/rétablir, sauvegarde, détails des pas.
+- Prise au piano (`ui.js`, « Prise au piano ») : un seul bouton « ● Enregistrer » au-dessus du clavier (métronome, décompte, clavier de l'ordinateur le temps de la prise), puis Garder, Refaire, Annuler avec calage et gamme rejouables depuis `prise.base` et les instants bruts (`engine.heardStep`). Une seule entrée d'historique (`history.squash`) ; tout autre changement du motif, annuler, ou quitter motif/piste/onglet la garde (`history.guard`, `priseKeep`). Essai `tests/AN-prise.js`.
 - « En direct » : boutons maintenus (`holdButton` dans `ui.js`, touches `HOLDKEYS` : V B N , ; : ! ù), `engine.gesture` et `render` avec `gestures` (voir `ARCHITECTURE.md`). Essai `tests/AK-direct.js`.
 - `generator.js` : générateur de boucles par style.
 - `engine.js` : moteur audio, séquenceur, rendu hors ligne.
@@ -60,7 +61,7 @@ Ailleurs : `app/style.css`, `app/themes.css` (thèmes de couleur, variables seul
 
 ## Essais (ne lancer que les suites concernées)
 `node tests/<fichier>` (Playwright : `/opt/node-tools`), `python3 -I tests/<fichier>.py`.
-- Interface générale et groovebox : `E-test.js`, `N-ui.js`, `AG-exporter.js` (Générateur, Exporter), `M-app.js` (détails des pas, MIDI, calage, réenregistrement).
+- Interface générale et groovebox : `AN-prise.js`, `E-test.js`, `N-ui.js`, `AG-exporter.js` (Générateur, Exporter), `M-app.js` (détails des pas, MIDI, calage, réenregistrement).
 - Projet et générateur : `D-test.mjs`, `M-steps.mjs`. Étirement : `M-stretch.mjs`.
 - Moteur : `C-run.js` (filtre possible), `C-bench.js`. Niveaux et stéréo : `O-mix.js`.
 - Jeu à la main sur piste muette ou hors solo (`engine.liveInput`, préécoute parallèle) et signe près des grilles : `AL-muet.js`.

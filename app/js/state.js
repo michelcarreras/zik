@@ -944,7 +944,7 @@
   function history(project) {
     let cur = structuredClone(project || Zik.state.create());
     const past = [], future = [], subs = [];
-    let lastLabel = null, lastTime = 0;
+    let lastLabel = null, lastTime = 0, guard = null;
     current = cur;
 
     function emit(label, undo) {
@@ -955,6 +955,21 @@
     }
     return {
       get: () => cur,
+      /* prise au piano (ui.js). fn(avant, après) est appelée avant tout autre changement (après = null pour annuler
+         ou rétablir), pour que la prise soit close d'abord. o.take : les écritures d'une prise ne font qu'une entrée. */
+      guard(fn) { guard = fn; },
+      /* clôt la prise « id » : une seule entrée, qui ne rend que le motif « slot » tel qu'il était (base) */
+      squash(id, slot, base, label) {
+        const first = past.findIndex(e => e.take === id);
+        if (first < 0) return;
+        const without = s => { const c = structuredClone(s); if (c.patterns[slot]) c.patterns[slot] = structuredClone(base); return c; };
+        const others = past.slice(first).filter(e => e.take !== id).map(e => ({ state: without(e.state), label: e.label }));
+        past.length = first;
+        past.push(...others);
+        const before = without(cur);
+        if (serialize(before) !== serialize(cur)) past.push({ state: before, label });
+        future.length = 0; lastLabel = null;
+      },
       /* fn modifie un clone, ou renvoie un nouveau projet (générateur).
          o.raw : remplacement ou transposition, ni bornes ni marque de retouche ; o.generated : bornes sans marque */
       commit(label, fn, o = {}) {
@@ -964,10 +979,11 @@
         pruneMods(next);
         if (!o.raw && !o.generated) { keepInRange(cur, next); markHand(cur, next); followLengths(cur, next); }
         if (serialize(next) === serialize(cur)) return cur;
+        if (guard && o.take == null) guard(cur, next);
         const now = Date.now();
-        const merge = past.length > 0 && label === lastLabel && now - lastTime < MERGE_MS;
+        const merge = past.length > 0 && (o.take != null ? past[past.length - 1].take === o.take : label === lastLabel && now - lastTime < MERGE_MS);
         if (!merge) {
-          past.push({ state: cur, label });
+          past.push({ state: cur, label, take: o.take });
           if (past.length > LEVELS) past.shift();
         }
         future.length = 0;
@@ -977,6 +993,7 @@
         return cur;
       },
       undo() {
+        if (guard) guard(cur, null);
         const e = past.pop();
         if (!e) return cur;
         future.push({ state: cur, label: e.label });
@@ -985,6 +1002,7 @@
         return cur;
       },
       redo() {
+        if (guard) guard(cur, null);
         const e = future.pop();
         if (!e) return cur;
         past.push({ state: cur, label: e.label });

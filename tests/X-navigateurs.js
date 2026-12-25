@@ -427,12 +427,10 @@ async function realDrag(js, from, to) {
     return x1 !== x2 ? true : { ko: true, x1, x2 };
   });
   await step('métronome et décompte', async () => {
-    await click('#metro'); await click('#metromore'); await click('#countin'); await click('#metromore');
     await click('#rec');
     await waitFor(() => window.__eng.playing);
     const n = await js(() => window.__eng.countingIn());
     await js(() => Zik.app.stop());
-    await click('#rec'); await click('#metro'); await click('#metromore'); await click('#countin'); await click('#metromore');
     await js(() => Zik.app.stop());
     return n > 0.5 ? { decompte_s: +n.toFixed(2) } : { ko: true, decompte: n };
   });
