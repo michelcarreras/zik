@@ -61,7 +61,7 @@
   #swing{width:52px}
   #scale{width:96px}
 }
-/* le plus serré : sans vumètre, pour que le bouton Exporter reste sur la ligne */
+/* le plus serré : sans vumètre, pour que le bouton Export reste sur la ligne */
 @media (min-width:760px) and (max-width:1180px){
   #meter{display:none}
   #pname{width:74px}

@@ -2115,10 +2115,10 @@ function buildPerf() {
       holdButton('Délai', () => engine.throwFx('dly', true), () => engine.throwFx('dly', false))),
     h('p', { class: 'drop-note', text: 'Les quatre boutons agissent tant qu\u2019ils sont maintenus.' }));
 }
-/* Tout l'export dans une fenêtre, ouverte par le bouton « Exporter » de l'en-tête. */
+/* Tout l'export dans une fenêtre, ouverte par le bouton « Export » de l'en-tête. */
 const durText = s => { const t = Math.max(1, Math.round(s)); return t < 60 ? t + ' s' : Math.floor(t / 60) + ' min ' + String(t % 60).padStart(2, '0'); };
 function exportDialog() {
-  dialog('Exporter', (body, d) => {
+  dialog('Export', (body, d) => {
     d.id = 'expdlg';
     const p0 = P(), barSec = 240 / p0.bpm;
     /* le morceau est proposé d'office s'il est en cours d'écoute ou fait de plusieurs motifs différents */
@@ -2919,7 +2919,7 @@ const firstSteps = () => [
   h('p', null, h('strong', { text: 'Bloquer' }), ' et ', h('strong', { text: 'Relancer' }), ' : au-dessus de la batterie pour le kick et les autres percussions, dans les notes pour la basse, les accords et la mélodie. ', h('strong', { text: 'Kit' }), ' : au-dessus de la batterie.'),
   h('p', null, h('strong', { text: 'Longueur' }), ' : la durée du motif. ', h('strong', { text: 'Voir' }), ' : les mesures affichées dans la grille. ', h('strong', { text: 'Écouter' }), ', en haut : le motif affiché ou le morceau entier.'),
   h('p', null, Zik.touch() ? 'En touchant le ' : 'Un clic sur le ', h('strong', { text: 'nom du morceau' }), Zik.phone && Zik.phone() ? ' (dans le menu) : nouveau,' : ' : nouveau, ouvrir, enregistrer sous, renommer. Votre travail est gardé automatiquement dans ce navigateur.'),
-  h('p', null, h('strong', { text: 'Exporter' }), Zik.phone && Zik.phone() ? ' : dans le menu. WAV, MP3, MIDI, projet, pistes séparées ou lien.' : ' : en haut. WAV, MP3, MIDI, projet, pistes séparées ou lien.'),
+  h('p', null, h('strong', { text: 'Export' }), Zik.phone && Zik.phone() ? ' : dans le menu. WAV, MP3, MIDI, projet, pistes séparées ou lien.' : ' : en haut. WAV, MP3, MIDI, projet, pistes séparées ou lien.'),
   h('p', null, h('strong', { text: 'Partager' }), ' : un lien qui contient le morceau ; son contenu ne passe pas par le serveur.'),
   !(Zik.phone && Zik.phone()) && h('p', null, h('strong', { text: 'Groovebox' }), ' : ' + (Zik.touch() ? 'touchez' : 'cliquez') + ' son onglet, à gauche, pour n\u2019afficher que le rythme, la mélodie, l\u2019arrangement ou le mixage. Dans la frise, ' + (Zik.touch() ? 'toucher deux fois' : 'un double-clic sur') + ' un bloc ouvre son motif dans Rythme.')
 ];

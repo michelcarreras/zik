@@ -264,6 +264,26 @@ function hooks() {
   await start(); await settings();
   ok(await page.locator('#miditarget').inputValue() === 'auto' && await page.locator('#midiinputs li').count() === 2, 'réglages abîmés ignorés');
 
+  /* demande sans réponse : un conseil, « Réessayer », puis la réponse tardive */
+  const mute = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  await mute.addInitScript(() => {
+    window.__asks = [];
+    navigator.requestMIDIAccess = () => new Promise(res => __asks.push(res));
+    navigator.permissions.query = () => Promise.resolve({ state: 'prompt' });
+  });
+  const p2 = await mute.newPage();
+  p2.on('pageerror', e => errors.push(e.message));
+  await p2.goto(url); await p2.waitForSelector('.cell[data-v]'); await p2.keyboard.press('Escape');
+  await p2.click('#settings'); await p2.click('#midiallow');
+  await p2.locator('#midistatus', { hasText: 'barre d\u2019adresse, à gauche ou à droite' }).waitFor({ timeout: 10000 });
+  ok(await p2.locator('#midiallow').textContent() === 'Réessayer', 'sans réponse : conseil et « Réessayer »');
+  await p2.click('#midiallow');
+  ok(await p2.evaluate(() => __asks.length) === 2, '« Réessayer » redemande');
+  await p2.evaluate(() => __asks[0]({ inputs: new Map(), onstatechange: null }));
+  await p2.locator('#midistatus', { hasText: 'Accès autorisé' }).waitFor();
+  ok(!await p2.locator('#midiallow').count(), 'réponse tardive prise en compte');
+  await mute.close();
+
   ok(!errors.length, 'aucune erreur dans la console ' + errors.join(' | '));
   await browser.close(); server.close();
   process.exit(failed ? 1 : 0);

@@ -111,7 +111,7 @@ const TITLE = 'Été à Zürich';
   await phone.check('#exppat');
   await phone.locator('#expmp3').scrollIntoViewIfNeeded();
   const box = await phone.locator('#expmp3').boundingBox();
-  check(await phone.locator('#expmp3').isVisible() && box.x >= 0 && box.x + box.width <= 360 && await phone.evaluate(() => document.documentElement.scrollWidth) <= 360, 'téléphone : Exporter dans le menu', box);
+  check(await phone.locator('#expmp3').isVisible() && box.x >= 0 && box.x + box.width <= 360 && await phone.evaluate(() => document.documentElement.scrollWidth) <= 360, 'téléphone : Export dans le menu', box);
   const pm = await download(phone, '#expmp3');
   check(pm.name.endsWith('.mp3') && frame(pm.data).sync, 'téléphone : export MP3');
 

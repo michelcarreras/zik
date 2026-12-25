@@ -1,4 +1,4 @@
-/* Bouton « Exporter » de l'en-tête, portée motif ou morceau, et « Créer » et « Nouveau morceau » de la barre Motif
+/* Bouton « Export » de l'en-tête, portée motif ou morceau, et « Créer » et « Nouveau morceau » de la barre Motif
    (motif affiché seulement ; nouveau morceau, travail rangé dans les projets).  node tests/AG-exporter.js */
 'use strict';
 const http = require('http'), fs = require('fs'), path = require('path');
