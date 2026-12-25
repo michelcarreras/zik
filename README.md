@@ -74,6 +74,7 @@ Le code est sous licence AGPL 3.0 (voir `LICENSE`).
 | Langage Strudel et moteur de son superdough (`app/vendor/strudel/`) | [Strudel](https://codeberg.org/uzu/strudel), contributeurs de Strudel | AGPL 3.0 ou ultérieure |
 | Embarqués avec Strudel | acorn, @tonaljs/tonal, fraction.js, nanostores ; chord-voicings | MIT ; ISC |
 | Encodeur MP3 (`app/vendor/lamejs/`, produit par `tools/build_lame.py`) | [@breezystack/lamejs](https://github.com/shijinyu/lamejs) 1.2.7, version entretenue de lamejs, portage de [LAME](https://lame.sourceforge.net) | LGPL 3.0 (`app/vendor/lamejs/LICENSE.txt`) |
+| Visualisation (`app/vendor/butterchurn/`, produit par `tools/build_visu.py`) | [Butterchurn](https://github.com/jberg/butterchurn) 2.6.7 (MilkDrop pour le navigateur) et des visuels de [butterchurn-presets](https://github.com/jberg/butterchurn-presets) 2.4.7 | MIT (`app/vendor/butterchurn/LICENSE.txt`). Les visuels sont des réglages MilkDrop partagés par leurs auteurs, sans licence individuelle. |
 | Gravure musicale | [VexFlow](https://github.com/0xfe/vexflow), police Bravura | MIT, SIL OFL |
 | Polices de l'interface (`app/fonts/`) | [Inter](https://github.com/rsms/inter) et [Inter Tight](https://github.com/rsms/inter-tight), The Inter Project Authors, fichiers des paquets @fontsource | SIL OFL 1.1 (`app/fonts/LICENSE.txt`) |
 

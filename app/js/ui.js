@@ -2994,6 +2994,7 @@ function creditSections() {
   const ext = (href, text) => h('a', { href, target: '_blank', rel: 'noopener noreferrer', text });
   return [
     h('section', null, h('h3', { text: 'Crédits des sons' }), credits),
+    ...(Zik.visu ? Zik.visu.credits(h, ext) : []),
     h('section', null, h('h3', { text: 'Logiciels libres' }),
       h('p', null, 'Zik byMdS est sous licence AGPL 3.0. Son code source est public : ', ext('https://github.com/michelcarreras/zik', 'github.com/michelcarreras/zik'), '.'),
       h('p', null, 'Le langage Strudel et le moteur de son superdough (AGPL 3.0 ou ultérieure) sont l\u2019œuvre des contributeurs de Strudel : ',

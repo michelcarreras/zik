@@ -1294,7 +1294,7 @@ class Engine {
   _tick() {
     if (!this.playing || !this.project) return;
     const ctx = this.ctx, p = this.project, now = ctx.currentTime;
-    const horizon = document.hidden ? 0.6 : this.light ? Zik.perf.LIGHT.horizon : 0.12;
+    const horizon = document.hidden ? 0.6 : Math.max(this.minHorizon || 0, this.light ? Zik.perf.LIGHT.horizon : 0.12);   // minHorizon : voir visu.js
     if (this._next < now && !document.hidden) this.late = (this.late || 0) + 1;     // note en retard (voir perf.js)
     if (this._next < now - 0.05) this._next = now + 0.02;      // reprise après un blocage
     let guard = 0;

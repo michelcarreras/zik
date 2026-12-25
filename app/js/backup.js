@@ -37,6 +37,7 @@
     'zik.auto': among('0', '1'),
     'zik.frise': raw => (raw === 'tout' || (+raw >= 1 && +raw <= 432) ? raw : null),
     'zik.avance': among('0', '1'),
+    'zik.visu': among('barres', 'formes'),
     'zik.qualite': among('auto', 'leger', 'complet'),
     'zik.qualite.non': among('1'),
     'zik.synthview': raw => (word(raw) ? raw : null),
