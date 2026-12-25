@@ -292,7 +292,8 @@ function mount(root, app) {
     if (app.engine && app.engine.light) raf = 0, pause = setTimeout(() => { pause = 0; raf = requestAnimationFrame(frame); }, 45);
     else raf = requestAnimationFrame(frame);
     const engine = app.engine;
-    const step = engine && engine.playing && S().active ? Math.floor(engine.position().step) % 16 : -1;
+    // la barre des temps suit la lecture, que Strudel soit appliqué ou non, comme pour le langage Zik
+    const step = engine && engine.playing ? Math.floor(engine.position().step) % 16 : -1;
     const key = engine && engine.playing ? step : -2;
     const live = S().live();
     // les sons en train de jouer, encadrés là où ils sont écrits

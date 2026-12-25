@@ -483,8 +483,9 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
   .toast{bottom:70px}
   html:not(.phone) .take-bar{bottom:124px}
 }
+/* au doigt : menus et champs à la même hauteur que les boutons voisins */
 @media (pointer:coarse){
-  .btn{min-height:40px}
+  .btn,.field,.select{min-height:40px}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
 

@@ -109,6 +109,8 @@ $: n("0 2 4 6").scale("A3:minor").s("triangle").gain(.3)
   await play(phone, CODE);
   assert.strictEqual(await phone.locator('.cm-viz').count(), 2);
   assert(await phone.locator('.st-drawnote').isVisible());
+  // la barre des temps s'allume aussi en Léger
+  await phone.locator('.co-lang:not([hidden]) .co-beat i.co-on').waitFor({ state: 'attached' });
   // téléphone, mode Léger automatique : le son d'abord, aucun cadre
   await phone.waitForTimeout(1500);
   assert.strictEqual(await phone.locator('.cm-on').count(), 0);
