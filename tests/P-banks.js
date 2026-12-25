@@ -309,15 +309,15 @@ function sf2() {
   });
 
   await step('10. projet .json avec kit et instrument', async () => {
-    await page.click('#settings');
-    const [dl] = await Promise.all([page.waitForEvent('download'), page.click('button:has-text("Exporter en .json")')]);
+    await page.click('#export');
+    const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#expjson')]);
     const file = path.join(root, 'projet.json');
     await dl.saveAs(file);
     const data = JSON.parse(fs.readFileSync(file, 'utf8'));
     check(data.defs && data.defs.length === 2 && data.sounds.length >= 10, 'kit, instrument et sons joints', [data.defs && data.defs.length, data.sounds && data.sounds.length]);
     const other = await newContext(), b = await open(other);
-    await b.click('#settings');
-    await b.setInputFiles('#importjson', file);
+    await b.click('#pmore'); await b.click('#nm-open');
+    await b.setInputFiles('#openfile', file);
     await b.waitForFunction(() => Zik.app.history.get().kit.startsWith('uk-'));
     const got = await b.evaluate(async () => {
       await Zik.app.ensureAudio();

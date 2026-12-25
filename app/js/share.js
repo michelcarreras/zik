@@ -96,7 +96,7 @@
   const isLink = hash => /^#z\d{1,3}\./.test(String(hash));
   async function decode(hash) {
     const fail = m => new Error(m);
-    const broken = 'Ce lien est abîmé ou incomplet. Demandez qu’on vous le renvoie en entier, ou le fichier du projet.';
+    const broken = 'Ce lien est abîmé ou incomplet. Demandez qu’on vous le renvoie en entier, ou le fichier du morceau.';
     const m = /^#z(\d{1,3})\.([\s\S]*)$/.exec(String(hash));
     if (!m) throw fail(broken);
     if (+m[1] !== VERSION) throw fail('Ce lien vient d’une version plus récente de Zik byMdS : rechargez la page, puis rouvrez-le.');
@@ -164,11 +164,11 @@
   }
 
   async function open() {
-    if (!supported()) return u.toast('Ce navigateur est trop ancien pour créer un lien : envoyez le fichier du projet.');
+    if (!supported()) return u.toast('Ce navigateur est trop ancien pour créer un lien : envoyez le fichier du morceau.');
     const p = Zik.state.normalize(u.current());
     let mine = [], url;
     try { mine = await personal(p); url = await link(p); }
-    catch (e) { console.warn(e); return u.toast('Le lien n’a pas pu être préparé : envoyez le fichier du projet.'); }
+    catch (e) { console.warn(e); return u.toast('Le lien n’a pas pu être préparé : envoyez le fichier du morceau.'); }
     u.dialog('Partager le morceau', (body, d) => {
       d.id = 'sharedlg';
       const { h, btn } = u;
@@ -186,18 +186,18 @@
           msg.textContent = ok ? 'Lien copié.' : 'Copie refusée par le navigateur : le lien est sélectionné, copiez-le à la main.';
         } });
         const long = url.length > LONG ? h('p', { id: 'sharelong', text: 'Ce lien est long (' + url.length.toLocaleString('fr-FR') + ' caractères) : certaines messageries coupent les longs liens. ' +
-          (url.length > HUGE ? 'Pour ce morceau, mieux vaut envoyer le fichier du projet.' : 'Vérifiez qu’il arrive entier, ou envoyez le fichier du projet.') }) : null;
+          (url.length > HUGE ? 'Pour ce morceau, mieux vaut envoyer le fichier du morceau.' : 'Vérifiez qu’il arrive entier, ou envoyez le fichier du morceau.') }) : null;
         body.replaceChildren(
           h('p', { text: 'Le morceau tient tout entier dans ce lien : son contenu ne passe pas par le serveur et rien n’y est gardé. Toute personne qui a le lien peut l’ouvrir.' }),
-          area, h('div', { class: 'row' }, copy, url.length > LONG ? btn('Fichier du projet (.json)', { onclick: u.exportFile }) : null), msg);
+          area, h('div', { class: 'row' }, copy, url.length > LONG ? btn('Fichier du morceau', { onclick: u.exportFile }) : null), msg);
         if (long) body.append(long);
         copy.focus();
       };
       if (!mine.length) return showLink();
       body.append(
         h('p', { id: 'sharewarn', text: 'Vos sons personnels ne tiennent pas dans un lien. Pistes concernées : ' + mine.join(', ') + '.' }),
-        h('p', { text: 'La personne qui reçoit le lien entendra un son de remplacement, ou rien. Le fichier du projet, lui, emporte vos sons.' }),
-        h('div', { class: 'row' }, btn('Fichier du projet (.json)', { id: 'sharefile', class: 'btn accent', onclick: u.exportFile }),
+        h('p', { text: 'La personne qui reçoit le lien entendra un son de remplacement, ou rien. Le fichier du morceau, lui, emporte vos sons.' }),
+        h('div', { class: 'row' }, btn('Fichier du morceau', { id: 'sharefile', class: 'btn accent', onclick: u.exportFile }),
           btn('Partager quand même', { id: 'shareanyway', onclick: showLink })));
     });
   }

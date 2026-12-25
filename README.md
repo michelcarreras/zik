@@ -24,6 +24,8 @@ désactiver. « à confirmer » : les valeurs ne viennent pas du fabricant (sour
 « Qualité du son » (Réglages) : Automatique, Léger ou Complet. Léger saccade moins sur un téléphone ou un ordinateur modeste
 (aigus un peu moins ouverts, réverbe plus courte, son moins large) ; les exports restent en pleine qualité.
 
+Un morceau s’enregistre aussi sur l’ordinateur, dans un fichier `.zik.json` qui emporte ses sons et kits (menu du nom du morceau, ou Ctrl+S) et se rouvre par « Ouvrir… » ou en le glissant sur la page.
+
 Dans Réglages, « Tout sauvegarder » réunit projets, travail en cours, sons, kits et réglages dans un .zip ; « Tout restaurer » les ajoute sur un autre
 ordinateur sans rien écraser (les réglages, eux, sont remplacés).
 
@@ -34,7 +36,7 @@ Export en WAV, MP3 (stéréo, 44,1 kHz, 128, 192 ou 320 kbit/s, avec le titre du
 
 ## Partager un morceau
 
-Le bouton « Partager » crée un lien qui contient tout le morceau, compressé après le signe # : rien n'est envoyé ni gardé sur le serveur. Les sons personnels n'y tiennent pas (envoyer alors le fichier du projet), et le code Strudel reçu n'est jamais lancé sans la personne.
+Le bouton « Partager » crée un lien qui contient tout le morceau, compressé après le signe # : rien n'est envoyé ni gardé sur le serveur. Les sons personnels n'y tiennent pas (envoyer alors le fichier du morceau), et le code Strudel reçu n'est jamais lancé sans la personne.
 
 ## Lancer le site
 

@@ -524,8 +524,8 @@
   const serialize = p => JSON.stringify(p);
 
   /* Sons personnels joints à un fichier .json : limites en octets (avant base64) */
-  const SOUND_MAX = 8 * 1024 * 1024, SOUNDS_MAX = 24 * 1024 * 1024, SOUNDS_COUNT = 256;
-  const PROJECT_MAX = 4e6, FILE_MAX = 40e6;
+  const SOUND_MAX = 30 * 1024 * 1024, SOUNDS_MAX = 42 * 1024 * 1024, SOUNDS_COUNT = 256;
+  const PROJECT_MAX = 4e6, FILE_MAX = 64e6;    // base64 compris : le programme Windows lit 64 Mo au plus
 
   function read(text) {
     if (typeof text !== 'string' || !text.trim()) throw new Error('Fichier vide : aucun projet à ouvrir.');
@@ -868,7 +868,7 @@
   }
 
   Zik.state = {
-    VOICES, TRACKS, SCALES, NOTE_NAMES, SYNTH_PRESETS, PARAM_DEFS,
+    FILE_MAX, VOICES, TRACKS, SCALES, NOTE_NAMES, SYNTH_PRESETS, PARAM_DEFS,
     preset: presetById, emptyPattern, blank, create, normalize,
     serialize, parse, parseFile, save, load, flush, history, conflict, RANGES,
     listSaved, saveAs, openSaved, readSaved, shared, removeSaved

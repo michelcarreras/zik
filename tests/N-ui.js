@@ -143,7 +143,7 @@ const D = (letter, octave) => octave * 7 + 'CDEFGAB'.indexOf(letter);
     check(data.sounds && data.sounds.length === 1 && data.sounds[0].data.length > 1000, 'le fichier contient le son');
     const other = await context(), q = await open(other);
     const load = async (f) => {
-      await q.click('#settings'); await q.locator('#importjson').setInputFiles(f); await q.waitForTimeout(900);
+      await q.click('#pmore'); await q.click('#nm-open'); await q.locator('#openfile').setInputFiles(f); await q.waitForTimeout(900);
       if (await q.locator('dialog[open]').count()) await q.click('dialog >> text=Fermer');
     };
     await closeIntro(q);

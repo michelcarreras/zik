@@ -111,7 +111,7 @@ const check = (ok, label, extra) => { console.log((ok ? 'ok    ' : 'ÉCHEC ') + 
   check(await P('p.bpm') === 99, 'Ouvrir un projet enregistré');
   check((await saved()).length === 2, 'rien en double quand le travail est déjà rangé', await saved());
 
-  /* mêmes garanties depuis Réglages : Nouveau, Ouvrir, Importer un .json */
+  /* mêmes garanties depuis Réglages (Nouveau, Ouvrir) et à l'ouverture d'un fichier */
   const change = bpm => page.evaluate(b => Zik.app.history.commit('test', p => { p.bpm = b; }), bpm);
   const count = async () => (await saved()).length;
   await change(101);
@@ -126,14 +126,15 @@ const check = (ok, label, extra) => { console.log((ok ? 'ok    ' : 'ÉCHEC ') + 
   check((await saved()).every(x => !x.includes('(avant') || /\d\d:\d\d:\d\d(, \d+)?\)$/.test(x)), 'les noms de rangement gardent l’heure entière', await saved());
   const file = { name: 'x.json', mimeType: 'application/json', buffer: Buffer.from(await page.evaluate(() => Zik.state.serialize(Object.assign(Zik.state.create(), { bpm: 77 })))) };
   await change(103); n = await count();
-  await page.click('#settings'); await page.setInputFiles('#importjson', file);
+  const openFile = async () => { await page.click('#pmore'); await page.click('#nm-open'); await page.setInputFiles('#openfile', file); };
+  await openFile();
   await page.waitForFunction(() => Zik.app.history.get().bpm === 77);
-  check(await count() === n + 1, 'Importer un .json : travail rangé', await saved());
+  check(await count() === n + 1, 'ouvrir un fichier : travail rangé', await saved());
   await change(104);
   await page.evaluate(() => { window.realSaveAs = Zik.state.saveAs; Zik.state.saveAs = () => { throw new Error('Stockage plein.'); }; });
-  await page.click('#settings'); await page.setInputFiles('#importjson', file); await answer('Annuler');
+  await openFile(); await answer('Annuler');
   check(await P('p.bpm') === 104, 'enregistrement impossible : on demande avant, renoncer garde le travail');
-  await page.setInputFiles('#importjson', file); await answer('Continuer quand même');
+  await page.setInputFiles('#openfile', file); await answer('Continuer quand même');
   await page.waitForFunction(() => Zik.app.history.get().bpm === 77);
   check(true, 'ou continuer, en connaissance de cause');
   await page.evaluate(() => { Zik.state.saveAs = window.realSaveAs; });

@@ -2200,7 +2200,7 @@ function exportDialog() {
     body.append(source,
       h('div', { class: 'row' }, h('label', { class: 'lbl', for: 'loops', text: 'Boucles du motif' }), loops),
       h('div', { class: 'row exp-line' }, wav, mp3, kbps),
-      h('div', { class: 'row exp-line' }, midi, btn('Projet (.json)', { id: 'expjson', onclick: () => exportJson(say) }),
+      h('div', { class: 'row exp-line' }, midi, btn('Fichier du morceau (.zik.json)', { id: 'expjson', onclick: () => exportJson(say) }),
         Zik.share && btn('Partager par lien', { id: 'expshare', onclick: () => { d.close(); Zik.share.open(); } })),
       h('div', { class: 'row exp-line' }, h('label', { class: 'check' }, exact, 'Boucle exacte (motif : la fin revient au début)')),
       h('div', { class: 'row exp-line' }, stems, h('label', { class: 'check' }, byVoice, 'Une piste par voix de batterie')),
@@ -2287,8 +2287,9 @@ async function fitLoop(s) {
   return Zik.library.add(Zik.library.wav(out, buf.sampleRate), { name: s.name.slice(0, 60) + ' à ' + Math.round(bpm) + ' BPM', kind: 'loop', bpm });
 }
 
-/* ---------- Projet .json avec les sons personnels ---------- */
-const SOUND_MAX = 8 * 1024 * 1024, SOUNDS_MAX = 24 * 1024 * 1024;
+/* ---------- Fichier de morceau (.zik.json) : le projet, avec ses sons personnels ----------
+   Même format que le programme Windows. */
+const SOUND_MAX = 30 * 1024 * 1024, SOUNDS_MAX = 42 * 1024 * 1024;
 const USER_REF = /user:([a-z0-9]{4,32})/g;
 const slug = name => String(name).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\.[a-z0-9]{2,4}$/, '')
   .replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'son';
@@ -2299,7 +2300,7 @@ function toBase64(buffer) {
   return btoa(out);
 }
 async function projectFile() {
-  const p = P(), text = S.serialize(p), left = [];
+  const p = P(), text = S.serialize(p), left = [], missing = [];
   const wanted = new Set(Array.from(text.matchAll(USER_REF), m => m[1]));
   const sounds = [], defs = [];
   if (Zik.library) {
@@ -2307,7 +2308,7 @@ async function projectFile() {
     const take = async id => {
       if (sounds.some(x => x.id === id)) return true;
       const got = await Zik.library.get(id);
-      if (!got) return true;
+      if (!got) { if (!missing.includes(id)) missing.push(id); return true; }
       const size = got.arrayBuffer.byteLength, m = got.meta;
       if (size > SOUND_MAX || total + size > SOUNDS_MAX || sounds.length >= 200) return false;
       total += size;
@@ -2321,7 +2322,7 @@ async function projectFile() {
       let ok = true;
       for (const ref of new Set(Zik.banks.refsOfDef(def))) if (!(ok = await take(ref.slice(5)))) break;
       if (ok) defs.push(def);
-      else { sounds.length = before; total = was; left.push((def.type === 'kit' ? 'kit ' : 'instrument ') + def.name + ' (plus de 24 Mo de sons, ou un son de plus de 8 Mo)'); }
+      else { sounds.length = before; total = was; left.push((def.type === 'kit' ? 'kit ' : 'instrument ') + def.name + ' (plus de 42 Mo de sons, ou un son de plus de 30 Mo)'); }
     }
     /* Strudel désigne les sons personnels par leur nom */
     if (p.strudel) for (const s of await Zik.library.list()) if (new RegExp('(^|[^a-z0-9])' + slug(s.name) + '([^a-z0-9]|$)').test(p.strudel)) wanted.add(s.id);
@@ -2330,18 +2331,89 @@ async function projectFile() {
     }
   }
   const data = sounds.length || defs.length ? JSON.stringify(Object.assign({}, p, { sounds, defs })) : text;
-  return { blob: new Blob([data], { type: 'application/json' }), count: sounds.length, left };
+  return { blob: new Blob([data], { type: 'application/json' }), count: sounds.length, left, missing: missing.length };
 }
+/* ce qui est parti avec le morceau, et ce qui n'a pas pu */
+const fileNotes = f => (f.count ? ' ' + f.count + ' son(s) personnel(s) inclus.' : '') +
+  (f.left.length ? ' Trop gros pour le fichier : ' + f.left.join(', ') + '. Exportez-les en paquet depuis l\u2019onglet Sons.' : '') +
+  (f.missing ? ' ' + f.missing + ' son(s) personnel(s) introuvable(s) dans ce navigateur, absent(s) du fichier.' : '');
+/* une copie, depuis la fenêtre Exporter : le fichier lié ne change pas */
 async function exportJson(say) {
   const tell = typeof say === 'function' ? say : toast;
   try {
     const f = await projectFile();
-    let msg = await save(fileName('json'), f.blob);
-    if (f.count) msg += ' ' + f.count + ' son(s) personnel(s) inclus.';
-    if (f.left.length) msg += ' Trop gros pour le fichier : ' + f.left.join(', ') + '. Exportez-les en paquet depuis l\u2019onglet Sons.';
-    tell(msg);
+    tell(await save(fileName('zik.json'), f.blob) + fileNotes(f));
   } catch (e) { tell((e && e.message) || 'Export impossible.'); }
 }
+
+/* ---------- Enregistrer et ouvrir sur l'ordinateur ---------- */
+/* fichier lié au morceau à l'écran : { name, handle (null : téléchargé ou ouvert sans accès), saved } */
+let link = null, saving = false;
+const REPLACES = ['Nouveau projet', 'Ouvrir un projet', 'Ouvrir un fichier', 'Ouvrir un lien', 'Charger l\u2019autre version', 'Nouveau morceau'];
+const FILE_TYPES = [{ description: 'Morceau Zik byMdS', accept: { 'application/json': ['.json', '.zik'] } }];
+/* le programme Windows a ses propres boutons : on lui laisse les fichiers */
+const desktop = id => $('#top #' + id);
+const canPick = name => !HOSTED && !(Zik.phone && Zik.phone()) && typeof window[name] === 'function';
+const dirty = () => !!link && S.serialize(P()) !== link.saved;
+function paintFile() {
+  const wrap = $('.namewrap'), note = $('#nm-file'), changed = dirty();
+  const text = !link ? 'Pas encore de fichier sur l\u2019ordinateur.'
+    : 'Sur l\u2019ordinateur : ' + link.name + (changed ? ', changements non enregistrés.' : ', à jour.');
+  if (note) { note.textContent = text; note.hidden = !!desktop('enregistrer'); }
+  if (wrap) { wrap.classList.toggle('dirty', changed); $('#pmore').title = 'Nouveau, ouvrir, enregistrer, renommer' + (link ? '. ' + text : ''); }
+}
+function setLink(next) { link = next; paintFile(); }
+/* as : choisir le fichier, même si un fichier est déjà lié (dans ce cas il est sinon réécrit) */
+async function saveToDisk({ as = false } = {}) {
+  if (desktop('enregistrer')) { desktop('enregistrer').click(); return; }
+  if (saving) return;
+  saving = true;
+  try {
+    let handle = !as && link ? link.handle : null;
+    if (!handle && canPick('showSaveFilePicker')) {
+      /* avant tout autre await : le sélecteur exige un geste récent */
+      try { handle = await window.showSaveFilePicker({ suggestedName: fileName('zik.json'), types: [{ description: FILE_TYPES[0].description, accept: { 'application/json': ['.json'] } }] }); }
+      catch (e) { if (e && e.name === 'AbortError') return; console.warn(e); }
+    }
+    const saved = S.serialize(P()), f = await projectFile();
+    if (handle) {
+      let out = null;
+      try { out = await handle.createWritable(); await out.write(f.blob); await out.close(); }
+      catch (e) {
+        if (out) try { await out.abort(); } catch (x) { /* déjà fermé */ }
+        console.warn(e);
+        throw new Error('Enregistrement impossible dans « ' + handle.name + ' ». Choisissez « Enregistrer sur l\u2019ordinateur » pour un autre fichier.');
+      }
+      setLink({ name: handle.name, handle, saved });
+      toast('« ' + handle.name + ' » enregistré sur l\u2019ordinateur.' + fileNotes(f));
+    } else {
+      const name = fileName('zik.json'), said = await save(name, f.blob);
+      setLink({ name, handle: null, saved });
+      toast((HOSTED ? said : '« ' + name + ' » téléchargé.') + fileNotes(f));
+    }
+  } catch (e) { toast((e && e.message) || 'Enregistrement impossible.'); }
+  finally { saving = false; }
+}
+/* Fichier choisi ou glissé : lu et vérifié en entier avant de remplacer quoi que ce soit. */
+async function openFile(file, handle) {
+  try {
+    if (file.size > S.FILE_MAX) throw new Error('Fichier trop volumineux pour un morceau Zik byMdS.');
+    const done = await switchProject(await importProject(await file.text()), 'Ouvrir un fichier');
+    if (!done) return false;
+    setLink({ name: file.name, handle: handle || null, saved: S.serialize(P()) });
+    toast('« ' + file.name + ' » ouvert.' + done.note);
+    return true;
+  } catch (e) { toast((e && e.message) || 'Ce fichier n\u2019est pas un morceau Zik byMdS.'); return false; }
+}
+/* glisser un fichier de morceau sur la page, hors des zones qui prennent des sons */
+document.addEventListener('dragover', e => { if (!e.defaultPrevented && Array.from(e.dataTransfer.types).includes('Files')) e.preventDefault(); });
+document.addEventListener('drop', e => {
+  if (e.defaultPrevented || !e.dataTransfer.files.length) return;
+  e.preventDefault();
+  const f = e.dataTransfer.files[0];
+  if (/\.(zik|json)$/i.test(f.name) && !document.querySelector('dialog[open]')) openFile(f);
+});
+
 /* Range les sons joints dans la bibliothèque ; un identifiant déjà pris par un autre son est remplacé. */
 async function importProject(text) {
   const { project, sounds, defs } = S.parseFile(text);
@@ -2628,7 +2700,13 @@ const app = {
   get engine() { return engine; }, history, ensureAudio, toast, confirm: confirmBox, goTo, save,
   // un onglet a lancé ou arrêté le moteur lui-même : le bouton Lecture et le vumètre suivent
   transport: () => { renderTransport(); if (playing()) startLoop(); },
-  resample: slot => resampleDialog(slot), renderLoop: resample, importSounds: () => Zik.importUI.open()
+  resample: slot => resampleDialog(slot), renderLoop: resample, importSounds: () => Zik.importUI.open(),
+  /* le programme Windows (natif/zik/web/pont.js) lit et écrit les fichiers lui-même avec ceci */
+  files: {
+    project: projectFile,
+    name: () => fileName('x').slice(0, -2),
+    open: async text => replaceProject(await importProject(text), 'Ouvrir un fichier')
+  }
 };
 if (Zik.perf) Zik.perf.setup({ h, btn, engine: () => engine, restart: () => resetAudio() });
 /* Sauvegarde complète : après une restauration, ce qui peut suivre tout de suite le fait (le reste au rechargement). */
@@ -2732,7 +2810,7 @@ async function saveProjectAs(raw) {
   if (S.listSaved().some(x => x.name === n) && !await confirmBox('Remplacer le projet « ' + n + ' » ?', 'Remplacer')) return false;
   commit('Nommer le projet', p => { p.name = n; });
   try { S.saveAs(n, P()); toast('Projet « ' + n + ' » enregistré.'); }
-  catch (e) { toast((e && e.message) || 'Enregistrement impossible : exportez le projet en .json.'); return false; }
+  catch (e) { toast((e && e.message) || 'Enregistrement impossible : enregistrez le morceau sur l\u2019ordinateur (Ctrl+S).'); return false; }
   return true;
 }
 /* Avant de remplacer le travail en cours : le ranger dans les projets s'il n'y est pas déjà.
@@ -2769,17 +2847,28 @@ async function openSavedProject(id, name) {
   return !!done;
 }
 function openDialog() {
-  dialog('Ouvrir un projet', (body, d) => {
+  dialog('Ouvrir un morceau', (body, d) => {
     const list = h('ul', { class: 'list', id: 'openlist' });
     for (const item of S.listSaved()) list.append(h('li', null, h('span', { text: item.name }),
       h('span', { class: 'lbl', text: item.date ? new Date(item.date).toLocaleDateString('fr-FR') : '' }),
       btn('Ouvrir', { onclick: async () => { if (await openSavedProject(item.id, item.name)) d.close(); } })));
-    if (!list.children.length) list.append(h('li', { text: 'Aucun projet enregistré.' }));
-    body.append(list);
+    if (!list.children.length) list.append(h('li', { text: 'Aucun morceau enregistré dans ce navigateur.' }));
+    const read = async (file, handle) => { if (await openFile(file, handle) && d.open) d.close(); };
+    const input = h('input', { type: 'file', id: 'openfile', accept: '.zik,.json,application/json', hidden: true, onchange: () => {
+      const f = input.files[0]; input.value = ''; if (f) read(f);
+    } });
+    const pick = async () => {
+      if (desktop('ouvrir')) { d.close(); desktop('ouvrir').click(); return; }
+      if (!canPick('showOpenFilePicker')) { input.click(); return; }
+      try { const [handle] = await window.showOpenFilePicker({ types: FILE_TYPES }); await read(await handle.getFile(), handle); }
+      catch (e) { if (!e || e.name !== 'AbortError') { console.warn(e); input.click(); } }
+    };
+    body.append(h('section', null, h('h3', { text: 'Sur l\u2019ordinateur' }), h('div', { class: 'row' }, btn('Choisir un fichier…', { id: 'openpick', onclick: pick }), input)),
+      h('section', null, h('h3', { text: 'Dans ce navigateur' }), list));
   });
 }
 function saveAsDialog() {
-  dialog('Enregistrer sous', (body, d) => {
+  dialog('Enregistrer dans ce navigateur', (body, d) => {
     const input = h('input', { class: 'field', id: 'saveasname', maxlength: 60, value: P().name || '', 'aria-label': 'Nom sous lequel enregistrer' });
     const ok = async () => { if (await saveProjectAs(input.value)) d.close(); };
     input.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); ok(); } });
@@ -2792,13 +2881,16 @@ function buildNameMenu() {
   const box = h('div', { class: 'popbox', id: 'namemenu' },
     btn('Nouveau', { id: 'nm-new', onclick: newProject }),
     btn('Ouvrir…', { id: 'nm-open', onclick: openDialog }),
-    btn('Enregistrer sous…', { id: 'nm-save', onclick: saveAsDialog }),
+    btn('Enregistrer sur l\u2019ordinateur…', { id: 'nm-disk', onclick: () => saveToDisk({ as: true }) }),
+    btn('Enregistrer dans ce navigateur…', { id: 'nm-save', onclick: saveAsDialog }),
     btn('Renommer', { id: 'nm-rename', onclick: () => setTimeout(() => { input.focus(); input.select(); }, 0) }),
-    h('p', { class: 'popnote', text: 'Votre travail est gardé automatiquement dans ce navigateur.' }));
+    h('p', { class: 'popnote', text: 'Votre travail est gardé automatiquement dans ce navigateur.' }),
+    h('p', { class: 'popnote', id: 'nm-file', role: 'status' }));
   wrap.append(box);
+  paintFile();
   const set = popMenu(wrap, [more, input], box);
-  more.addEventListener('click', () => set(box.hidden));
-  input.addEventListener('click', () => set(true));
+  more.addEventListener('click', () => { paintFile(); set(box.hidden); });
+  input.addEventListener('click', () => { paintFile(); set(true); });
   input.addEventListener('input', () => set(false));
   input.addEventListener('keydown', e => { if (e.key === 'Enter') set(false); else if (e.key === 'ArrowDown') { e.preventDefault(); set(true); box.querySelector('button').focus(); } });
 }
@@ -2878,23 +2970,15 @@ function settingsPanel() {
       if (!list.children.length) list.append(h('li', { text: 'Aucun projet enregistré.' }));
     };
     const saveAs = async () => { if (await saveProjectAs(pname.value)) fill(); };
-    const imp = h('input', { type: 'file', id: 'importjson', accept: '.json,application/json', hidden: true, onchange: async () => {
-      const f = imp.files[0]; if (!f) return;
-      imp.value = '';                                   // le même fichier reste proposable après un renoncement
-      try {
-        const done = await switchProject(await importProject(await f.text()), 'Importer un projet');
-        if (done) { d.close(); toast('Projet importé.' + done.note); } else fill();
-      }
-      catch (e) { toast(e.message || 'Ce fichier n\u2019est pas un projet Zik byMdS.'); }
-    } });
     const bak = h('input', { type: 'file', id: 'restorefile', accept: '.zip,application/zip', hidden: true, onchange: () => {
       const f = bak.files[0]; bak.value = ''; if (!f) return;
       d.close(); Zik.backup.restoreFile(f);
     } });
     body.append(
-      h('section', null, h('h3', { text: 'Projets' }),
-        h('div', { class: 'row' }, btn('Nouveau', { id: 'newproj', onclick: async () => { if (await newProject()) d.close(); } }), btn('Exporter en .json', { onclick: exportJson }), btn('Importer un .json', { onclick: () => imp.click() }), imp),
-        h('div', { class: 'row' }, pname, btn('Enregistrer sous', { id: 'dosave', onclick: saveAs })), list),
+      h('section', null, h('h3', { text: 'Projets dans ce navigateur' }),
+        h('div', { class: 'row' }, btn('Nouveau', { id: 'newproj', onclick: async () => { if (await newProject()) d.close(); } })),
+        h('div', { class: 'row' }, pname, btn('Enregistrer dans le navigateur', { id: 'dosave', onclick: saveAs })), list,
+        h('p', { class: 'lbl', text: 'Pour un fichier sur l\u2019ordinateur : le nom du morceau, en haut.' })),
       Zik.backup && h('section', { id: 'backup' }, h('h3', { text: 'Sauvegarde complète' }),
         h('div', { class: 'row' }, btn('Tout sauvegarder', { id: 'backupall', onclick: () => { d.close(); Zik.backup.saveAll(); } }),
           btn('Tout restaurer', { id: 'restoreall', onclick: () => bak.click() }), bak),
@@ -2918,14 +3002,14 @@ const firstSteps = () => [
   h('p', null, h('strong', { text: 'Créer' }), ' (barre Motif, à côté du style) : réécrit le motif affiché (parties non bloquées), sans toucher au tempo, à la tonalité, aux sons ni au morceau ; sur un projet neuf ou vide, installe le style en entier. ', h('strong', { text: 'Nouveau morceau dans ce style' }), ' (▾) : remplace tout, après avoir rangé votre travail dans les projets.'),
   h('p', null, h('strong', { text: 'Bloquer' }), ' et ', h('strong', { text: 'Relancer' }), ' : au-dessus de la batterie pour le kick et les autres percussions, dans les notes pour la basse, les accords et la mélodie. ', h('strong', { text: 'Kit' }), ' : au-dessus de la batterie.'),
   h('p', null, h('strong', { text: 'Longueur' }), ' : la durée du motif. ', h('strong', { text: 'Voir' }), ' : les mesures affichées dans la grille. ', h('strong', { text: 'Écouter' }), ', en haut : le motif affiché ou le morceau entier.'),
-  h('p', null, Zik.touch() ? 'En touchant le ' : 'Un clic sur le ', h('strong', { text: 'nom du morceau' }), Zik.phone && Zik.phone() ? ' (dans le menu) : nouveau,' : ' : nouveau, ouvrir, enregistrer sous, renommer. Votre travail est gardé automatiquement dans ce navigateur.'),
-  h('p', null, h('strong', { text: 'Export' }), Zik.phone && Zik.phone() ? ' : dans le menu. WAV, MP3, MIDI, projet, pistes séparées ou lien.' : ' : en haut. WAV, MP3, MIDI, projet, pistes séparées ou lien.'),
+  h('p', null, Zik.touch() ? 'En touchant le ' : 'Un clic sur le ', h('strong', { text: 'nom du morceau' }), Zik.phone && Zik.phone() ? ' (dans le menu) : nouveau,' : ' : nouveau, ouvrir, enregistrer, renommer. Votre travail est gardé automatiquement dans ce navigateur. ', h('strong', { text: 'Enregistrer sur l\u2019ordinateur' }), Zik.phone && Zik.phone() ? ' : télécharge un fichier avec vos sons, à rouvrir par Ouvrir.' : ' : un fichier avec vos sons, où vous voulez (Ctrl+S le réécrit) ; Ouvrir le relit.'),
+  h('p', null, h('strong', { text: 'Export' }), Zik.phone && Zik.phone() ? ' : dans le menu. WAV, MP3, MIDI, fichier du morceau, pistes séparées ou lien.' : ' : en haut. WAV, MP3, MIDI, fichier du morceau, pistes séparées ou lien.'),
   h('p', null, h('strong', { text: 'Partager' }), ' : un lien qui contient le morceau ; son contenu ne passe pas par le serveur.'),
   !(Zik.phone && Zik.phone()) && h('p', null, h('strong', { text: 'Groovebox' }), ' : ' + (Zik.touch() ? 'touchez' : 'cliquez') + ' son onglet, à gauche, pour n\u2019afficher que le rythme, la mélodie, l\u2019arrangement ou le mixage. Dans la frise, ' + (Zik.touch() ? 'toucher deux fois' : 'un double-clic sur') + ' un bloc ouvre son motif dans Rythme.')
 ];
 const SHORTCUTS = [
   ['Partout', [
-    ['Espace', 'lecture ou arrêt'], ['Ctrl ou Cmd + Z', 'annuler'], ['Ctrl ou Cmd + Maj + Z, ou + Y', 'rétablir'], ['?', 'afficher cette aide'], ['Échap', 'fermer la fenêtre'],
+    ['Espace', 'lecture ou arrêt'], ['Ctrl ou Cmd + S', 'enregistrer sur l\u2019ordinateur (avec Maj : dans un autre fichier)'], ['Ctrl ou Cmd + Z', 'annuler'], ['Ctrl ou Cmd + Maj + Z, ou + Y', 'rétablir'], ['?', 'afficher cette aide'], ['Échap', 'fermer la fenêtre'],
     ['Flèches, Début, Fin, Page haut et bas', 'tourner le bouton rond sélectionné']
   ]],
   ['Groovebox', [
@@ -2978,7 +3062,7 @@ function showIntro() {
 /* Deux onglets ont divergé : rien n'est écrasé tant que l'on n'a pas choisi. */
 function conflictBanner() {
   if (!S.conflict) return;
-  const run = fn => { try { fn(); } catch (e) { toast((e && e.message) || 'Enregistrement impossible : exportez le projet en .json.'); } };
+  const run = fn => { try { fn(); } catch (e) { toast((e && e.message) || 'Enregistrement impossible : enregistrez le morceau sur l\u2019ordinateur (Ctrl+S).'); } };
   const bar = h('div', { class: 'banner', id: 'conflict', role: 'alert', hidden: true },
     h('p', { text: 'Ce morceau a changé dans un autre onglet. Rien n\u2019est écrasé : choisissez la version à garder. L\u2019autre sera rangée dans Réglages, Projets.' }),
     btn('Charger l\u2019autre version', { id: 'loadother', onclick: () => run(() => {
@@ -3074,6 +3158,11 @@ const NAV_KEYS = ['Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Hom
 document.addEventListener('pointerdown', () => document.documentElement.classList.add('souris'), true);
 document.addEventListener('keydown', e => { if (NAV_KEYS.includes(e.key)) document.documentElement.classList.remove('souris'); }, true);
 document.addEventListener('keydown', e => {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey || e.key.toLowerCase() !== 's') return;
+  e.preventDefault();                                   // jamais « Enregistrer la page » du navigateur
+  if (!e.repeat && !document.querySelector('dialog[open]')) saveToDisk({ as: e.shiftKey });
+});
+document.addEventListener('keydown', e => {
   if (e.defaultPrevented || document.querySelector('dialog[open]')) return;
   const mod = e.ctrlKey || e.metaKey, key = e.key.toLowerCase();
   /* dans un champ de nombre, Espace ne s'écrit pas : il lance la lecture */
@@ -3109,8 +3198,10 @@ buildNameMenu();
 $('#export').addEventListener('click', () => exportDialog());
 if (Zik.share) $('#share').addEventListener('click', () => Zik.share.open());
 
-history.on(() => {
+history.on((p, info) => {
   draft = null;
+  if (link && REPLACES.includes(info.label.replace(/ \d+$/, ''))) setLink(null);     // un autre morceau : ne plus réécrire ce fichier
+  else if (link) paintFile();
   ui.slot = Math.min(ui.slot, P().patterns.length - 1);      // annuler peut retirer un motif
   push(P());
   render();
@@ -3140,7 +3231,7 @@ Zik.app = Object.assign(app, { ui, play, stop, setSlot, render, countIn: wantsCo
 
 /* en dernier : un lien reçu s'ouvre une fois l'interface prête */
 if (Zik.share) Zik.share.init({
-  h, btn, dialog, toast, confirm: confirmBox, current: () => P(), exportFile: exportJson,
+  h, btn, dialog, toast, confirm: confirmBox, current: () => P(), exportFile: () => saveToDisk({ as: true }),
   closeDialogs: () => $$('dialog[open]').forEach(d => d.close()),
   load(p) {
     if (Zik.strudel) Zik.strudel.stop();             // le code Strudel d'avant ne continue pas sur le morceau reçu

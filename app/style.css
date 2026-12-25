@@ -159,10 +159,12 @@ main{grid-area:main;padding:8px;min-width:0}
 .pop{position:relative;display:inline-flex}
 .popbox{position:absolute;top:calc(100% + 4px);left:0;z-index:30;display:flex;flex-direction:column;align-items:stretch;gap:4px;width:max-content;min-width:150px;max-width:280px;padding:6px;background:var(--panel);border:1px solid var(--line);border-radius:2px}
 .popbox p{margin:0;max-width:230px}
-.popnote{font-size:12px;line-height:1.35;color:var(--ink2)}
+.popnote{font-size:12px;line-height:1.35;color:var(--ink2);overflow-wrap:anywhere}
 .popbox .btn{justify-content:flex-start;text-align:left}
 #stylebox .popbox{left:auto;right:0}
-.namewrap #pmore{margin-left:-1px;padding:0 4px;min-width:0}
+.namewrap #pmore{margin-left:-1px;padding:0 4px;min-width:0;position:relative}
+/* fichier sur l'ordinateur avec des changements non enregistrés */
+.namewrap.dirty #pmore::after{content:'';position:absolute;top:2px;right:2px;width:5px;height:5px;border-radius:50%;background:var(--accent)}
 .listen{white-space:nowrap}
 @media (max-width:1279px){.listen{display:none}}
 .slot{min-width:34px;font-size:13px}

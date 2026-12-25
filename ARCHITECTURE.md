@@ -229,7 +229,7 @@ Ordre : synth-model, synth-views avant tab-modular. Essai : tests/G-views.js.
 - Instrument : `{id:'ui-…', type:'inst', name, gain, zones:[{ref, lo, hi, vlo, vhi, root, tune (cents), gain, a, h, d, s, r, ls, le}]}`.
 - `Zik.banks.merge(manifest)` ajoute les uns et les autres au manifeste (`user:true`) : le projet les désigne par `kit:'uk-…'` et `smp:ui-…`.
   Dans un manifeste, un fichier peut être `user:…` : passer par `Zik.refOf`.
-- Projet `.json` : `defs` accompagne `sounds` (8 Mo par son, 24 Mo et 200 sons au plus) ; un kit trop gros est laissé entier de côté, avec un message.
+- Fichier de morceau `.zik.json` (anciens `.json` lus de même) : le projet, plus `sounds` (base64) et `defs` qu'il utilise (30 Mo par son, 42 Mo et 200 sons au plus, 64 Mo pour le fichier) ; un kit trop gros est laissé entier de côté, avec un message. Relu par `Zik.state.parseFile`, donnée non fiable.
   Le paquet `.zikpack` ne contient que des sons, pas les définitions.
 
 ## SoundFont (`app/js/sf2.js`)
