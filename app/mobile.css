@@ -129,3 +129,12 @@ html.phone .insp>.lbl:only-child{display:none}
 
 /* l'offre du mode Léger reste au-dessus de la barre du bas */
 html.phone .perf-offre{bottom:calc(64px + env(safe-area-inset-bottom))}
+
+/* signe « Muette » : la rangée se resserre plutôt que d'en prendre une de plus */
+html.phone .melo>.row:has(>.off-sign:not([hidden])){column-gap:4px}
+html.phone .melo>.row:has(>.off-sign:not([hidden]))>.grow{display:none}
+html.phone .melo>.row:has(>.off-sign:not([hidden])) .seg .btn{padding:0 7px}
+html.phone .melo>.row:has(>.off-sign:not([hidden]))>.check{flex:1 1 0;min-width:72px;column-gap:4px}
+html.phone .melo>.row>.off-sign{padding:0 5px}
+/* accords : la liste occupe déjà la première ligne ; le signe (44 px au toucher) tient sur celle de « Toutes les notes » */
+html.phone .melo>.row:has(>select:not([hidden]))>.off-sign{order:1;margin:-8px 0}

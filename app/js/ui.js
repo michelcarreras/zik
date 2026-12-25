@@ -724,7 +724,9 @@ function buildGroovebox(root) {
   R.boxBar = h('span', { class: 'row box-bar', id: 'boxbar', hidden: true, role: 'group', 'aria-label': 'Cases sélectionnées' }, R.boxCount,
     btn('Vider', { id: 'boxclear', onclick: () => emptyCells('Vider des cases') }), btn('Copier', { id: 'boxcopy', onclick: copyCells }), R.boxPaste);
   R.kit = h('select', { class: 'select', id: 'drumkit', onchange: () => useKit(R.kit.value) });
-  const tools = h('div', { class: 'row drum-tools' }, h('h2', { text: 'Batterie' }),
+  R.drumOff = offSign('drumoff', () => 'drums');
+  R.sliceOff = offSign('sliceoff', () => 'slices');
+  const tools = h('div', { class: 'row drum-tools' }, h('h2', { text: 'Batterie' }), R.drumOff, R.sliceOff,
     h('label', { class: 'row', title: 'Les kits de l\u2019onglet Sons. Les sons choisis voix par voix sont remplacés.' }, h('span', { class: 'lbl', text: 'Kit' }), R.kit),
     R.detailBtn, view, h('span', { class: 'sep' }), drumParts, R.refollow, R.boxBar);
   const grid = h('section', { class: 'panel drums', id: 'drums', 'aria-label': 'Grille de batterie' }, tools, ruler);
@@ -1228,6 +1230,8 @@ function renderGrid() {
   }
   const has = !!(p.slicer && p.slicer.sample);
   R.sliceRow.hidden = !has;
+  renderOffSign(R.drumOff, p, 'drums');
+  if (has) renderOffSign(R.sliceOff, p, 'slices', 'Tranches'); else R.sliceOff.hidden = true;
   paintBox();
   if (!has) return;
   const n = sliceCount();
@@ -1500,7 +1504,7 @@ function buildMelodic() {
   rollEvents(); veloEvents(); keyboardEvents(R.kbd);
   R.shiftOct = oct;
   const melo = h('section', { class: 'panel melo', 'aria-label': 'Notes' },
-    h('div', { class: 'row' }, h('span', { class: 'seg' }, R.trackBtns), R.chordType, h('span', { class: 'grow' }),
+    h('div', { class: 'row' }, h('span', { class: 'seg' }, R.trackBtns), R.noteOff = offSign('noteoff', () => ui.track), R.chordType, h('span', { class: 'grow' }),
       h('label', { class: 'check' }, R.chromatic, 'Toutes les notes')),
     R.rollbox,
     h('p', { class: 'drop-note', id: 'rollhint', text: Zik.touch() ? 'Touchez une note pour la choisir. Glissez-la pour la déplacer, ou tirez son bord droit pour l\u2019allonger. Touchez-la deux fois pour l\u2019effacer.' : 'Clic : choisir une note. Glisser : la déplacer, ou tirer son bord droit pour l\u2019allonger. Double-clic, clic droit ou Suppr : l\u2019effacer.' }),
@@ -1534,6 +1538,7 @@ function renderRoll(force) {
   const rows = rollRows(), rh = matchMedia('(max-width:759px)').matches || (Zik.phone && Zik.phone()) ? 24 : 18;
   const sig = [ui.track, ui.slot, ui.bar, p.root, p.scale, rh, rows.join(), JSON.stringify(arr), JSON.stringify((pat.mods || {})[ui.track] || 0), ui.sel ? ui.sel.step + '.' + ui.sel.n : ''].join('|');
   R.trackBtns.forEach(b => pressed(b, b.dataset.track === ui.track));
+  renderOffSign(R.noteOff, p, ui.track);
   R.chordType.hidden = ui.track !== 'chords';
   R.chromatic.checked = ui.chromatic;
   if (!force && R.lane.dataset.sig === sig) return;
@@ -1638,7 +1643,7 @@ function rollEvents() {
     return { col: clamp(Math.floor((e.clientX - r.left) / r.width * 16), 0, 15), row: clamp(Math.floor((e.clientY - r.top) / rh), 0, R.rows_.length - 1) };
   };
   /* notes de la grille : muettes pendant la lecture, la boucle les joue déjà (pas de doublon) */
-  const listen = (notes, v) => { if (!playing()) hear(notes, v, 0.25); };
+  const listen = (notes, v) => { if (!playing() || trackOff(P(), ui.track)) hear(notes, v, 0.25); };
   /* au téléphone, la note n'est posée qu'au lever du doigt, et seulement s'il n'a pas bougé */
   let tap = null;
   lane.addEventListener('pointerdown', e => {
@@ -1988,6 +1993,24 @@ const PARAMS = {
 const MIXK = { pan: ['Pan', -1, 1, 0.01, 0, v => Math.abs(v) < 0.01 ? 'centre' : (v < 0 ? 'G ' : 'D ') + Math.round(Math.abs(v) * 100)], rev: ['Réverbe', 0, 1, 0.01, 0, pct], dly: ['Délai', 0, 1, 0.01, 0, pct], duck: ['Pompe', 0, 1, 0.01, 0, pct], cut: ['Filtre', 0, 1, 0.01, 0, pct], drive: ['Drive', 0, 1, 0.01, 0, pct] };
 const MIXDEF = { vol: 0.8, pan: 0, mute: false, solo: false, rev: 0, dly: 0, duck: 0, cut: 1, drive: 0 };
 const mixOf = (p, id) => (p.mix && p.mix[id]) || MIXDEF;
+/* pourquoi une piste ne s'entend pas à la lecture : 'mute', 'solo' (celui d'une autre) ou null */
+const trackOff = (p, id) => mixOf(p, id).mute ? 'mute' : !mixOf(p, id).solo && TRACKS.concat('drums', 'slices').some(t => mixOf(p, t).solo) ? 'solo' : null;
+/* le signe près des grilles : un clic rétablit la piste, sans toucher aux sons de la batterie */
+function offSign(id, track) {
+  return btn('', { id, class: 'btn off-sign', hidden: true, onclick: () => { const t = track(); commit('Rétablir la piste', p => {
+    if (trackOff(p, t) === 'solo' || TRACKS.concat('drums', 'slices').some(k => k !== t && mixOf(p, k).solo)) for (const k of ['drums', 'bass', 'chords', 'lead', 'slices']) setMix(p, k, 'solo', false);
+    setMix(p, t, 'mute', false);
+  }); } });
+}
+function renderOffSign(b, p, id, name) {
+  const why = trackOff(p, id);
+  b.hidden = !why;
+  if (!why) return;
+  b.textContent = (name ? name + ' : ' : '') + (why === 'mute' ? (name ? 'muettes' : 'Muette') : 'hors solo');
+  if (!name && why === 'solo') b.textContent = 'Hors solo';
+  b.title = (why === 'mute' ? 'Piste coupée à la console' : 'Une autre piste est écoutée seule') + ' : la lecture ne la joue pas, le jeu à la main reste audible. Cliquer pour la rétablir.';
+  b.setAttribute('aria-label', TNAME[id] + ' : ' + (why === 'mute' ? 'piste muette' : 'écartée par un solo') + ', rétablir');
+}
 const setMix = (p, id, key, v) => { if (!p.mix[id]) p.mix[id] = Object.assign({}, MIXDEF); p.mix[id][key] = v; };
 function mixKnob(id, key, label) {
   const d = MIXK[key];
@@ -2781,7 +2804,7 @@ const app = {
   get engine() { return engine; }, history, ensureAudio, toast, confirm: confirmBox, goTo, save,
   // un onglet a lancé ou arrêté le moteur lui-même : le bouton Lecture et le vumètre suivent
   transport: () => { renderTransport(); if (playing()) startLoop(); },
-  resample: slot => resampleDialog(slot), renderLoop: resample, importSounds: () => Zik.importUI.open(),
+  resample: slot => resampleDialog(slot), renderLoop: resample, importSounds: () => Zik.importUI.open(), trackOff: t => trackOff(P(), t),
   /* le programme Windows (natif/zik/web/pont.js) lit et écrit les fichiers lui-même avec ceci */
   files: {
     project: projectFile,

@@ -296,24 +296,65 @@ class Graph {
     chain(this.tracks, this.throwRev, this.revIn);
     chain(this.tracks, this.throwDly, this.dlyIn);
 
-    for (const name of TRACKS) {
-      const s = this.strip[name] = {
-        stage: new Stage(ctx, latency, offline, light), cut: F('lowpass', ctx.sampleRate / 2, 0), duck: G(1),
-        pan: ctx.createStereoPanner(), vol: G(1), rev: G(0), dly: G(0)
-      };
-      s.input = s.stage.input; s.input.gain.value = LEVEL[name];
-      if (name === 'drums') {
-        // saturation parallèle (même suréchantillonnage, donc alignée) puis compression
-        s.glue = new AudioWorkletNode(ctx, 'zik-glue', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit' });
-        s.parPre = G(0.25); s.par = S(curve('par', 0)); s.parGain = G(0.2);
-        chain(s.input, s.parPre, s.par, s.parGain, s.glue);
-        chain(s.stage.output, s.glue, s.cut);
-      } else s.stage.output.connect(s.cut);
-      chain(s.cut, s.duck, s.pan, s.vol, this.tracks);
-      if (WIDEN_HP[name] && !light) s.wide = this.widener(s.pan, s.vol, WIDEN_HP[name], name === 'lead' ? 1 : 0);
-      chain(s.vol, s.rev, this.revIn);
-      chain(s.vol, s.dly, this.dlyIn);
+    for (const name of TRACKS) this.strip[name] = this.makeStrip(name);
+  }
+
+  /* la tranche d'une piste ; sert aussi à la préécoute d'une piste muette (voir Monitor) */
+  makeStrip(name) {
+    const ctx = this.ctx, offline = this.offline, latency = this.latency, light = this.light;
+    const G = (v = 1) => { const n = ctx.createGain(); n.gain.value = v; return n; };
+    const F = (type, f, q = 0.707) => { const n = ctx.createBiquadFilter(); n.type = type; n.frequency.value = f; n.Q.value = q; return n; };
+    const S = (c, os = light ? 'none' : '4x') => { const n = ctx.createWaveShaper(); n.curve = c; n.oversample = os; return n; };
+    const chain = (...n) => { for (let i = 1; i < n.length; i++) n[i - 1].connect(n[i]); return n[n.length - 1]; };
+    const s = {
+      stage: new Stage(ctx, latency, offline, light), cut: F('lowpass', ctx.sampleRate / 2, 0), duck: G(1),
+      pan: ctx.createStereoPanner(), vol: G(1), rev: G(0), dly: G(0)
+    };
+    s.input = s.stage.input; s.input.gain.value = LEVEL[name];
+    if (name === 'drums') {
+      // saturation parallèle (même suréchantillonnage, donc alignée) puis compression
+      s.glue = new AudioWorkletNode(ctx, 'zik-glue', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit' });
+      s.parPre = G(0.25); s.par = S(curve('par', 0)); s.parGain = G(0.2);
+      chain(s.input, s.parPre, s.par, s.parGain, s.glue);
+      chain(s.stage.output, s.glue, s.cut);
+    } else s.stage.output.connect(s.cut);
+    chain(s.cut, s.duck, s.pan, s.vol, this.tracks);
+    if (WIDEN_HP[name] && !light) s.wide = this.widener(s.pan, s.vol, WIDEN_HP[name], name === 'lead' ? 1 : 0);
+    chain(s.vol, s.rev, this.revIn);
+    chain(s.vol, s.dly, this.dlyIn);
+    return s;
+  }
+
+  /* Préécoute : chemin parallèle d'une piste muette ou écartée par un solo, pour les sons joués à la main.
+     La tranche du mixage reste fermée (la lecture ne ressort pas). Créé seulement au premier son joué. */
+  monitorStrip(p, name) {
+    const m = this.mon || (this.mon = new Monitor(this));
+    clearTimeout(m.timers[name]); delete m.timers[name];
+    if (!m.strip[name]) {
+      m.strip[name] = this.makeStrip(name);
+      this.first = true;
+      this.applyMonitor(p, name);
+      this.first = false;
     }
+    return m;
+  }
+
+  applyMonitor(p, name) {
+    const s = this.mon.strip[name], x = (p.mix || {})[name] || {};
+    this.set(s.vol.gain, fader(x.vol));
+    this.applyStrip(s, name, x, false);
+    if (s.wide) this.set(s.wide.gain, this.width(p, name));
+  }
+
+  dropMonitor(name) {
+    const m = this.mon, s = m && m.strip[name];
+    if (!s) return;
+    clearTimeout(s.stage.timer);
+    for (const n of [s.duck, s.vol, s.rev, s.dly]) n.disconnect();
+    if (s.glue) { s.glue.port.postMessage({ type: 'dispose' }); s.glue.disconnect(); m.voicePan = {}; }
+    if (m.synth[name]) { m.synth[name].port.postMessage({ type: 'dispose' }); m.synth[name].disconnect(); delete m.synth[name]; delete m.sent[name]; }
+    if (m.mods[name]) { m.mods[name].inst.dispose(); delete m.mods[name]; }
+    delete m.strip[name];
   }
 
   /* côté = copie mono filtrée, déphasée par des passe-tout et légèrement retardée */
@@ -389,22 +430,13 @@ class Graph {
       const s = this.strip[name], x = mix[name] || {};
       const audible = this.audible(p, name);
       if (!audible || !this.auto.has(name + '.vol')) this.set(s.vol.gain, audible ? fader(x.vol) : 0);
-      this.set(s.pan.pan, clamp(num(x.pan, 0), -1, 1));
-      this.set(s.rev.gain, Math.pow(clamp(num(x.rev, 0), 0, 1), 1.5));
-      this.set(s.dly.gain, Math.pow(clamp(num(x.dly, 0), 0, 1), 1.5));
-      if (!this.auto.has(name + '.cut')) this.set(s.cut.frequency, cutFreq(clamp(num(x.cut, 1), 0, 1), ny));
-      const d = clamp(num(x.drive, 0), 0, 1);
-      s.stage.set(d);
-      if (name === 'drums') this.set(s.parGain.gain, 0.16 + 0.4 * d);
+      this.applyStrip(s, name, x, this.auto.has(name + '.cut'));
     }
     // largeur selon le style ; un son déjà large par l'unisson est moins élargi
     const w = Object.assign({ rev: 1 }, WIDTH, STYLE_WIDTH[p.style]);
     for (const name of TRACKS) {
       const s = this.strip[name];
-      if (!s.wide) continue;
-      const q = p.params && p.params[name], sound = String((p.sound && p.sound[name]) || '');
-      const native = q && !/^(smp|user|mod):/.test(sound) && q.uni > 1 ? clamp(num(q.width, 0), 0, 1) : 0;
-      this.set(s.wide.gain, w[name] * (1 - 0.4 * native));
+      if (s.wide) this.set(s.wide.gain, this.width(p, name));
     }
     for (let c = 0; c < 2; c++) { this.set(this.revDirect[c].gain, (1 + w.rev) / 2); this.set(this.revCross[c].gain, (1 - w.rev) / 2); }
     const sd = stepDuration(p);
@@ -423,7 +455,26 @@ class Graph {
     const pp = { glue: clamp(num(m.glue, 0.3), 0, 1), vol: fader(m.vol) * LEVEL.master };
     if (this.offline || immediate) this.masterParams = pp;
     this.master.port.postMessage({ type: 'params', p: pp });
+    if (this.mon) for (const name in this.mon.strip) this.applyMonitor(p, name);
     this.first = false;
+  }
+
+  applyStrip(s, name, x, autoCut) {
+    const ny = this.ctx.sampleRate / 2;
+    this.set(s.pan.pan, clamp(num(x.pan, 0), -1, 1));
+    this.set(s.rev.gain, Math.pow(clamp(num(x.rev, 0), 0, 1), 1.5));
+    this.set(s.dly.gain, Math.pow(clamp(num(x.dly, 0), 0, 1), 1.5));
+    if (!autoCut) this.set(s.cut.frequency, cutFreq(clamp(num(x.cut, 1), 0, 1), ny));
+    const d = clamp(num(x.drive, 0), 0, 1);
+    s.stage.set(d);
+    if (name === 'drums') this.set(s.parGain.gain, 0.16 + 0.4 * d);
+  }
+
+  width(p, name) {
+    const w = Object.assign({}, WIDTH, STYLE_WIDTH[p.style]);
+    const q = p.params && p.params[name], sound = String((p.sound && p.sound[name]) || '');
+    const native = q && !/^(smp|user|mod):/.test(sound) && q.uni > 1 ? clamp(num(q.width, 0), 0, 1) : 0;
+    return w[name] * (1 - 0.4 * native);
   }
 
   audible(p, name) {
@@ -534,6 +585,16 @@ class Graph {
     setTimeout(() => { try { this.revPre.disconnect(old.conv); } catch (e) { /* déjà retiré */ } old.conv.disconnect(); old.g.disconnect(); }, 200);
   }
 }
+
+/* Ce que le lecteur de notes voit d'un graphe, pour les seules tranches de préécoute. */
+class Monitor {
+  constructor(g) {
+    this.ctx = g.ctx; this.latency = g.latency; this.light = g.light; this.stem = null;
+    this.strip = {}; this.synth = {}; this.mods = {}; this.sent = {}; this.timers = {}; this.voicePan = {};
+    this.player = null;
+  }
+}
+Monitor.prototype.drumInput = Graph.prototype.drumInput;
 
 /* ------------------------------------------------------- lecteur de notes */
 /* Programme les évènements sur un graphe (direct ou hors ligne). */
@@ -854,6 +915,7 @@ class Player {
       }
     }
     for (const name of TRACKS) {
+      if (!this.g.strip[name]) continue;               // préécoute : seules les tranches ouvertes
       const g = this.g.strip[name].duck.gain;
       g.cancelScheduledValues(now);
       g.setTargetAtTime(1, now, 0.02);
@@ -1201,6 +1263,7 @@ class Engine {
     this._syncChop();
     this._syncSynths();
     this._syncMods(this.graph, project);
+    this._syncMonitor();
     const sr = this.ctx.sampleRate, need = this._needed(project);
     const want = this.stretchWanted(project);
     if (want) this.stretched(project.slicer.sample, sr, want);       // calcul en arrière-plan
@@ -1253,27 +1316,63 @@ class Engine {
     return Math.max(0, this._startAt - this.ctx.currentTime);
   }
 
+  _synthParams(track) {
+    const params = (this.project.params && this.project.params[track]) || {};
+    return this.light && params.uni > Zik.perf.LIGHT.unison ? Object.assign({}, params, { uni: Zik.perf.LIGHT.unison }) : params;
+  }
+
   _syncSynths() {
-    const p = this.project;
     this._sent = this._sent || {};
-    for (const tr of MELODIC) {
-      let params = (p.params && p.params[tr]) || {};
-      if (this.light && params.uni > Zik.perf.LIGHT.unison) params = Object.assign({}, params, { uni: Zik.perf.LIGHT.unison });
-      const json = JSON.stringify(params);
-      if (this._sent[tr] !== json) {
-        this._sent[tr] = json;
-        this.graph.synth[tr].port.postMessage({ type: 'params', p: params });
+    const mon = this.graph.mon;
+    for (const [g, sent] of [[this.graph, this._sent], [mon, mon && mon.sent]]) {
+      if (!g) continue;
+      for (const tr of MELODIC) {
+        if (!g.synth[tr]) continue;
+        const params = this._synthParams(tr), json = JSON.stringify(params);
+        if (sent[tr] !== json) { sent[tr] = json; g.synth[tr].port.postMessage({ type: 'params', p: params }); }
       }
     }
+  }
+
+  /* préécoute : suit le projet, et se démonte quelques secondes après le retour de la piste dans le mixage */
+  _syncMonitor() {
+    const g = this.graph, mon = g && g.mon;
+    if (!mon) return;
+    this._syncMods(mon, this.project, Object.keys(mon.mods));
+    for (const name in mon.strip) {
+      if (!g.audible(this.project, name)) { clearTimeout(mon.timers[name]); delete mon.timers[name]; continue; }
+      if (mon.timers[name]) continue;
+      mon.timers[name] = setTimeout(() => {
+        delete mon.timers[name];
+        if (this.graph !== g || !g.audible(this.project, name)) return;
+        const busy = Array.from(this._held).some(([k, h]) => h.mon && k.startsWith(name + ':'));
+        if (!busy) g.dropMonitor(name);
+      }, 4000);
+    }
+  }
+
+  /* lecteur d'un son joué à la main : celui du mixage, ou la préécoute si la piste est muette ou écartée */
+  _live(track) {
+    const g = this.graph, p = this.project;
+    if (g.audible(p, track)) return this.player;
+    const mon = g.monitorStrip(p, track);
+    const sound = String((p.sound && p.sound[track]) || '');
+    if (MELODIC.includes(track) && !mon.synth[track] && !/^(smp|user|mod):/.test(sound)) {
+      const n = g.makeSynth.call(mon, track, this._synthParams(track), []);
+      mon.sent[track] = JSON.stringify(this._synthParams(track));
+      if (this._bend[track]) n.port.postMessage({ type: 'bend', v: this._bend[track] });
+    }
+    return mon.player || (mon.player = new Player(this, mon));
   }
 
   modFor(graph, track) { const m = graph.mods && graph.mods[track]; return m && m.inst ? m : null; }
 
   /* synthé visuel : une instance par piste qui utilise un patch */
-  _syncMods(graph, p) {
+  _syncMods(graph, p, tracks = MELODIC) {
     graph.mods = graph.mods || {};
     const run = async () => {
-      for (const tr of MELODIC) {
+      for (const tr of tracks) {
+        if (!graph.strip[tr]) continue;                 // préécoute démontée entre-temps
         const s = String((p.sound && p.sound[tr]) || '');
         const entry = s.startsWith('mod:') && (p.patches || []).find((q) => 'mod:' + q.id === s);
         let m = graph.mods[tr];
@@ -1285,6 +1384,7 @@ class Engine {
         try {
           if (!m) {
             await Zik.modular.prepare(graph.ctx);
+            if (!graph.strip[tr]) continue;
             const inst = Zik.modular.create(graph.ctx, entry.patch, graph.strip[tr].input, { bpm: p.bpm, light: graph.light });
             graph.mods[tr] = { inst, json, id: entry.id, bpm: p.bpm };
           } else {
@@ -1314,7 +1414,7 @@ class Engine {
     this._extSolo = !!on;
     if (!this.graph) return;
     this.graph.extSolo = this._extSolo;
-    if (this.project) this.graph.apply(this.project, false);
+    if (this.project) { this.graph.apply(this.project, false); this._syncMonitor(); }
   }
 
   /* ---- transport ---- */
@@ -1417,6 +1517,8 @@ class Engine {
     this._held.clear();
     this._stopClicks(); this._startAt = 0;
     if (this.player) this.player.stopAll();
+    const mon = this.graph && this.graph.mon;
+    if (mon && mon.player) mon.player.stopAll();
     if (this.graph && this.graph.auto.size && this.project) { this.graph.setAuto(this.project, [], 0); this.graph.apply(this.project, false); }
     this._emit({ type: 'stop' });
   }
@@ -1475,7 +1577,7 @@ class Engine {
     if (!this.graph || !this.project) return;
     this._resume();
     const t = this.ctx.currentTime;
-    this.player.drum(this.project, voice, vel, t);
+    this._live('drums').drum(this.project, voice, vel, t);
     if (voice === 'kick') this.player.duck(this.project, t);
   }
 
@@ -1485,16 +1587,25 @@ class Engine {
     this.noteOff(track, midi);
     const p = this.project, sound = String((p.sound && p.sound[track]) || ''), t = this.ctx.currentTime;
     const key = track + ':' + midi;
+    const pl = this._live(track), g = pl.g, mon = pl !== this.player;
     if (sound.startsWith('smp:') || sound.startsWith('user:')) {
-      const v = this.player.sampleNote(track, sound, midi, vel, t, null);
+      const v = pl.sampleNote(track, sound, midi, vel, t, null);
       if (v && this._bend[track]) v.src.detune.value = this._bend[track] * 100;
-      this._held.set(key, { v });
+      this._held.set(key, { v, mon });
     } else if (sound.startsWith('mod:')) {
-      const m = this.modFor(this.graph, track);
-      if (m) { m.inst.noteOn(midi, vel, t); this._held.set(key, { mod: m }); this._modNote = key; }
-    } else if (this.graph.synth[track]) {
-      this.graph.synth[track].port.postMessage({ type: 'events', events: [{ type: 'on', t: 0, n: midi, v: vel, key: midi }] });
-      this._held.set(key, { synth: true });
+      const m = this.modFor(g, track);
+      if (m) { m.inst.noteOn(midi, vel, t); this._held.set(key, { mod: m, mon }); this._modNote = key; }
+      else if (mon) {                     // l'instance de préécoute se construit : jouer dès qu'elle est prête
+        const h = { mon };
+        this._held.set(key, h);
+        this._syncMods(g, p, [track]).then(() => {
+          const x = this.modFor(g, track);
+          if (x && this._held.get(key) === h) { x.inst.noteOn(midi, vel, this.ctx.currentTime); h.mod = x; this._modNote = key; }
+        });
+      }
+    } else if (g.synth[track]) {
+      g.synth[track].port.postMessage({ type: 'events', events: [{ type: 'on', t: 0, n: midi, v: vel, key: midi }] });
+      this._held.set(key, { synth: g.synth[track], mon });
     }
   }
 
@@ -1504,14 +1615,15 @@ class Engine {
     this._held.delete(key);
     if (h.v) this.player.release(h.v, this.ctx.currentTime, h.v.rel || 0.15);
     else if (h.mod) { if (this._modNote === key) h.mod.inst.noteOff(this.ctx.currentTime); }
-    else if (h.synth) this.graph.synth[track].port.postMessage({ type: 'events', events: [{ type: 'off', t: 0, key: midi }] });
+    else if (h.synth) h.synth.port.postMessage({ type: 'events', events: [{ type: 'off', t: 0, key: midi }] });
   }
 
   /* molette de hauteur, en demi-tons */
   bend(track, semis) {
     if (!this.graph || this._bend[track] === undefined) return;
     this._bend[track] = clamp(num(semis, 0), -12, 12);
-    if (this.graph.synth[track]) this.graph.synth[track].port.postMessage({ type: 'bend', v: this._bend[track] });
+    const mon = this.graph.mon;
+    for (const n of [this.graph.synth[track], mon && mon.synth[track]]) if (n) n.port.postMessage({ type: 'bend', v: this._bend[track] });
     for (const [key, h] of this._held) if (h.v && key.startsWith(track + ':')) h.v.src.detune.setTargetAtTime(this._bend[track] * 100, this.ctx.currentTime, 0.008);
   }
 
@@ -1520,11 +1632,17 @@ class Engine {
     this._resume();
     if (track === 'drums') { this.trigger(notes, vel); return; }
     if (track === 'slices') { this.playSlice(Array.isArray(notes) ? notes[0] : notes, vel); return; }
-    const t = this.ctx.currentTime + 0.005;
+    const p = this.project, pl = this._live(track), mod = String(p.sound && p.sound[track]).startsWith('mod:');
     let list = Array.isArray(notes) ? notes : [notes];
-    if (String(this.project.sound && this.project.sound[track]).startsWith('mod:')) list = [Math.max(...list)];
-    for (const n of list) this.player.note(this.project, track, n, vel, t, t + dur);
-    this.player.flush();
+    if (mod) list = [Math.max(...list)];
+    const go = () => {
+      if (!this.graph) return;
+      const t = this.ctx.currentTime + 0.005;
+      for (const n of list) pl.note(p, track, n, vel, t, t + dur);
+      pl.flush();
+    };
+    if (mod && pl !== this.player && !this.modFor(pl.g, track)) this._syncMods(pl.g, p, [track]).then(go);
+    else go();
   }
 
   async playKit(kitId, voice, vel = 0.8) {
@@ -1559,7 +1677,7 @@ class Engine {
     this._resume();
     const s = this.project.slicer;
     if (!s || !s.sample) return;
-    const go = () => { this._slices[i] = this.player.slice(this.project, i, vel, this.ctx.currentTime + 0.003, null); };
+    const go = () => { this._slices[i] = this._live('slices').slice(this.project, i, vel, this.ctx.currentTime + 0.003, null); };
     if (this.cached(s.sample, this.ctx.sampleRate)) go();
     else this._decode(s.sample, this.ctx.sampleRate).then((b) => { if (b) go(); });
   }
@@ -1581,6 +1699,8 @@ class Engine {
   }
 
   trackInput(track) { return this.graph ? this.graph.strip[track].input : null; }
+  /* entrée pour un instrument joué à la main (onglet Synthé) : audible même si la piste ne l'est pas */
+  liveInput(track) { return this.graph && this.project ? this._live(track).g.strip[track].input : null; }
 
   /* ---- rendu hors ligne ---- */
   async render(project, opts = {}, onProgress) {

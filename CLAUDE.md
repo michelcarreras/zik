@@ -61,6 +61,7 @@ Ailleurs : `app/style.css`, `app/themes.css` (thèmes de couleur, variables seul
 - Interface générale et groovebox : `E-test.js`, `N-ui.js`, `AG-exporter.js` (Générateur, Exporter), `M-app.js` (détails des pas, MIDI, calage, réenregistrement).
 - Projet et générateur : `D-test.mjs`, `M-steps.mjs`. Étirement : `M-stretch.mjs`.
 - Moteur : `C-run.js` (filtre possible), `C-bench.js`. Niveaux et stéréo : `O-mix.js`.
+- Jeu à la main sur piste muette ou hors solo (`engine.liveInput`, préécoute parallèle) et signe près des grilles : `AL-muet.js`.
 - Découpe et bibliothèque : `F-app.js`, `F-ui.js`, `F-library.js`, `F-onsets.js`.
 - Sauvegarde complète et restauration : `S-backup.js`.
 - Banques, `.zip`, kits, SoundFont : `P-banks.js`. Thèmes et contraste : `Q-themes.js`.

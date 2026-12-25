@@ -68,8 +68,8 @@
 
   /* muette pendant la lecture : la boucle joue déjà les notes (pas de doublon) */
   function listen(midi, v = 0.8) {
-    if (midi == null || app.engine.playing) return;
     const track = opt.track;
+    if (midi == null || (app.engine.playing && !app.trackOff(track))) return;
     app.ensureAudio().then(() => app.engine.preview(track, [midi], v, 0.35)).catch(() => {});
   }
 
