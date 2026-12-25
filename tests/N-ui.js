@@ -334,6 +334,28 @@ const D = (letter, octave) => octave * 7 + 'CDEFGAB'.indexOf(letter);
     await shot(page, 'panneaux-ouverts');
   });
 
+  await step('g. vumètre : éteint à l’arrêt, bouge pendant la lecture', async page => {
+    await closeIntro(page);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.waitForTimeout(200);
+    const img = () => page.evaluate(() => document.querySelector('#meter').toDataURL());
+    const off = await page.evaluate(() => { const c = document.querySelector('#meter'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; return { w: c.getBoundingClientRect().width, dessine: d.some((v, i) => i % 4 === 3 && v > 0), nom: c.getAttribute('aria-label'), titre: c.title }; });
+    check(off.w === 52 && off.dessine && /saturation/.test(off.nom) && off.titre === off.nom, 'segments éteints, largeur et explication', off);
+    const rest = await img();
+    await page.click('#play'); await page.waitForTimeout(900);
+    check(await img() !== rest, 'allumé pendant la lecture');
+    await page.click('#play');
+    await page.waitForFunction(r => document.querySelector('#meter').toDataURL() === r, rest, { timeout: 8000 });
+    check(true, 'éteint après l’arrêt');
+    await page.screenshot({ path: path.join(SHOTS, 'entete-1280.png'), clip: { x: 0, y: 0, width: 1280, height: 60 } });
+    await page.emulateMedia({ colorScheme: 'dark' }); await page.waitForTimeout(200);
+    check(await img() !== rest, 'redessiné au changement de thème');
+    await page.screenshot({ path: path.join(SHOTS, 'entete-1280-sombre.png'), clip: { x: 0, y: 0, width: 1280, height: 60 } });
+    await page.click('#play'); await page.waitForTimeout(900);
+    await page.screenshot({ path: path.join(SHOTS, 'entete-1280-lecture.png'), clip: { x: 0, y: 0, width: 1280, height: 60 } });
+    await page.click('#play');
+  });
+
   check(!errors.length, 'aucune erreur de page', errors.slice(0, 4));
   await browser.close(); server.close();
   console.log(fails ? fails + ' échec(s)' : 'Tout est bon.');

@@ -457,17 +457,36 @@ function startLoop() {
   loopOn = true;
   requestAnimationFrame(frame);
 }
-const meterCtx = () => $('#meter').getContext('2d');
-function drawMeter() {
-  const c = meterCtx(), m = playing() || audioReady ? engine.meter() : null;
-  c.clearRect(0, 0, 96, 20);
-  if (!m) return 0;
-  const css = getComputedStyle(document.documentElement);
-  const w = v => clamp((20 * Math.log10(Math.max(v, 1e-5)) + 48) / 48, 0, 1) * 94;
-  c.fillStyle = css.getPropertyValue(m.peak > 0.99 ? '--accent' : '--ink');
-  c.fillRect(1, 3, w(m.l), 6); c.fillRect(1, 11, w(m.r), 6);
-  return Math.max(m.l, m.r);
+/* Vumètre : huit segments par voie, éteints (pâles) à l'arrêt ; les deux derniers marquent la saturation. */
+const METER_SEGS = 8, METER_HOT = 2;
+function paintMeter(m) {
+  const cv = $('#meter'), dpr = window.devicePixelRatio || 1;
+  const W = Math.round(cv.clientWidth * dpr), H = Math.round(cv.clientHeight * dpr);
+  if (!W || !H) return;
+  if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+  const c = cv.getContext('2d'), css = getComputedStyle(document.documentElement);
+  const ink = css.getPropertyValue('--ink'), accent = css.getPropertyValue('--accent');
+  const gap = Math.max(1, Math.round(dpr)), edge = gap, bar = Math.floor((H - 2 * edge - gap) / 2);
+  const x = i => edge + Math.round(i * (W - 2 * edge + gap) / METER_SEGS);
+  c.clearRect(0, 0, W, H);
+  [m ? m.l : 0, m ? m.r : 0].forEach((v, row) => {
+    const lit = v > 0.002 ? Math.ceil(clamp((20 * Math.log10(v) + 48) / 48, 0, 1) * METER_SEGS) : 0;
+    for (let i = 0; i < METER_SEGS; i++) {
+      const hot = i >= METER_SEGS - METER_HOT, on = i < lit;
+      c.fillStyle = hot || (on && m.peak > 0.99) ? accent : ink;
+      c.globalAlpha = on ? 1 : hot ? 0.32 : 0.16;
+      c.fillRect(x(i), edge + row * (bar + gap), x(i + 1) - x(i) - gap, bar);
+    }
+  });
+  c.globalAlpha = 1;
 }
+function drawMeter() {
+  const m = playing() || audioReady ? engine.meter() : null;
+  paintMeter(m);
+  return m ? Math.max(m.l, m.r) : 0;
+}
+/* au chargement et quand la largeur change (le canvas est redimensionné, donc effacé) */
+new ResizeObserver(() => { if (!loopOn) paintMeter(null); }).observe($('#meter'));
 function frame() {
   if (!engine) { loopOn = false; return; }
   let level = 0;
@@ -479,7 +498,7 @@ function frame() {
     }
   } catch (e) { console.warn(e); }
   if (playing() || level > 0.002) { if (Zik.perf) Zik.perf.next(frame); else requestAnimationFrame(frame); }
-  else { loopOn = false; meterCtx().clearRect(0, 0, 96, 20); renderTransport(); clearHead(); }
+  else { loopOn = false; paintMeter(null); renderTransport(); clearHead(); }
 }
 function showPosition(pos) {
   const step = Math.floor(pos.step), slot = pos.slot, key = slot + ':' + step + ':' + pos.chainIndex;
@@ -2593,7 +2612,7 @@ function applyTheme() {
   if (t === 'light' || t === 'dark') root.dataset.theme = t; else delete root.dataset.theme;
   if (s !== 'acier' && SKINS.some(x => x[0] === s)) root.dataset.skin = s; else delete root.dataset.skin;
   root.dataset.shade = t === 'light' || t === 'dark' ? t : darkQuery.matches ? 'dark' : 'light';
-  if (engine && audioReady) drawMeter();
+  if (engine && audioReady) drawMeter(); else paintMeter(null);
 }
 applyTheme();
 darkQuery.addEventListener('change', applyTheme);

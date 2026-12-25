@@ -344,14 +344,12 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
   .top .btn{padding-left:6px;padding-right:6px}
   .top label[for="pname"],.top label[for="root"],#swingv{display:none}
   #pname{width:104px}
-  #meter{width:32px}
 }
 /* à 1280, barre de défilement comprise, l'en-tête doit encore tenir avec l'interrupteur */
 @media (min-width:760px) and (max-width:1360px){
   #pname{width:102px}
   #scale{width:96px}
   #swing{width:48px}
-  #meter{width:24px}
   .play{min-width:74px}
   .top .btn,.adv{font-size:11.5px}
   .top .btn{padding-left:5px;padding-right:5px}
@@ -361,6 +359,10 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
   .adv i{width:24px}
   .adv[aria-checked="true"] i::after{left:11px}
   .top .play{font-size:12px}
+}
+/* seul cas trop serré pour le vumètre entier */
+@media (min-width:760px) and (max-width:1150px){
+  #meter{width:28px}
 }
 @media (max-width:1100px){
   .drow{grid-template-columns:206px minmax(0,1fr)}
