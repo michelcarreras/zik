@@ -131,7 +131,7 @@
     if (mq.addEventListener) mq.addEventListener('change', change);
     $('#tablist').addEventListener('click', () => { openMenu(false); setTimeout(() => { if (mq.matches) sections(); }, 0); });
     document.addEventListener('pointerdown', e => { if (menu && !menu.hidden && !e.target.closest('#mmenu,#menubtn,dialog')) openMenu(false); });
-    document.addEventListener('click', e => { if (e.target.closest('#help,#remark,#settings,#importbtn,#share,#mmenu .link')) openMenu(false); });
+    document.addEventListener('click', e => { if (e.target.closest('#help,#settings,#importbtn,#share,#mmenu .link')) openMenu(false); });
     document.addEventListener('keydown', e => { if (e.key === 'Escape') openMenu(false); });
   });
 })();

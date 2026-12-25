@@ -99,7 +99,7 @@ Le projet précédent de l'utilisateur a déçu par le son. C'est LA priorité.
 
 ## Interface
 Sobre, comme une vraie machine : aplat gris acier clair #d5dbe0, noir #111, blanc, un seul accent rouge #e8251a. Inter Tight 600 pour les titres et Inter pour le texte (Google Fonts, avec repli). Pas de dégradés, pas de cartes arrondies, pas d'icônes décoratives, pas de texte marketing, pas de capitales espacées. Rayons 2 px max. Thème sombre #16191c selon prefers-color-scheme et `data-theme` sur la racine.
-Conçu d'abord pour l'ordinateur (la version téléphone est abandonnée). Onglets en colonne à gauche. Réglages en haut à droite. Bouton « Une remarque ? ». Signature « byMdS » discrète en bas à gauche, à côté des mentions légales, des crédits et du contact.
+Conçu d'abord pour l'ordinateur (la version téléphone est abandonnée). Onglets en colonne à gauche. Réglages en haut à droite. Aide « ? » avec un lien vers le formulaire de contact. Panneaux réductibles à leur titre (`Zik.fold`, `zik.replie`). Signature « byMdS » discrète en bas à gauche, à côté des mentions légales, des crédits et du contact.
 La liste des onglets est donnée plus bas. Rien pour les fonctions non codées.
 
 # Révision 2 : les cinq outils dans la même version (prime sur ce qui précède en cas d'écart)

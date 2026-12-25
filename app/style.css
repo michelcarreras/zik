@@ -40,6 +40,25 @@ p{margin:0 0 8px}
 .btn.accent{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
 .field,.select{font:500 13px var(--font);color:var(--ink);background:var(--panel2);border:1px solid var(--line);border-radius:2px;min-height:28px;padding:0 6px;min-width:0;max-width:100%}
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:2px;padding:8px 10px;min-width:0}
+/* icônes au trait (boutons Annuler, Rétablir) */
+.btn.ico{min-width:32px;padding:0}
+.i-line,.fold-btn path{fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+/* Panneaux repliables : flèche en haut à gauche (vers le haut : réduire ; vers le bas : rouvrir) */
+.fold-title{display:none}
+.has-fold{position:relative}
+.fold-btn{position:absolute;left:3px;top:5px;width:20px;height:24px;padding:0;border:0;border-radius:2px;background:none;color:var(--ink2);cursor:pointer;display:flex;align-items:center;justify-content:center}
+.fold-btn.low{top:9px}
+.fold-btn:hover{color:var(--ink);background:var(--panel2)}
+.fold-btn[aria-expanded="false"] svg{transform:rotate(180deg)}
+html:not(.phone) .fold-row{padding-left:18px}
+html:not(.phone) .panel.row.fold-row{padding-left:28px}
+html:not(.phone) .panel.folded>:not(.fold-btn):not(.fold-title){display:none!important}
+html:not(.phone) .panel.folded>.fold-title{display:block;font:600 14px/24px var(--font-title);padding-left:18px}
+html:not(.phone) .panel.row.folded>.fold-title{padding-left:0}
+html:not(.phone) .panel.folded{padding-top:5px;padding-bottom:5px}
+html:not(.phone) .panel.folded>.fold-btn{top:5px}
+html:not(.phone) .fx-wrap>.folded{align-self:start}
+html.phone .fold-btn{display:none}
 .row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;min-width:0}
 .seg{display:inline-flex}
 .seg .btn{border-radius:0;margin-left:-1px}

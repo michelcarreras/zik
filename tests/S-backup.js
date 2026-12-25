@@ -58,8 +58,9 @@ fs.mkdirSync(SHOTS, { recursive: true });
     const kit = await Zik.banks.createKit('Kit maison', new Map([[kitSound, 'snare']]), 'neuf');
     const p = structuredClone(Zik.app.history.get());
     p.voices.kick.sample = 'user:' + kickId; p.kit = kit.id; p.bpm = 101;
-    Zik.state.saveAs('Premier', p);
-    Zik.state.saveAs('Second', Object.assign(structuredClone(p), { bpm: 102 }));
+    /* dates distinctes : l'ordre de restauration (le plus récent d'abord) ne dépend pas de la milliseconde */
+    Zik.state.saveAs('Premier', p, Date.now() - 2000);
+    Zik.state.saveAs('Second', Object.assign(structuredClone(p), { bpm: 102 }), Date.now() - 1000);
     Zik.app.history.commit('essai', d => { d.name = 'En chantier'; d.bpm = 133; d.voices.kick.sample = 'user:' + kickId; d.kit = kit.id; });
     for (const [k, v] of Object.entries({ 'zik.theme': 'dark', 'zik.skin': 'sable', 'zik.synthview': 'cables', 'zik.miditarget': 'drums', 'zik.avance': '1', 'zik.mididevices': '[{"k":"ab12","id":"in-0","name":"Clavier","maker":"","target":"bass"}]' })) localStorage.setItem(k, v);
     localStorage.setItem('zik.metro', JSON.stringify({ on: true, vol: 0.25, countIn: true }));

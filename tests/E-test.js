@@ -189,9 +189,11 @@ function wavFile() {
   check(await page.evaluate(() => document.documentElement.dataset.theme) === 'dark', 'thème sombre');
   await page.selectOption('#theme', 'auto');
   await page.click('dialog >> text=Fermer');
-  await page.click('#remark'); await page.fill('#remarktext', 'Le kick'); await page.click('#copyremark'); await page.waitForTimeout(200);
-  const clip = await page.evaluate(() => navigator.clipboard.readText());
-  check(clip.includes('Le kick') && clip.includes('tempo') && clip.includes('kit'), 'remarque copiée', clip);
+  check(!await page.locator('#remark').count(), 'plus de bouton « Une remarque ? »');
+  await page.route('**/contact.php', r => r.fulfill({ contentType: 'application/json', body: '{"zik":"contact","ok":false,"message":"Indisponible."}' }));
+  await page.click('#help'); await page.click('#helpcontact');
+  await page.locator('dialog[open] #contactbox').waitFor();
+  check(await page.locator('dialog[open]').count() === 1, 'aide : « Une remarque, un bug ? » ouvre le contact');
   await page.click('dialog >> text=Fermer');
 
   /* onglets */

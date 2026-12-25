@@ -31,6 +31,35 @@ const store = {
   set(k, v) { try { localStorage.setItem(k, v); return true; } catch (e) { return false; } }
 };
 
+/* ---------- Panneaux repliables ---------- */
+/* La flèche en haut à gauche réduit le panneau à son titre. Choix gardé dans « zik.replie » ; sans effet au téléphone. */
+const folds = [];
+const folded = () => { try { const a = JSON.parse(store.get('zik.replie') || '[]'); return new Set(Array.isArray(a) ? a : []); } catch (e) { return new Set(); } };
+Zik.fold = (panel, id, title, onChange) => {
+  const row = panel.classList.contains('row') ? panel : panel.firstElementChild;
+  const b = h('button', { type: 'button', class: 'fold-btn' + (row.tagName === 'H2' ? '' : ' low'), 'aria-label': 'Panneau ' + title, onclick: () => {
+    const set = folded(), on = !set.has(id);
+    if (on) set.add(id); else set.delete(id);
+    store.set('zik.replie', JSON.stringify([...set]));
+    apply(on);
+    if (onChange) onChange(on);
+    if (!on) window.dispatchEvent(new Event('resize'));   // les dessins reprennent leurs mesures
+  } });
+  b.innerHTML = '<svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M2 8l4-4 4 4"/></svg>';
+  const apply = on => {
+    panel.classList.toggle('folded', on);
+    b.setAttribute('aria-expanded', String(!on));
+    b.title = on ? 'Rouvrir ce panneau' : 'Réduire ce panneau';
+  };
+  row.classList.add('fold-row');
+  panel.classList.add('has-fold');
+  panel.prepend(b, h('span', { class: 'fold-title', text: title }));
+  apply(folded().has(id));
+  folds.push(() => apply(false));
+  return panel;
+};
+const unfoldAll = () => { store.set('zik.replie', '[]'); folds.forEach(f => f()); window.dispatchEvent(new Event('resize')); };
+
 /* ---------- Potentiomètre partagé ---------- */
 const NS = 'http://www.w3.org/2000/svg';
 function arc(a0, a1) {
@@ -588,7 +617,18 @@ function buildGroovebox(root) {
   sliceEvents(sliceSteps);
   setColumns(1);
 
-  root.append(gen, pat, R.arr.el, grid, h('div', { class: 'melo-wrap' }, buildMelodic(), buildSoundPanel()), buildMixer(), h('div', { class: 'fx-wrap' }, buildPerf(), buildExport()));
+  const melo = buildMelodic(), sound = buildSoundPanel(), mixer = buildMixer(), perf = buildPerf(), exp = buildExport();
+  root.append(gen, pat, R.arr.el, grid, h('div', { class: 'melo-wrap' }, melo, sound), mixer, h('div', { class: 'fx-wrap' }, perf, exp));
+  Zik.fold(gen, 'generateur', 'Générateur');
+  Zik.fold(pat, 'motif', 'Motif');
+  Zik.fold(R.arr.el, 'morceau', 'Morceau');
+  /* rien de caché ne reste sélectionné : Suppr n'efface pas à l'aveugle */
+  Zik.fold(grid, 'batterie', 'Batterie', on => { if (on) { ui.box = null; paintBox(); } });
+  Zik.fold(melo, 'notes', 'Notes', on => { if (on) ui.sel = null; renderRoll(true); if (!on) scrollRoll(); });
+  Zik.fold(sound, 'son', 'Son');
+  Zik.fold(mixer, 'console', 'Console');
+  Zik.fold(perf, 'direct', 'En direct');
+  Zik.fold(exp, 'exporter', 'Exporter');
   R.built = true;
   setDetails(!!ui.detail);
 }
@@ -2507,7 +2547,7 @@ function strudelNote() {
     '. Il est repris dans le WAV et le MP3, pas dans les pistes séparées ni le MIDI.';
 }
 
-/* ---------- Réglages, projets, remarque, aide ---------- */
+/* ---------- Réglages, projets, aide ---------- */
 const SKINS = [['acier', 'Acier'], ['nuit', 'Nuit bleue'], ['sable', 'Sable'], ['foret', 'Forêt'], ['craie', 'Craie, contraste fort']];
 const darkQuery = matchMedia('(prefers-color-scheme: dark)');
 /* les dessins sur canevas relisent les variables CSS après chaque changement */
@@ -2614,35 +2654,13 @@ function settingsPanel() {
         h('p', { class: 'lbl', text: 'Un fichier .zip avec vos projets, vos sons, vos kits et vos réglages, pour les retrouver sur un autre ordinateur. Restaurer ajoute sans rien écraser.' })),
       Zik.midi && Zik.midi.panel(() => d.close()),
       h('section', { id: 'appearance' }, h('h3', { text: 'Apparence' }), h('div', { class: 'row' }, h('label', { class: 'lbl', for: 'theme', text: 'Clair ou sombre' }), theme),
-        h('span', { class: 'lbl', text: 'Couleurs' }), skins),
+        h('span', { class: 'lbl', text: 'Couleurs' }), skins,
+        h('div', { class: 'row' }, btn('Disposition de départ', { id: 'unfoldall', title: 'Rouvre tous les panneaux réduits', onclick: () => { unfoldAll(); toast('Tous les panneaux sont rouverts.'); } }))),
       Zik.perf && Zik.perf.panel(),
       h('section', null, h('h3', { text: 'Audio' }), h('p', { text: latency }),
         h('div', { class: 'row' }, btn('Relancer l\u2019audio', { onclick: () => { d.close(); resetAudio(); } }), btn('Aide et raccourcis', { onclick: () => { d.close(); helpPanel(); } }))),
       ...creditSections());
     fill();
-  });
-}
-function remarkPanel() {
-  dialog('Une remarque ?', body => {
-    const area = h('textarea', { class: 'field', id: 'remarktext', 'aria-label': 'Votre remarque', placeholder: 'Ce qui vous gêne, ce qui manque, ce qui sonne mal' });
-    const out = h('textarea', { class: 'field', readonly: true, hidden: true, 'aria-label': 'Texte à copier' });
-    const msg = h('p', { class: 'lbl', role: 'status' });
-    const summary = () => {
-      const p = P(), st = G.STYLES.find(s => s.id === p.style), tab = tabs.find(t => t.id === ui.tab);
-      return 'Zik byMdS : onglet ' + (tab ? tab.name : ui.tab) + ', style ' + (st ? st.name : p.style) + ', kit ' + kitName(p.kit) + ', tempo ' + p.bpm +
-        ', fenêtre ' + innerWidth + ' x ' + innerHeight + ', navigateur ' + navigator.userAgent;
-    };
-    body.append(h('p', { text: 'Rien n\u2019est envoyé automatiquement. Le bouton copie votre texte, à coller ensuite dans la conversation.' }), area,
-      h('div', { class: 'row' }, btn('Copier', { class: 'btn on', id: 'copyremark', onclick: async () => {
-        const text = area.value.trim() + '\n\n' + summary();
-        try { await navigator.clipboard.writeText(text); msg.textContent = 'Copié. Collez-le dans la conversation.'; }
-        catch (e) {
-          out.hidden = false; out.value = text; out.select();
-          let ok = false;
-          try { ok = document.execCommand('copy'); } catch (err) { /* copie manuelle */ }
-          msg.textContent = ok ? 'Copié. Collez-le dans la conversation.' : 'Copie automatique refusée : le texte est sélectionné, copiez-le à la main.';
-        }
-      } })), msg, out);
   });
 }
 /* ---------- Aide ---------- */
@@ -2684,8 +2702,9 @@ const SHORTCUTS = [
 ];
 function helpPanel() {
   const phone = Zik.phone && Zik.phone();
-  dialog(phone ? 'Aide' : 'Aide et raccourcis clavier', body => {
-    body.append(h('section', { id: 'helpsteps' }, h('h3', { text: 'Premiers pas' }), firstSteps()));
+  dialog(phone ? 'Aide' : 'Aide et raccourcis clavier', (body, d) => {
+    body.append(h('section', { id: 'helpsteps' }, h('h3', { text: 'Premiers pas' }), firstSteps(),
+      Zik.pages && h('p', null, btn('Une remarque, un bug ?', { class: 'link', id: 'helpcontact', onclick: () => { d.close(); Zik.pages.contact(); } }))));
     if (!phone) body.append(h('section', { id: 'helpkeys' }, h('h3', { text: 'Raccourcis clavier' }),
       SHORTCUTS.map(([title, list, cls]) => h('div', { class: cls }, h('h4', { text: title }), h('ul', { class: 'list' },
         list.map(([k, v]) => h('li', null, h('strong', { text: k }), h('span', { text: v }))))))));
@@ -2768,7 +2787,6 @@ const undo = () => { draft = null; history.undo(); };
 const redo = () => { draft = null; history.redo(); };
 $('#undo').addEventListener('click', undo);
 $('#redo').addEventListener('click', redo);
-$('#remark').addEventListener('click', remarkPanel);
 $('#settings').addEventListener('click', settingsPanel);
 $('#help').addEventListener('click', helpPanel);
 $('#advanced').addEventListener('click', toggleAdvanced);

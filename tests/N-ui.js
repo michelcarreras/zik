@@ -305,6 +305,35 @@ const D = (letter, octave) => octave * 7 + 'CDEFGAB'.indexOf(letter);
     await shot(page, 'partition-defaut-1280');
   });
 
+  await step('f. panneaux repliables, annuler et rétablir en icônes', async page => {
+    await closeIntro(page);
+    for (const [id, name, key] of [['#undo', 'Annuler', 'Z'], ['#redo', 'Rétablir', 'Maj + Z']]) {
+      const b = page.locator(id);
+      check(await b.getAttribute('aria-label') === name && (await b.getAttribute('title')).includes(key) && !(await b.textContent()).trim() && await b.locator('svg').count() === 1, 'icône ' + name);
+    }
+    const n = await page.locator('#view-groovebox .fold-btn').count();
+    check(n === 9, 'une flèche par panneau', n);
+    const scroll = () => page.evaluate(() => document.querySelector('.rollbox').scrollTop);
+    const before = await scroll();
+    const drums = page.locator('#drums > .fold-btn'), cell = page.locator('#drums .cell').first();
+    await drums.focus(); await page.keyboard.press('Enter');
+    check(await drums.getAttribute('aria-expanded') === 'false' && !await cell.isVisible() && await page.locator('#drums > .fold-title').isVisible(), 'batterie réduite au clavier');
+    for (const s of ['[aria-label="Générateur"]', '[aria-label="Motifs"]', '.arr', '.melo', '.sound', '[aria-label="Console"]', '[aria-label="Jeu en direct"]', '[aria-label="Export"]']) await page.click('#view-groovebox ' + s + ' > .fold-btn');
+    await shot(page, 'panneaux-reduits');
+    await page.evaluate(() => document.activeElement.blur());
+    await page.keyboard.press('Space'); await page.waitForTimeout(600);
+    check(await page.locator('#play').evaluate(e => e.classList.contains('on')), 'lecture, panneaux réduits');
+    await page.keyboard.press('Space');
+    await page.reload(); await page.waitForTimeout(600);
+    check(await page.locator('#view-groovebox .panel.folded').count() === 9, 'état gardé après rechargement');
+    await page.click('.melo > .fold-btn'); await page.click('.arr > .fold-btn'); await page.waitForTimeout(200);
+    const drawn = await page.evaluate(() => [document.querySelector('.rollbox').scrollTop, document.querySelector('.arr-block') && document.querySelector('.arr-block').offsetWidth]);
+    check(drawn[0] === before && drawn[1] > 0, 'notes et frise redessinées à la réouverture', [drawn, before]);
+    await page.click('#settings'); await page.click('#unfoldall'); await page.click('dialog[open] >> text=Fermer');
+    check(!await page.locator('.panel.folded').count() && await cell.isVisible(), 'disposition de départ');
+    await shot(page, 'panneaux-ouverts');
+  });
+
   check(!errors.length, 'aucune erreur de page', errors.slice(0, 4));
   await browser.close(); server.close();
   console.log(fails ? fails + ' échec(s)' : 'Tout est bon.');

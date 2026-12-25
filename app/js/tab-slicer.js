@@ -1277,6 +1277,8 @@
     ]);
 
     root.append(source, els.empty, els.waveBox, els.padBox, els.seqBox);
+    if (Zik.fold) [[source, 'source', 'Source'], [els.waveBox, 'onde', 'Forme d\u2019onde'], [els.padBox, 'pads', 'Pads'], [els.seqBox, 'sequence', 'Séquence']]
+      .forEach(function (x) { Zik.fold(x[0], 'decoupe-' + x[1], x[2]); });
     showCutControls();
 
     // glisser-déposer sur tout l'onglet
