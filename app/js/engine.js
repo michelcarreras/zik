@@ -1690,6 +1690,30 @@ class Engine {
   }
 
   meter() { return this._meter; }
+  /* Crête de chaque piste après son volume, pour les niveaux de la console. Les analyseurs ne sont branchés qu'à la
+     première demande, en dérivation : le son n'y passe pas. Rien en mode Léger. */
+  levels() {
+    const g = this.graph;
+    if (!g || g.light) return null;
+    if (!g.taps) {
+      g.taps = {};
+      for (const name in g.strip) {
+        const a = this.ctx.createAnalyser();
+        a.fftSize = 2048;
+        g.strip[name].vol.connect(a);
+        g.taps[name] = a;
+      }
+      this._tapData = new Float32Array(2048);
+    }
+    const out = {}, d = this._tapData;
+    for (const name in g.taps) {
+      g.taps[name].getFloatTimeDomainData(d);
+      let peak = 0;
+      for (let i = 0; i < d.length; i++) { const v = Math.abs(d[i]); if (v > peak) peak = v; }
+      out[name] = peak;
+    }
+    return out;
+  }
   scope(array) {
     if (this.graph) this.graph.analyser.getFloatTimeDomainData(array); else array.fill(0);
     return array;

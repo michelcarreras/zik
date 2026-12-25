@@ -206,9 +206,8 @@ function hooks(refuse) {
     pat.lead = Array(64).fill(null); pat.lead[0] = { n: 69, v: 0.8, len: 16 };
   }));
   await page.evaluate(() => scrollTo(0, 0));
-  await page.click('#export');
-  await page.locator('#resample').scrollIntoViewIfNeeded();
-  await page.click('#resample');
+  await page.click('#tabbtn-decoupe');
+  await page.click('#sl-resample');
   await shot(page, 'reenregistrer-1440');
   await page.click('#rs-go');
   await page.waitForSelector('.sl-wavebox:not([hidden])', { timeout: 60000 });
@@ -282,9 +281,9 @@ function hooks(refuse) {
     await m.locator('#midipanel').scrollIntoViewIfNeeded();
     await shot(m, 'midi-' + tag);
     await m.tap('dialog .dlg-head .btn');
-    await m.tap('#menubtn'); await m.tap('#export');
-    await m.locator('#resample').scrollIntoViewIfNeeded();
-    await m.tap('#resample'); await shot(m, 'reenregistrer-' + tag);
+    await m.tap('#tabbtn-decoupe');
+    await m.locator('#sl-resample').scrollIntoViewIfNeeded();
+    await m.tap('#sl-resample'); await shot(m, 'reenregistrer-' + tag);
     await m.tap('#rs-go');
     await m.waitForSelector('.sl-wavebox:not([hidden])', { timeout: 60000 });
     await m.locator('.sl-stretch').scrollIntoViewIfNeeded();

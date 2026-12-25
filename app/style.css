@@ -545,3 +545,9 @@ dialog.confirm .dlg-head{justify-content:flex-start}
 
 /* cadre de sélection des notes */
 .lasso{position:absolute;z-index:4;border:1px dashed var(--ink);background:color-mix(in srgb,var(--ink) 10%,transparent);pointer-events:none}
+
+/* niveau de chaque piste, sous son volume */
+.lvl{height:6px;background:var(--cell);border:1px solid var(--hair);border-radius:1px;overflow:hidden}
+.lvl i{display:block;width:0;height:100%;background:var(--ink)}
+.lvl.hot{border-color:var(--accent)}
+.lvl.hot i{background:var(--accent)}

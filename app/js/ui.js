@@ -516,13 +516,14 @@ function frame() {
   let level = 0;
   try {
     level = drawMeter();
+    if (R.built) paintLevels(true);
     if (playing()) {
       const pos = engine.position();
       if (pos && pos.playing !== false) showPosition(pos);
     }
   } catch (e) { console.warn(e); }
   if (playing() || level > 0.002) { if (Zik.perf) Zik.perf.next(frame); else requestAnimationFrame(frame); }
-  else { loopOn = false; paintMeter(null); renderTransport(); clearHead(); }
+  else { loopOn = false; paintMeter(null); paintLevels(false); renderTransport(); clearHead(); }
 }
 function showPosition(pos) {
   const step = Math.floor(pos.step), slot = pos.slot, key = slot + ':' + step + ':' + pos.chainIndex;
@@ -2554,6 +2555,19 @@ function renderSoundPanel(force) {
 }
 
 /* ---------- Console, effets, sortie ---------- */
+const meterBar = id => h('div', { class: 'lvl', 'data-lvl': id, 'aria-hidden': 'true', title: 'Niveau de la piste ; rouge : elle sature, baissez son volume' }, h('i'));
+/* Niveaux de la console : seulement quand elle est à l'écran. Le rouge tient une seconde pour avoir le temps de le voir. */
+function paintLevels(on) {
+  if (!R.mix || !R.mix[0].lvl.getClientRects().length) return;
+  const v = on && engine.levels ? engine.levels() : null, now = performance.now();
+  for (const m of R.mix) {
+    const peak = v && v[m.id] || 0;
+    const part = peak > 0.002 ? clamp((20 * Math.log10(peak) + 48) / 48, 0, 1) : 0;
+    m.lvl.firstChild.style.width = Math.round(part * 100) + '%';
+    if (peak >= 0.99) m.hot = now + 1000;
+    m.lvl.classList.toggle('hot', !!v && now < (m.hot || 0));
+  }
+}
 function buildMixer() {
   R.mix = [];
   const strips = h('div', { class: 'strips' });
@@ -2566,9 +2580,9 @@ function buildMixer() {
     const solo = btn('S', { 'aria-label': 'Écouter seule : ' + TNAME[id], title: 'Seule', onclick: () => commit('Console', p => setMix(p, id, 'solo', !mixOf(p, id).solo)) });
     const knobs = Object.keys(MIXK).map(key => [key, mixKnob(id, key)]);
     const el = h('div', { class: 'ch', 'data-ch': id }, h('div', { class: 'chead' }, h('h3', { text: TNAME[id] }), mute, solo),
-      h('div', { class: 'vol' }, vol, out), h('div', { class: 'knobs' }, knobs.map(k => k[1])));
+      h('div', { class: 'vol' }, vol, out), meterBar(id), h('div', { class: 'knobs' }, knobs.map(k => k[1])));
     strips.append(el);
-    R.mix.push({ id, el, vol, out, mute, solo, knobs });
+    R.mix.push({ id, el, vol, out, mute, solo, knobs, lvl: el.querySelector('.lvl') });
   }
   R.glob = [];
   const gk = (obj, key, label, max, def, format) => {
@@ -3584,11 +3598,22 @@ function saveAsDialog() {
   });
 }
 /* Cliquer le nom ouvre la liste, et le champ garde le curseur : taper renomme tout de suite. */
+async function importMidi(file) {
+  let got;
+  try {
+    if (file.size > 2 * 1024 * 1024) throw new Error('Fichier MIDI trop gros (2 Mo au plus).');
+    got = Zik.midiImport.toProject(new Uint8Array(await file.arrayBuffer()), file.name);
+  } catch (e) { console.warn(e); toast(e.message || 'Ce fichier n\u2019est pas un MIDI lisible.'); return; }
+  const done = await switchProject(got.project, 'Ouvrir un fichier');
+  if (done) toast('« ' + got.project.name + ' » importé, avec les sons par défaut.' + (got.notes.length ? ' ' + got.notes.join(' ') : '') + done.note);
+}
+const midiFile = h('input', { type: 'file', id: 'midifile', accept: '.mid,.midi,audio/midi', hidden: true, onchange: () => { const f = midiFile.files[0]; midiFile.value = ''; if (f) importMidi(f); } });
 function buildNameMenu() {
   const input = $('#pname'), more = $('#pmore'), wrap = input.parentElement;
   const box = h('div', { class: 'popbox', id: 'namemenu' },
     btn('Nouveau morceau\u2026', { id: 'nm-new', onclick: newProject }),
     btn('Ouvrir…', { id: 'nm-open', onclick: openDialog }),
+    btn('Importer un MIDI\u2026', { id: 'nm-midi', title: 'Un fichier .mid devient un nouveau morceau', onclick: () => midiFile.click() }), midiFile,
     btn('Enregistrer sur l\u2019ordinateur', { id: 'nm-disk', title: 'Ctrl + S', onclick: () => saveToDisk({ as: false }) }),
     btn('Enregistrer sous\u2026', { id: 'nm-saveas', title: 'Dans un autre fichier (Ctrl + Maj + S)', onclick: () => saveToDisk({ as: true }) }),
     btn('Ranger dans ce navigateur\u2026', { id: 'nm-save', onclick: saveAsDialog }),
