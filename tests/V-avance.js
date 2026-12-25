@@ -102,7 +102,7 @@ const check = (ok, label, extra) => { console.log((ok ? 'ok    ' : 'ÉCHEC ') + 
   check(/n’est pas inclus, car il n’est pas appliqué/.test(await page.textContent('#expmsg')), 'code gardé mais non appliqué : message clair');
 
   /* liens du bas */
-  check(await page.isVisible('.foot .sign') && await page.textContent('.foot .sign') === 'byMdS', 'signature en bas à gauche');
+  check(await page.locator('.foot .sign').count() === 0 && await page.textContent('.brand small') === 'byMdS', 'signature dans l’en-tête seulement');
   await page.click('#lk-legal');
   let text = await page.locator('dialog[open]').innerText();
   check(/Michel Carreras/.test(text) && /2 rue Kellermann/.test(text) && /1007/.test(text) && !/@/.test(text), 'mentions légales, aucune adresse e-mail');

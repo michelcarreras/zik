@@ -177,13 +177,13 @@ engine = newEngine();
 const ui = {
   tab: 'groovebox', slot: 0, bar: 0, view: 1, box: null, cells: null, follow: true, mode: 'pattern', track: 'bass', chromatic: false,
   sel: null, chordType: 'triad', allKnobs: false, sliceNum: 0, clip: null,
-  kbd: false, rec: false, quant: 1, oct: { bass: 2, chords: 4, lead: 5 }, solo: null, expSource: 'pattern', loops: 2, kbps: 192
+  gview: 'tout', kbd: false, rec: false, quant: 1, oct: { bass: 2, chords: 4, lead: 5 }, solo: null, expSource: 'pattern', loops: 2, kbps: 192
 };
 try {
   const saved = JSON.parse(store.get('zik.ui') || '{}');
-  for (const k of ['slot', 'view', 'follow', 'mode', 'track', 'chromatic', 'loops', 'kbps']) if (saved[k] != null) ui[k] = saved[k];
+  for (const k of ['slot', 'view', 'follow', 'mode', 'track', 'chromatic', 'loops', 'kbps', 'gview']) if (saved[k] != null) ui[k] = saved[k];
 } catch (e) { /* réglages d'affichage illisibles : on garde ceux par défaut */ }
-const saveUi = () => store.set('zik.ui', JSON.stringify({ slot: ui.slot, view: ui.view, follow: ui.follow, mode: ui.mode, track: ui.track, chromatic: ui.chromatic, loops: ui.loops, kbps: ui.kbps }));
+const saveUi = () => store.set('zik.ui', JSON.stringify({ slot: ui.slot, view: ui.view, follow: ui.follow, mode: ui.mode, track: ui.track, chromatic: ui.chromatic, loops: ui.loops, kbps: ui.kbps, gview: ui.gview }));
 
 /* Modification en cours de glissement : entendue tout de suite, validée au relâchement. */
 let draft = null;
@@ -530,6 +530,34 @@ function renderTop() {
 }
 const flag = x => typeof x === 'function' ? x.call(history) : !!x;
 
+/* ---------- Vues de la Groovebox ---------- */
+/* Sous-liste de l'onglet « Groovebox » : n'afficher qu'une partie (style.css, data-gv). Sans effet au téléphone. */
+const GVIEWS = [['tout', 'Tout'], ['rythme', 'Rythme'], ['melodie', 'Mélodie'], ['morceau', 'Morceau'], ['mixage', 'Mixage']];
+if (!GVIEWS.some(v => v[0] === ui.gview)) ui.gview = 'tout';
+/* fermée à l'ouverture, sauf si une vue partielle est mémorisée : on voit alors pourquoi il manque des panneaux */
+let gvOpen = ui.gview !== 'tout';
+const shownIn = view => !!(Zik.phone && Zik.phone()) || ui.gview === 'tout' || ui.gview === view;
+const gvBox = h('div', { class: 'gviews', id: 'gviews', role: 'group', 'aria-label': 'Vues de la Groovebox', hidden: true },
+  GVIEWS.map(([id, name]) => btn(name, { class: 'gview', 'data-gview': id, onclick: () => setGView(id) })));
+function markGView() {
+  if (R.view) R.view.dataset.gv = ui.gview;
+  for (const b of gvBox.children) { if (b.dataset.gview === ui.gview) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current'); }
+}
+function setGView(id) {
+  if (id === ui.gview) return;
+  ui.gview = id; saveUi(); markGView();
+  /* rien de caché ne garde le focus, la sélection ou des notes tenues */
+  const a = document.activeElement;
+  if (a && R.view.contains(a) && !a.getClientRects().length) a.blur();
+  if (!shownIn('rythme')) { ui.box = null; hovered = null; }
+  if (!shownIn('melodie')) { ui.sel = null; endHeldNotes(); }
+  if (id !== 'tout') ui.zone = id === 'rythme' ? 'drums' : id === 'melodie' ? 'melo' : null;
+  window.scrollTo(0, 0);
+  renderGroovebox(); paintBox(); renderRoll(true);
+  if (shownIn('melodie')) scrollRoll();
+  window.dispatchEvent(new Event('resize'));   // les dessins reprennent leurs mesures
+}
+
 /* ---------- Groovebox : construction ---------- */
 const R = { built: false };
 const stepsBox = () => h('div', { class: 'steps' });
@@ -578,14 +606,14 @@ function buildGroovebox(root) {
   R.cells = {}; R.rows = {};
   const ruler = h('div', { class: 'drow ruler' }, h('div', { class: 'rhead' }, h('h2', { text: 'Batterie' }), R.barNow, h('span', { class: 'lbl beats', text: 'Temps' })), stepsBox());
   R.ruler = $$('.steps', ruler)[0];
-  R.detailBtn = btn('Détails du pas', { id: 'stepmode', 'aria-pressed': 'false', onclick: () => setDetails(!ui.detail) });
+  R.detailBtn = btn('Régler une case', { id: 'stepmode', 'aria-pressed': 'false', onclick: () => setDetails(!ui.detail) });
   R.viewBtns = [1, 2, 4].map(n => btn(String(n), { 'data-view': n, 'aria-label': 'Afficher ' + n + (n > 1 ? ' mesures' : ' mesure'), onclick: () => setView(n) }));
   const view = h('span', { class: 'row view-ctl', title: 'Aussi avec Ctrl + molette sur la grille' }, h('span', { class: 'lbl', text: 'Mesures affichées' }), h('span', { class: 'seg' }, R.viewBtns));
   R.boxCount = h('span', { class: 'mono' });
   R.boxPaste = btn('Coller', { id: 'boxpaste', onclick: pasteCells });
   R.boxBar = h('span', { class: 'row box-bar', id: 'boxbar', hidden: true, role: 'group', 'aria-label': 'Cases sélectionnées' }, R.boxCount,
     btn('Vider', { id: 'boxclear', onclick: () => emptyCells('Vider des cases') }), btn('Copier', { id: 'boxcopy', onclick: copyCells }), R.boxPaste);
-  R.stepNote = h('span', { class: 'drop-note', text: 'Chance, roulement, une fois sur. Aussi par clic droit, appui long, ou les touches P, R, C.' });
+  R.stepNote = h('span', { class: 'drop-note', text: 'Clic droit sur une case : chance, roulement, une fois sur.' });
   const tools = h('div', { class: 'row drum-tools' }, R.detailBtn, view, R.refollow, R.boxBar, R.stepNote);
   const grid = h('section', { class: 'panel drums', id: 'drums', 'aria-label': 'Grille de batterie' }, tools, ruler);
   grid.addEventListener('pointerdown', e => { ui.zone = 'drums'; if (e.target.closest('.cell')) unfollow(); }, true);
@@ -630,6 +658,7 @@ function buildGroovebox(root) {
   Zik.fold(perf, 'direct', 'En direct');
   Zik.fold(exp, 'exporter', 'Exporter');
   R.built = true;
+  markGView();
   setDetails(!!ui.detail);
 }
 
@@ -780,6 +809,8 @@ function decorate(el, m) {
   if (m.r) el.append(h('span', { class: 'subs', 'aria-hidden': 'true' }, Array.from({ length: m.r }, () => h('i'))));
   if (m.c) el.append(h('span', { class: 'cond', 'aria-hidden': 'true', text: m.c }));
 }
+/* « Régler une case » n'existe qu'au téléphone (ailleurs : clic droit et touches P, R, C). */
+const detailOn = () => !!(ui.detail && Zik.phone && Zik.phone());
 function setDetails(on) {
   ui.detail = on;
   if (R.detailBtn) pressed(R.detailBtn, on);
@@ -881,7 +912,7 @@ function gridEvents(grid) {
     const v = drumAt(cell);
     g = { cell, x: e.clientX, y: e.clientY, v, value: v > 0 ? 0 : 1, mode: null, changes: new Map(), touch: e.pointerType === 'touch' };
     if (v > 0) g.stop = longPress(() => { if (g && g.cell === cell && !g.mode) { g = null; cellDetails(cell); } });
-    if (!g.touch) { e.preventDefault(); focusCell(cell); if (!v && !ui.detail) { g.mode = 'paint'; paint(cell); } }
+    if (!g.touch) { e.preventDefault(); focusCell(cell); if (!v && !detailOn()) { g.mode = 'paint'; paint(cell); } }
     try { e.target.releasePointerCapture(e.pointerId); } catch (err) { /* sans capture */ }
   });
   window.addEventListener('pointermove', e => {
@@ -889,7 +920,7 @@ function gridEvents(grid) {
     if (g.stop && Math.hypot(e.clientX - g.x, e.clientY - g.y) > 6) g.stop();
     /* au téléphone, un doigt qui glisse fait défiler : ni peinture, ni force, ni coup posé */
     if (g.touch && Zik.phone && Zik.phone()) { if (Math.hypot(e.clientX - g.x, e.clientY - g.y) > 10) g = null; return; }
-    if (ui.detail) return;
+    if (detailOn()) return;
     const dx = e.clientX - g.x, dy = e.clientY - g.y;
     if (!g.mode && g.v > 0 && Math.abs(dy) > 5 && Math.abs(dy) > Math.abs(dx)) g.mode = 'vel';
     if (g.mode === 'vel') {
@@ -907,13 +938,13 @@ function gridEvents(grid) {
     if (!g) return;
     const cur = g; g = null;
     if (cur.stop) cur.stop();
-    if (!cur.mode) { if (!cancelled) (ui.detail ? cellDetails : toggleCell)(cur.cell); return; }
+    if (!cur.mode) { if (!cancelled) (detailOn() ? cellDetails : toggleCell)(cur.cell); return; }
     writeCells(cur.mode === 'vel' ? 'Force d\u2019un pas' : 'Modifier la batterie', cur.changes);
     if (cur.mode === 'vel') toast(VNAME[cur.cell.dataset.v] + ' : force ' + Math.round(cur.nv * 9) + ' sur 9');
   };
   window.addEventListener('pointerup', () => end(false));
   window.addEventListener('pointercancel', () => end(true));
-  grid.addEventListener('click', e => { const cell = e.target.closest('.cell[data-v]'); if (cell && e.detail === 0) (ui.detail ? cellDetails : toggleCell)(cell); });
+  grid.addEventListener('click', e => { const cell = e.target.closest('.cell[data-v]'); if (cell && e.detail === 0) (detailOn() ? cellDetails : toggleCell)(cell); });
   /* clic droit, ou appui long sur certains téléphones */
   grid.addEventListener('contextmenu', e => {
     const cell = e.target.closest('.cell[data-v]');
@@ -982,7 +1013,7 @@ function sliceEvents(box) {
     const cell = e.target.closest('.slice-cell'); if (!cell) return;
     const c = +cell.dataset.c, cur = (P().patterns[ui.slot].slices || [])[drumBase() + c];
     if (held_) { held_ = false; return; }
-    if (ui.detail) { details(c); return; }
+    if (detailOn()) { details(c); return; }
     set(c, cur ? null : { s: ui.sliceNum, v: 0.8, len: 1 });
   });
   let held_ = false, stop = null;
@@ -1450,7 +1481,7 @@ function rollEvents() {
     /* sinon un champ ou une liste garde le clavier, et Suppr n'atteint pas la note */
     if (document.activeElement && /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName)) document.activeElement.blur();
     const at = locate(e), noteEl = e.target.closest('.note'), base = ui.bar * 16, arr = trackArr();
-    if (noteEl && ui.detail) { ui.sel = { step: +noteEl.dataset.s, n: +noteEl.dataset.n }; renderRoll(); stepPanel(ui.track, ui.sel.step); return; }
+    if (noteEl && detailOn()) { ui.sel = { step: +noteEl.dataset.s, n: +noteEl.dataset.n }; renderRoll(); stepPanel(ui.track, ui.sel.step); return; }
     if (noteEl) {
       const s = +noteEl.dataset.s, n = +noteEl.dataset.n, now = performance.now();
       if (last && last.s === s && last.n === n && now - last.t < 450) { removeNote(noteEl); return; }
@@ -2494,8 +2525,12 @@ const tabs = [
 const score = tabs.findIndex(t => t.id === 'partition');
 if (score > 1) tabs.splice(1, 0, ...tabs.splice(score, 1));
 for (const t of tabs) {
-  t.button = h('button', { type: 'button', class: 'tab', role: 'tab', id: 'tabbtn-' + t.id, 'data-tab': t.id, 'aria-selected': 'false', text: t.name, onclick: () => goTo(t.id) });
+  t.button = h('button', { type: 'button', class: 'tab', role: 'tab', id: 'tabbtn-' + t.id, 'data-tab': t.id, 'aria-selected': 'false', text: t.name, onclick: () => {
+    if (t.id === 'groovebox') gvOpen = ui.tab !== 'groovebox' || !t.mounted || !gvOpen;
+    goTo(t.id);
+  } });
   $('#tablist').append(t.button);
+  if (t.id === 'groovebox') { t.button.setAttribute('aria-controls', 'gviews'); $('#tablist').append(gvBox); markGView(); }
   t.el = h('div', { class: 'view', id: 'view-' + t.id, role: 'tabpanel', 'aria-labelledby': 'tabbtn-' + t.id, hidden: true });
   $('#main').append(t.el);
 }
@@ -2506,6 +2541,8 @@ function goTo(id) {
   try { if (prev && prev !== next && prev.mounted && prev.hide) prev.hide(); } catch (e) { console.warn(e); }
   if (prev && prev !== next) endHeldNotes();
   ui.tab = id;
+  gvBox.hidden = !(id === 'groovebox' && gvOpen);
+  $('#tabbtn-groovebox').setAttribute('aria-expanded', String(!gvBox.hidden));
   for (const t of tabs) { t.el.hidden = t !== next; t.button.setAttribute('aria-selected', t === next ? 'true' : 'false'); }
   try {
     if (!next.mounted) { next.mounted = true; next.mount(next.el, app); }
@@ -2668,7 +2705,8 @@ const firstSteps = () => [
   h('p', null, h('strong', { text: 'Pour commencer : ' }), Zik.phone && Zik.phone() ? 'choisissez Style pour obtenir une boucle, puis appuyez sur le bouton de lecture en bas à droite. Dans Batterie, touchez les cases pour ajouter ou enlever des coups.' : 'appuyez sur Lecture (ou Espace), puis cliquez les cases de la grille pour ajouter ou enlever des coups.'),
   h('p', null, h('strong', { text: 'Motif' }), ' : une boucle de 1, 2 ou 4 mesures (A à P). ', h('strong', { text: 'Morceau' }), ' : les motifs mis bout à bout.'),
   h('p', null, h('strong', { text: 'Swing' }), ' : retarde un coup sur deux, pour balancer. ', h('strong', { text: 'Bloquer' }), ' : garde une partie telle quelle quand vous relancez.'),
-  h('p', null, h('strong', { text: 'Partager' }), ' : un lien qui contient le morceau ; son contenu ne passe pas par le serveur.')
+  h('p', null, h('strong', { text: 'Partager' }), ' : un lien qui contient le morceau ; son contenu ne passe pas par le serveur.'),
+  !(Zik.phone && Zik.phone()) && h('p', null, h('strong', { text: 'Groovebox' }), ' : cliquez son onglet, à gauche, pour n\u2019afficher que le rythme, la mélodie, le morceau ou le mixage.')
 ];
 const SHORTCUTS = [
   ['Partout', [
@@ -2835,7 +2873,7 @@ document.addEventListener('keydown', e => {
   if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) togglePlay(); return; }
   if (e.key === '?') { e.preventDefault(); helpPanel(); return; }
   if (ui.tab !== 'groovebox') return;
-  if (ui.kbd) {
+  if (ui.kbd && shownIn('melodie')) {
     if (e.code in KEYMAP) { e.preventDefault(); if (!e.repeat) noteStart(e.code, baseNote() + KEYMAP[e.code]); return; }
     if (e.code === 'KeyZ' || e.code === 'KeyX') { e.preventDefault(); R.shiftOct(e.code === 'KeyZ' ? -1 : 1); return; }
   }
@@ -2863,8 +2901,12 @@ history.on(() => {
 if (Zik.library && Zik.library.on) Zik.library.on(() => refreshSounds());
 let small = matchMedia('(max-width:759px)');
 small.addEventListener('change', () => { if (R.built) { render(); renderRoll(true); renderKeyboard(true); paintHead(); } });
-const top = $('#top');
-if (window.ResizeObserver) new ResizeObserver(() => document.documentElement.style.setProperty('--toph', top.offsetHeight + 'px')).observe(top);
+const top = $('#top'), list = $('#tablist');
+/* « Importer » et « Partager » restent collés sous les onglets, sous-liste comprise */
+if (window.ResizeObserver) {
+  new ResizeObserver(() => document.documentElement.style.setProperty('--toph', top.offsetHeight + 'px')).observe(top);
+  new ResizeObserver(() => document.documentElement.style.setProperty('--tabsh', list.offsetHeight + 'px')).observe(list);
+}
 
 ui.slot = clamp(ui.slot | 0, 0, P().patterns.length - 1);
 if (!TRACKS.includes(ui.track)) ui.track = 'bass';

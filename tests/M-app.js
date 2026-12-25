@@ -71,10 +71,10 @@ function hooks(refuse) {
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await page.mouse.down(); await page.waitForTimeout(700); await page.mouse.up();
   ok(await page.locator('dialog #st-p').count() === 1, 'appui long : panneau');
   await page.keyboard.press('Escape');
-  await page.click('#stepmode');
-  await cell('clap', 12).click();
-  ok(await page.locator('dialog #st-p').count() === 1, 'mode « Détails du pas » : un clic ouvre le panneau');
-  await page.locator('#st-p').fill('30'); await page.keyboard.press('Escape'); await page.click('#stepmode');
+  ok(!await page.isVisible('#stepmode'), 'ordinateur : pas de bouton « Régler une case »');
+  await cell('clap', 12).click({ button: 'right' });
+  ok(await page.locator('dialog #st-p').count() === 1, 'case vide, clic droit : panneau');
+  await page.locator('#st-p').fill('30'); await page.keyboard.press('Escape');
   const note = page.locator('#lane .note').first();
   await note.scrollIntoViewIfNeeded();
   await note.click();
@@ -270,6 +270,7 @@ function hooks(refuse) {
     await m.locator('#stepmode').scrollIntoViewIfNeeded();
     await m.locator('#stepmode').evaluate(e => e.scrollIntoView({ block: 'start' }));
     await shot(m, 'pas-grille-' + tag);
+    ok(await m.textContent('#stepmode') === 'Régler une case', tag + ' : bouton « Régler une case »');
     await m.tap('#stepmode');
     await m.tap('.cell[data-v="kick"][data-c="4"]');
     await m.waitForSelector('dialog #st-p');

@@ -55,7 +55,7 @@
     },
     'zik.replie': raw => { try { const a = JSON.parse(raw); return Array.isArray(a) && a.length <= 40 && a.every(word) ? raw : null; } catch (e) { return null; } },
     'zik.metro': raw => json(raw, { on: bool, vol: between(0, 1), countIn: bool }),
-    'zik.ui': raw => json(raw, { slot: between(0, 15), view: between(1, 4), follow: bool, mode: x => x === 'pattern' || x === 'song', track: x => ['bass', 'chords', 'lead'].includes(x), chromatic: bool, loops: between(1, 64), kbps: between(128, 320) }),
+    'zik.ui': raw => json(raw, { slot: between(0, 15), view: between(1, 4), follow: bool, mode: x => x === 'pattern' || x === 'song', track: x => ['bass', 'chords', 'lead'].includes(x), chromatic: bool, loops: between(1, 64), kbps: between(128, 320), gview: x => ['tout', 'rythme', 'melodie', 'morceau', 'mixage'].includes(x) }),
     'zik.score': raw => json(raw, { view: word, track: word, names: bool, entry: bool, dur: between(0, 64), dot: bool }),
     'zik.strudel': raw => json(raw, { solo: bool, vol: between(0, 2) })
   };

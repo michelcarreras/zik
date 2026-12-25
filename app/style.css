@@ -105,7 +105,6 @@ progress{height:6px;width:100%;accent-color:var(--ink)}
 .adv[aria-checked="true"] i::after{left:13px;background:var(--panel2)}
 html:not(.avance) :is(#tabbtn-code,[data-view="cables"],.adv-only){display:none!important}
 html.avance .simple-only{display:none!important}
-html:not(.avance) #importbtn{top:calc(var(--toph,49px) + 268px)}
 #scale{width:104px}
 .num{width:54px;-moz-appearance:textfield}   /* Firefox : sinon les flèches, toujours affichées, cachent le dernier chiffre */
 #swing{width:64px}
@@ -126,14 +125,24 @@ html:not(.avance) #importbtn{top:calc(var(--toph,49px) + 268px)}
 .tab{font:600 12px var(--font-title);color:var(--ink);background:transparent;border:0;border-bottom:1px solid var(--line);min-height:52px;padding:4px;cursor:pointer}
 .tab[aria-selected="true"]{background:var(--ink);color:var(--panel2)}
 .play-m{display:none}
-#importbtn{position:sticky;top:calc(var(--toph,49px) + 320px);margin:8px 4px;min-height:44px;white-space:normal;text-align:center;line-height:1.2;padding:4px}
+/* Vues de la Groovebox : sous-liste en retrait sous son onglet */
+.gviews{display:flex;flex-direction:column;padding:3px 0 3px 10px;border-bottom:1px solid var(--line)}
+.gview{font:500 12px/1 var(--font);color:var(--ink2);background:none;border:0;border-left:2px solid var(--hair);min-height:25px;padding:0 0 0 8px;text-align:left;cursor:pointer}
+.gview:hover{color:var(--ink);background:var(--panel2)}
+.gview[aria-current]{color:var(--ink);font-weight:700;border-left-color:var(--accent);background:var(--panel2)}
+html.phone .gviews{display:none}
+html:not(.phone) #view-groovebox[data-gv="rythme"]>:not([aria-label="Motifs"],#drums),
+html:not(.phone) #view-groovebox[data-gv="melodie"]>:not([aria-label="Motifs"],.melo-wrap),
+html:not(.phone) #view-groovebox[data-gv="morceau"]>:not([aria-label="Motifs"],.arr),
+html:not(.phone) #view-groovebox[data-gv="mixage"]>:not([aria-label="Motifs"],[aria-label="Console"],.fx-wrap){display:none!important}
+/* « Régler une case » : au doigt seulement */
+html:not(.phone) #stepmode{display:none}
+#importbtn{position:sticky;top:calc(var(--toph,49px) + var(--tabsh,312px) + 8px);margin:8px 4px;min-height:44px;white-space:normal;text-align:center;line-height:1.2;padding:4px}
 /* « Partager » suit « Importer des sons » dans la colonne des onglets (l'en-tête n'a plus de place à 1280) */
-#share{position:sticky;top:calc(var(--toph,49px) + 380px);margin:0 4px 8px;min-height:44px;padding:4px}
-html:not(.avance) #share{top:calc(var(--toph,49px) + 328px)}
+#share{position:sticky;top:calc(var(--toph,49px) + var(--tabsh,312px) + 60px);margin:0 4px 8px;min-height:44px;padding:4px}
 .foot{margin-top:auto;position:sticky;bottom:0;display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 4px;background:var(--panel)}
 .link{font:500 11px/1.2 var(--font);color:var(--ink2);background:none;border:0;padding:3px 0;cursor:pointer;text-align:center;text-decoration:underline;text-underline-offset:2px}
 .link:hover{color:var(--ink)}
-.sign{font-size:11px;font-weight:600;color:var(--ink2);padding-top:4px}
 main{grid-area:main;padding:8px;min-width:0}
 .view{display:flex;flex-direction:column;gap:8px;min-width:0}
 
@@ -372,9 +381,13 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
   #tablist{position:static;flex-direction:row;flex:1;min-width:0}
   .tab{flex:1 1 0;min-width:0;border-bottom:0;border-right:1px solid var(--line);height:55px;padding:0;font-size:11px}
   #importbtn,#share{display:none}
+  /* fenêtre étroite : les vues passent en ligne au-dessus des liens */
+  .gviews{position:fixed;left:0;right:0;bottom:80px;flex-direction:row;padding:2px 4px;background:var(--panel);border-top:1px solid var(--line)}
+  .gview{flex:1 1 0;min-height:32px;border-left:0;border-bottom:2px solid var(--hair);padding:0;text-align:center}
+  .gview[aria-current]{border-bottom-color:var(--accent)}
+  body:has(.gviews:not([hidden])){padding-bottom:118px}
   .play-m{display:inline-flex;min-width:54px;width:54px;height:55px;border-width:0;border-radius:0}
   .foot{position:fixed;left:0;right:0;bottom:56px;flex-direction:row;justify-content:center;gap:14px;padding:2px 4px;border-top:1px solid var(--hair)}
-  .sign{padding:0}
   main{padding:6px 6px 22px}
   .panel{padding:8px}
   .drow{grid-template-columns:minmax(0,1fr);gap:3px;padding:4px 0;border-bottom:1px solid var(--hair)}

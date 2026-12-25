@@ -211,10 +211,10 @@ fs.mkdirSync(SHOTS, { recursive: true });
   const head = await N.evaluate(() => {
     const top = document.getElementById('top'), b = document.querySelector('.brand');
     const mids = [...top.children].map(c => { const r = c.getBoundingClientRect(); return r.top + r.height / 2; });
-    return { title: document.title, brand: b.textContent, lines: Math.max(...mids) - Math.min(...mids), h: top.offsetHeight, over: document.documentElement.scrollWidth - innerWidth, sign: !!document.querySelector('.sign') };
+    return { title: document.title, brand: b.textContent, lines: Math.max(...mids) - Math.min(...mids), h: top.offsetHeight, over: document.documentElement.scrollWidth - innerWidth, sign: !document.querySelector('.foot .sign') };
   });
   await N.screenshot({ path: path.join(SHOTS, 'entete.png') });
-  ok(head.title === 'Zik byMdS' && head.brand === 'Zik byMdS' && head.sign, 'nom du site : titre, en-tête et signature en bas à gauche');
+  ok(head.title === 'Zik byMdS' && head.brand === 'Zik byMdS' && head.sign, 'nom du site : titre et en-tête, pas de second byMdS en bas');
   ok(head.lines < 6 && head.over <= 0, 'en-tête sur une ligne à 1280 px : ' + JSON.stringify(head));
   await settings(N);
   await N.screenshot({ path: path.join(SHOTS, 'reglages.png') });
