@@ -180,7 +180,8 @@ class ZikSynth extends AudioWorkletProcessor {
   }
 
   message(m) {
-    if (m.type === 'events') {
+    if (m.type === 'dispose') this.dead = true;          // préécoute démontée
+    else if (m.type === 'events') {
       const rest = this.queue.slice(this.qi);
       for (let i = 0; i < m.events.length; i++) rest.push(m.events[i]);
       rest.sort((a, b) => a.t - b.t);
@@ -486,6 +487,7 @@ class ZikSynth extends AudioWorkletProcessor {
   }
 
   process(inputs, outputs) {
+    if (this.dead) return false;
     const out = outputs[0], outL = out[0], outR = out[1] || out[0];
     const frames = outL.length, p = this.p, sm = this.sm;
     let i = 0;
@@ -559,8 +561,12 @@ class Comp {
 }
 
 class ZikGlue extends AudioWorkletProcessor {
-  constructor() { super(); this.c = new Comp(); this.c.set(-16, 3, 0.012, 0.11, 6, 2); }
+  constructor() {
+    super(); this.c = new Comp(); this.c.set(-16, 3, 0.012, 0.11, 6, 2);
+    this.port.onmessage = (e) => { if (e.data.type === 'dispose') this.dead = true; };
+  }
   process(inputs, outputs) {
+    if (this.dead) return false;
     const inp = inputs[0], out = outputs[0], oL = out[0], oR = out[1] || out[0];
     const iL = inp && inp[0], iR = inp && (inp[1] || inp[0]);
     for (let i = 0; i < oL.length; i++) {

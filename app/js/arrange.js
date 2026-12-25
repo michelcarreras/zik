@@ -65,7 +65,7 @@ Zik.arrange = function (api) {
   }
   function clearSong() {
     anchor = focus = 0; shown.clear();
-    commit('Vider le morceau', (p) => { p.chain = [ui.slot]; p.auto = {}; });
+    commit('Vider le morceau', (p) => { p.chain = [ui.slot]; p.auto = {}; delete p.gestes; });
     render();
     toast('Morceau vidé : il reste un bloc ' + L[ui.slot] + '. Annuler permet de tout retrouver.');
   }
@@ -104,8 +104,9 @@ Zik.arrange = function (api) {
   R.ruler = h('div', { class: 'arr-ruler', role: 'group', 'aria-label': 'Mesures : ' + (Zik.touch() ? 'touchez' : 'cliquez') + ' pour lire à partir de là' });
   R.blocks = h('div', { class: 'arr-blocks', role: 'listbox', 'aria-label': 'Blocs du morceau', 'aria-multiselectable': 'true' });
   R.lanes = h('div', { class: 'arr-lanes' });
+  R.gestes = h('div', { class: 'arr-gestes', hidden: true });
   R.head = h('div', { class: 'arr-head', hidden: true, 'aria-hidden': 'true' });
-  R.content = h('div', { class: 'arr-content' }, R.ruler, R.blocks, R.lanes, R.head);
+  R.content = h('div', { class: 'arr-content' }, R.ruler, R.blocks, R.gestes, R.lanes, R.head);
   R.scroll = h('div', { class: 'arr-scroll' }, R.content);
   const el = h('section', { class: 'panel arr', 'aria-label': 'Morceau' },
     h('div', { class: 'row arr-bar' }, h('h2', { text: 'Morceau' }), R.info, R.add, R.insert, R.dup,
@@ -275,6 +276,106 @@ Zik.arrange = function (api) {
     focusPoint(key, i);
   }
 
+  /* ---------- Gestes enregistrés ---------- */
+  /* une ligne par effet présent ; les deux rolls partagent la leur ; le filtre montre sa courbe */
+  let selected = -1;
+  const ROWS = ['roll2', 'rev', 'dly', 'low', 'stop', 'chop', 'crush', 'dj'];
+  const rowName = (k) => (k === 'roll2' ? 'Roll' : So.GESTES[k]);
+  const gestes = () => P().gestes || [];
+  const geText = (g) => So.GESTES[g.n] + ', mesure ' + fr(g.at + 1) + ', durée ' + fr(g.len) + ' mesure' + (g.len >= 2 ? 's' : '');
+  const geEl = (i) => R.gestes.querySelector('[data-i="' + i + '"]');
+  function drawCurve(box, g) {
+    const w = g.len * ppb, hh = 38, y = (v) => 3 + (1 - (v + 1) / 2) * (hh - 6);
+    const old = box.querySelector('svg'); if (old) old.remove();
+    const s = svg('svg', { width: w, height: hh, 'aria-hidden': 'true' }, box);
+    svg('line', { x1: 0, x2: w, y1: y(0), y2: y(0), class: 'mid' }, s);
+    const line = [[0, g.pts[0][1]], ...g.pts, [g.len, g.pts[g.pts.length - 1][1]]];
+    svg('polyline', { points: line.map(([x, v]) => x * ppb + ',' + y(v)).join(' '), class: 'curve' }, s);
+  }
+  const place = (box, g) => { box.style.left = g.at * ppb + 'px'; box.style.width = Math.max(4, g.len * ppb) + 'px'; if (g.pts) drawCurve(box, g); };
+  function renderGestes(names) {
+    const list = gestes();
+    R.gestes.hidden = !list.length;
+    R.gestes.textContent = '';
+    if (selected >= list.length) selected = -1;
+    if (!list.length) return;
+    names.append(h('div', { class: 'arr-n-gtitle arr-n-geste' }, h('span', { text: 'Gestes' }),
+      btn('Effacer les gestes', { id: 'gesteclear', class: 'btn arr-mini', onclick: () => { selected = -1; commit('Effacer les gestes', (p) => { delete p.gestes; }); render(); } })));
+    R.gestes.append(h('div', { class: 'arr-grow arr-gtitle' }));
+    for (const key of ROWS) {
+      const mine = list.map((g, i) => [g, i]).filter(([g]) => So.laneOf(g.n) === key);
+      if (!mine.length) continue;
+      const tall = key === 'dj' ? ' tall' : '';
+      names.append(h('div', { class: 'arr-n-geste arr-n-grow' + tall }, h('span', { text: rowName(key) })));
+      const row = h('div', { class: 'arr-grow' + tall, role: 'group', 'aria-label': 'Gestes : ' + rowName(key) });
+      for (const [g, i] of mine) {
+        const box = h('div', { class: 'arr-geste', tabindex: 0, role: 'button', 'data-i': i, 'data-n': g.n, 'aria-pressed': String(i === selected),
+          'aria-label': geText(g) + '. Flèches : déplacer ; Maj et flèches : allonger ou raccourcir ; Suppr : retirer.', title: geText(g) },
+          h('i', { class: 'edge l' }), g.n === 'roll2' || g.n === 'roll4' ? h('span', { text: g.n === 'roll2' ? '1/8' : '1/16' }) : null, h('i', { class: 'edge r' }));
+        place(box, g);
+        row.append(box);
+      }
+      R.gestes.append(row);
+    }
+  }
+  function selectGeste(i) {
+    selected = i;
+    for (const b of R.gestes.querySelectorAll('.arr-geste')) b.setAttribute('aria-pressed', String(+b.dataset.i === i));
+    const b = geEl(i);
+    if (b) b.focus({ preventScroll: true });
+  }
+  function removeGeste(i) {
+    selected = -1;
+    commit('Retirer un geste', (p) => So.setGestes(p, gestes().filter((_, k) => k !== i)));
+    render();
+    const next = geEl(Math.min(i, gestes().length - 1));
+    if (next) { selectGeste(+next.dataset.i); }
+  }
+  function applyGeste(name, i, at, len) {
+    let next = -1;
+    commit(name, (p) => { next = So.moveGeste(p, i, at, len); });
+    selected = next;
+    render();
+    selectGeste(next);
+  }
+  R.gestes.addEventListener('pointerdown', (e) => {
+    const box = e.target.closest('.arr-geste'); if (!box || e.button !== 0) return;
+    e.preventDefault();
+    const i = +box.dataset.i, g = gestes()[i], edge = e.target.classList.contains('edge') ? (e.target.classList.contains('l') ? 'l' : 'r') : '';
+    selectGeste(i);
+    const x0 = e.clientX;
+    let at = g.at, len = g.len, moved = false;
+    const move = (ev) => {
+      if (!moved && Math.abs(ev.clientX - x0) < 3) return;
+      moved = true;
+      /* aimanté à la double croche ; Maj : quatre fois plus fin */
+      const q = ev.shiftKey ? 64 : 16, d = (ev.clientX - x0) / ppb, snap = (x) => Math.round(x * q) / q, end = g.at + g.len;
+      at = g.at; len = g.len;
+      if (edge === 'r') len = clamp(snap(end + d), g.at + 1 / q, total()) - g.at;
+      else if (edge === 'l') { at = clamp(snap(g.at + d), 0, end - 1 / q); len = end - at; }
+      else at = clamp(snap(g.at + d), 0, Math.max(0, total() - g.len));
+      place(box, { at, len, pts: g.pts && g.pts.map((q2) => [q2[0] * len / g.len, q2[1]]) });
+      api.preview((p) => { p.gestes = gestes().map((o) => Object.assign({}, o)); So.moveGeste(p, i, at, len); });
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up);
+      if (moved) applyGeste(edge ? 'Retailler un geste' : 'Déplacer un geste', i, at, len);
+    };
+    window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
+  });
+  R.gestes.addEventListener('focusin', (e) => { const b = e.target.closest('.arr-geste'); if (b && +b.dataset.i !== selected) selectGeste(+b.dataset.i); });
+  R.gestes.addEventListener('keydown', (e) => {
+    const box = e.target.closest('.arr-geste'); if (!box) return;
+    const i = +box.dataset.i, g = gestes()[i], d = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+    if (e.key === 'Delete' || e.key === 'Backspace') removeGeste(i);
+    else if (d) {
+      const step = d / (e.altKey ? 64 : 16);
+      if (e.shiftKey) applyGeste('Retailler un geste', i, g.at, g.len + step);
+      else applyGeste('Déplacer un geste', i, g.at + step, g.len);
+    } else return;
+    e.preventDefault(); e.stopPropagation();
+  });
+
   /* ---------- Zoom ---------- */
   function setZoom(z) {
     zoom = z;
@@ -332,7 +433,7 @@ Zik.arrange = function (api) {
     R.fit.setAttribute('aria-pressed', String(zoom === 'tout'));
     R.fit.classList.toggle('on', zoom === 'tout');
     const next = JSON.stringify([p.chain, p.patterns.map((x) => [x.bars, x.name]), open ? p.auto : 0, list, ppb, a, z, focus,
-      list.map((k) => So.TARGETS[k].mixer(p))]);
+      list.map((k) => So.TARGETS[k].mixer(p)), p.gestes]);
     if (next === sig) return;
     sig = next;
     const scrollLeft = R.scroll.scrollLeft, hadFocus = R.blocks.contains(document.activeElement);
@@ -359,6 +460,7 @@ Zik.arrange = function (api) {
     });
     R.names.textContent = '';
     R.names.append(h('div', { class: 'arr-n-ruler lbl', text: 'Mesure' }), h('div', { class: 'arr-n-blocks lbl', text: 'Blocs' }));
+    renderGestes(R.names);
     R.lanes.textContent = '';
     for (const key of list) {
       const t = So.TARGETS[key];

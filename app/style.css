@@ -223,6 +223,7 @@ main{grid-area:main;padding:8px;min-width:0}
 .drums.v4 .dhead .son{padding:0 3px;font-size:11px}
 
 /* Détails des pas : roulement (traits), chance (contour en tirets), une fois sur (texte) */
+.off-sign{color:var(--accent);border-color:var(--accent);white-space:nowrap}
 .drum-tools{margin-bottom:6px;column-gap:8px}
 .drum-tools h2{margin-right:4px}
 .drum-tools .sep{margin:0}
@@ -324,6 +325,9 @@ html.phone .drum-tools h2,html.phone .drum-tools .sep{display:none}
 .live-dj{width:100%;display:flex;flex-direction:column;gap:4px}
 .live-dj>.btn{align-self:center}
 .holds{display:grid;grid-template-columns:repeat(4,auto);gap:8px}
+.gest-bar{margin:2px 0 8px}
+#gesterec.on{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+html.phone .gest-bar{display:none}
 @media (max-width:759px){.holds{grid-template-columns:repeat(2,minmax(0,1fr));width:100%}}
 /* le cadre se limite à son contenu, avec un curseur court */
 @media (min-width:760px){

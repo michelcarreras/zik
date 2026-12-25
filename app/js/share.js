@@ -48,7 +48,7 @@
     const S = Zik.state;
     const p = S.normalize(project), d = S.normalize({ patterns: [] });
     const out = { v: 1, patterns: p.patterns.map(slimPattern) };
-    for (const k of ['name', 'style', 'bpm', 'swing', 'root', 'scale', 'kit', 'chain', 'auto', 'patches', 'code', 'strudel']) if (!eq(p[k], d[k])) out[k] = p[k];
+    for (const k of ['name', 'style', 'bpm', 'swing', 'root', 'scale', 'kit', 'chain', 'auto', 'gestes', 'patches', 'code', 'strudel']) if (!eq(p[k], d[k])) out[k] = p[k];
     const set = (k, v) => { if (v && Object.keys(v).length) out[k] = v; };
     set('sound', diff(p.sound, d.sound));
     for (const k of ['fx', 'master', 'locks', 'slicer']) set(k, diff(p[k], d[k]));

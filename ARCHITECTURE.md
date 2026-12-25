@@ -104,12 +104,21 @@ La liste des onglets est donnée plus bas. Rien pour les fonctions non codées.
 
 ## Jeu en direct (cadre « En direct »)
 - `engine.gesture(name, value, t)` : `t` = instant du contexte audio (absent ou passé : tout de suite). Noms dans `Zik.Engine.GESTURES` : `roll` (2 = 1/8, 4 = 1/16, null), `rev`, `dly`, `low`, `stop`, `chop`, `crush` (vrai = tenu), `dj` (-1 à 1, null = réglage du projet).
-- Rendu hors ligne : `engine.render(projet, { gestures: [{ t, name, value }] })`, `t` en secondes depuis le début. Même code que le direct (`Graph.gesture`) ; le roll réécrit les pas du séquenceur. Sans `gestures`, le rendu est inchangé ; les exports n'en passent pas. Les pistes séparées ignorent `low`, `stop`, `chop`, `crush` (effets du maître). C'est le point d'entrée prévu pour enregistrer ces gestes dans la frise.
+- Rendu hors ligne : `engine.render(projet, { gestures: [{ t, name, value }] })`, `t` en secondes depuis le début. Même code que le direct (`Graph.gesture`) ; le roll réécrit les pas du séquenceur. Sans `gestures`, le rendu est inchangé ; les exports n'en passent pas (les gestes enregistrés viennent du projet, voir plus bas). Les pistes séparées ignorent `low`, `stop`, `chop`, `crush` (effets du maître). Ils ne sont pas enregistrés : c'est la section suivante.
 - `low`, `stop`, `chop`, `crush` sont dans `zik-master` (classe `Jeu`, avant le limiteur), pilotés par les paramètres `fxLow`, `fxStop`, `fxChop`, `fxCrush`, `fxStopDur`, `fxChopPer`, `fxChopOff`. Au repos, rien n'est calculé et aucun nœud n'est ajouté. Ordre : Écrasé, Sans grave, Arrêt de bande, Hachoir.
   - Sans grave : passe-haut 220 Hz, 24 dB par octave, sur tout le mixage (boucles et Strudel compris), fondu 25 ms.
   - Arrêt de bande : vitesse de 1 à 0 en ligne droite sur un temps (0,35 à 1 s), volume baissé sous 30 % de la vitesse, silence tant que tenu ; au relâchement, fondu de 15 ms vers le direct qui n'a pas cessé d'avancer.
   - Hachoir : double croche, ouvert la première moitié (2 ms d'ouverture, 5 ms de fermeture), calé sur la grille sans swing.
   - Écrasé : 7500 Hz, pas de 1/24, niveau efficace ramené à celui de l'entrée (gain borné 0,6 à 1,5).
+
+### Gestes enregistrés dans le morceau
+- Format : `project.gestes` (absent s'il n'y en a pas, les anciens projets ne changent pas) = `[{ n, at, len, pts? }]`, trié par `at` ; `n` : `roll2`, `roll4`, `rev`, `dly`, `low`, `stop`, `chop`, `crush`, `dj` ; `at`, `len` en mesures depuis le début du morceau ; `pts` (filtre seulement) = `[[mesure depuis le début du bloc, -1..1]]`. Jamais de chevauchement sur une même ligne (les deux rolls n'en font qu'une). Bornes : 512 blocs, 256 points par courbe, 4096 en tout. Nettoyage : `tidyGestes` (state.js), appelé par `normalize`.
+- Aides pures (`Zik.song`) : `GESTES` (noms), `laneOf`, `setGestes`, `addGeste(p, g)` (remplace sur sa seule durée ; replie au début ce qui dépasse la fin), `moveGeste(p, i, at, len)` (étire la courbe), `gestesAt(p, x, avant)`. `setChain` et un changement de longueur de motif font suivre les gestes aux blocs, comme les courbes.
+- Lecture et rendu, mode Morceau seulement : `songFx` (engine.js) compare à chaque double croche ce qui doit être actif à ce qui est engagé, et envoie `Graph.gesture` à l'instant exact : un effet commencé avant le départ est repris, et un tour de boucle aussi (l'Arrêt de bande repart alors du début de son ralentissement). Un roll vaut à partir du premier pas couvert. Le filtre est suivi comme une automation de `dj` (`curveValue` : geste, sinon courbe, sinon console).
+- La main a la priorité : `engine.gesture` retient les effets tenus ; le morceau ne les relâche pas, et `'dj'` tenu suspend la courbe (`graph.handDj`). `stop` et les départs déplacés (`play`) annulent ce qui était programmé.
+- Enregistrement (`ui.js`, « Enregistrer les gestes », ordinateur seulement) : `engine.songBar(roll)` donne la mesure depuis le départ, boucles comprises (`roll` : prochain pas, sinon l'instant présent) ; évènements `stop` et `seek` de `onTransport` avec `bar` et `next`. Une prise = une annulation. Pendant qu'il enregistre, le filtre ne change pas `master.dj`.
+- Frise (`arrange.js`) : piste « Gestes » (déplacer, retailler, retirer, « Effacer les gestes ») ; cachée au téléphone, où les gestes sont rejoués.
+- Limites : les points d'une courbe ne se retouchent pas un à un (rejouer le passage) ; MIDI et export de la boucle seule sans gestes ; pistes séparées sans les effets du maître.
 
 # Révision 2 : les cinq outils dans la même version (prime sur ce qui précède en cas d'écart)
 

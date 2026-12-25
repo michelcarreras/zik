@@ -207,7 +207,6 @@
   }
   /* ---- Les courbes suivent les blocs ----
      Le format reste en mesures absolues : on découpe chaque courbe par bloc, puis on la recompose dans le nouvel ordre. */
-  const r4 = v => Math.round(v * 1e4) / 1e4;
   /* écart d'un point b à la droite a-c */
   const gap = (a, b, c) => Math.abs(b[1] - (c[0] === a[0] ? a[1] : a[1] + (c[1] - a[1]) * (b[0] - a[0]) / (c[0] - a[0])));
   /* retire les points inutiles posés sur un bord de bloc (ceux de la découpe) ; l'intérieur des blocs n'est pas touché */
@@ -229,13 +228,151 @@
     return pts;
   }
   /* au-delà de la limite : on retire les points qui changent le moins la courbe */
-  function thin(pts) {
-    while (pts.length > POINTS_MAX) {
+  function thin(pts, max = POINTS_MAX) {
+    while (pts.length > max) {
       let best = 1, min = Infinity;
       for (let i = 1; i < pts.length - 1; i++) { const g = gap(pts[i - 1], pts[i], pts[i + 1]); if (g < min) { min = g; best = i; } }
       pts.splice(best, 1);
     }
     return pts;
+  }
+  /* ---- Gestes « En direct » enregistrés dans le morceau ----
+     project.gestes (absent tant qu'il n'y en a pas) = [{ n: effet, at: mesure, len: mesures, pts? }], trié par début.
+     pts (filtre seulement) = [[mesure depuis le début du bloc, valeur -1..1], …]. Deux blocs d'une même ligne ne se
+     chevauchent jamais ; les deux rolls partagent la même (un seul roll à la fois). */
+  const GESTES = { roll2: 'Roll 1/8', roll4: 'Roll 1/16', rev: 'Réverbe', dly: 'Délai', low: 'Sans grave',
+    stop: 'Arrêt de bande', chop: 'Hachoir', crush: 'Écrasé', dj: 'Filtre' };
+  const GESTES_MAX = 512, GESTE_PTS = 256, GESTE_PTS_ALL = 4096, GESTE_MIN = 1 / 64;
+  const laneOf = n => (n === 'roll4' ? 'roll2' : n);
+  const r4 = v => Math.round(v * 1e4) / 1e4;
+  function cleanGeste(g) {
+    if (!isObj(g) || typeof g.n !== 'string' || !Object.keys(GESTES).includes(g.n) || !Number.isFinite(g.at) || !Number.isFinite(g.len)) return null;
+    const at = r4(Math.min(BAR_MAX, Math.max(0, g.at))), len = r4(Math.min(BAR_MAX - at, g.len));
+    if (!(len >= 0.001)) return null;
+    const out = { n: g.n, at, len };
+    if (g.n === 'dj') {
+      const pts = [];
+      for (const e of Array.isArray(g.pts) ? g.pts.slice(0, GESTE_PTS * 4) : []) {
+        if (Array.isArray(e) && Number.isFinite(e[0]) && Number.isFinite(e[1])) pts.push([r4(Math.min(len, Math.max(0, e[0]))), r4(Math.min(1, Math.max(-1, e[1])))]);
+      }
+      if (!pts.length) return null;
+      out.pts = thin(pts.sort((a, b) => a[0] - b[0]), GESTE_PTS);
+    }
+    return out;
+  }
+  /* portion [de, à] (mesures absolues) d'un bloc ; la courbe est recoupée avec */
+  function cutGeste(g, from, to) {
+    from = Math.max(from, g.at); to = Math.min(to, g.at + g.len);
+    if (to - from < 0.001) return null;
+    const out = { n: g.n, at: r4(from), len: r4(to - from) };
+    if (g.pts) {
+      const a = from - g.at, b = to - g.at;
+      out.pts = [[0, r4(valueAt(g.pts, a))], ...g.pts.filter(q => q[0] > a && q[0] < b).map(q => [r4(q[0] - a), q[1]]), [out.len, r4(valueAt(g.pts, b, true))]];
+    }
+    return out;
+  }
+  const byStart = (a, b) => a.at - b.at || (a.n < b.n ? -1 : a.n > b.n ? 1 : 0);
+  /* liste propre : au plus GESTES_MAX blocs, triée, sans chevauchement sur une ligne (le bloc qui commence après l'emporte) */
+  function tidyGestes(list) {
+    const all = [];
+    for (const g of Array.isArray(list) ? list.slice(0, GESTES_MAX) : []) { const c = cleanGeste(g); if (c) all.push(c); }
+    all.sort(byStart);
+    const out = [], last = {};
+    let points = 0;
+    for (const g of all) {
+      const k = laneOf(g.n), prev = last[k];
+      if (prev != null && out[prev].at + out[prev].len > g.at + 1e-4) {
+        const old = out[prev], head = cutGeste(old, old.at, g.at);
+        out[prev] = head;
+      }
+      if (g.pts && (points += g.pts.length) > GESTE_PTS_ALL) continue;
+      last[k] = out.push(g) - 1;
+    }
+    return out.filter(Boolean);
+  }
+  function setGestes(p, list) {
+    const out = tidyGestes(list);
+    if (out.length) p.gestes = out; else delete p.gestes;
+  }
+  /* pose un bloc : il remplace, sur sa durée seulement, ce que sa ligne contenait */
+  function putGeste(list, g) {
+    const out = [];
+    for (const o of list) {
+      if (laneOf(o.n) !== laneOf(g.n) || o.at + o.len <= g.at || o.at >= g.at + g.len) { out.push(o); continue; }
+      const head = cutGeste(o, o.at, g.at), tail = cutGeste(o, g.at + g.len, o.at + o.len);
+      if (head) out.push(head);
+      if (tail) out.push(tail);
+    }
+    out.push(g);
+    return out;
+  }
+  /* un geste joué : at peut dépasser la fin (morceau qui tourne en boucle), il est alors replié */
+  function addGeste(p, g) {
+    const total = barStarts(p).pop();
+    let at = g.at, len = Math.min(g.len, total);
+    if (!(len >= 0.001)) return;
+    const src = { n: g.n, at, len, pts: g.pts };
+    let list = p.gestes || [];
+    while (len >= 0.001) {
+      const x = ((at % total) + total) % total, n = Math.min(len, total - x);
+      const part = cutGeste(src, at, at + n);
+      if (part) { part.at = r4(x); list = putGeste(list, part); }
+      at += n; len -= n;
+    }
+    /* rejoué sur un bloc du même effet ou bout à bout : un seul bloc (le filtre garde ses prises) */
+    const last = {}, joined = [];
+    for (const o of list.slice().sort(byStart)) {
+      const prev = last[o.n];
+      if (!o.pts && prev && o.at <= prev.at + prev.len + 1e-3) prev.len = r4(Math.max(prev.len, o.at + o.len - prev.at));
+      else joined.push(last[o.n] = Object.assign({}, o));
+    }
+    setGestes(p, joined);
+  }
+  /* déplace ou retaille le bloc i (sa courbe est étirée) ; renvoie son nouvel indice */
+  function moveGeste(p, i, at, len) {
+    const list = (p.gestes || []).slice(), g = list[i];
+    if (!g) return -1;
+    const total = barStarts(p).pop();
+    len = Math.max(GESTE_MIN, Math.min(total, len));
+    at = Math.max(0, Math.min(total - len, at));
+    const next = { n: g.n, at: r4(at), len: r4(len) };
+    if (g.pts) next.pts = g.pts.map(q => [r4(q[0] * len / g.len), q[1]]);
+    list.splice(i, 1);
+    setGestes(p, putGeste(list, next));
+    return (p.gestes || []).findIndex(o => o.n === next.n && o.at === next.at);
+  }
+  /* effets actifs à la mesure x : { effet: bloc } (avant : juste avant x, pour la fin d'un bloc) */
+  function gestesAt(p, x, before) {
+    const out = {};
+    for (const g of p.gestes || []) {
+      const end = g.at + g.len;
+      if (before ? g.at < x - 1e-6 && end >= x - 1e-6 : g.at <= x + 1e-6 && end > x + 1e-6) out[g.n] = g;
+    }
+    return out;
+  }
+  /* les gestes suivent les blocs du morceau, comme les courbes */
+  function remapGestes(p, starts, blocks) {
+    const out = [];
+    let x = 0;
+    const open = new Map();                       // geste d'origine -> dernier morceau posé, pour recoller ce que la découpe a séparé
+    for (const { from, bars } of blocks) {
+      if (from != null) {
+        const s0 = starts[from], s1 = starts[from + 1], k = bars / (s1 - s0);
+        for (const g of p.gestes || []) {
+          const c = cutGeste(g, s0, s1);
+          if (!c) continue;
+          const part = { n: c.n, at: r4(x + (c.at - s0) * k), len: r4(c.len * k) };
+          if (c.pts) part.pts = c.pts.map(q => [r4(q[0] * k), q[1]]);
+          const prev = open.get(g);
+          if (prev && Math.abs(prev.at + prev.len - part.at) < 1e-3) {
+            if (prev.pts) prev.pts.push(...part.pts.map(q => [r4(q[0] + prev.len), q[1]]));
+            prev.len = r4(prev.len + part.len);
+          } else { out.push(part); open.set(g, part); }
+        }
+      }
+      x += bars;
+    }
+    return tidyGestes(out);
   }
   /* Fonction pure. starts : débuts des anciens blocs (barStarts) ; blocks : les nouveaux, { from, bars },
      from = ancien bloc repris (sa portion est étirée à « bars » mesures) ou null (bloc neuf, à la valeur de la console).
@@ -272,14 +409,18 @@
   function setChain(p, chain, from) {
     const { auto } = planChain(p, chain, from);
     for (const key in auto) p.auto[key] = thin(auto[key]);
+    if (p.gestes) setGestes(p, remapGestes(p, barStarts(p), chain.map((pi, i) => ({ from: from[i], bars: barsOf(p, pi) }))));
     p.chain = chain;
   }
   /* un motif a changé de longueur (même ordre) : ses portions de courbe s'étirent avec lui */
   function followLengths(before, next) {
     const a = barStarts(before), b = barStarts(next);
     if (a.length !== b.length || a.every((v, i) => v === b[i])) return;
-    if (String(before.chain) !== String(next.chain) || JSON.stringify(before.auto) !== JSON.stringify(next.auto)) return;
-    const { auto } = remapAuto(next, a, next.chain.map((pi, i) => ({ from: i, bars: barsOf(next, pi) })));
+    if (String(before.chain) !== String(next.chain)) return;
+    const blocks = next.chain.map((pi, i) => ({ from: i, bars: barsOf(next, pi) }));
+    if (next.gestes && JSON.stringify(before.gestes) === JSON.stringify(next.gestes)) setGestes(next, remapGestes(next, a, blocks));
+    if (JSON.stringify(before.auto) !== JSON.stringify(next.auto)) return;
+    const { auto } = remapAuto(next, a, blocks);
     for (const key in auto) next.auto[key] = thin(auto[key]);
   }
   /* « Montée de filtre » : passe-haut qui monte sur [de, à], puis s'ouvre d'un coup */
@@ -319,7 +460,8 @@
     p.chain = chain.map(x => (x > i ? x - 1 : x));
     return true;
   }
-  Zik.song = { PAT_MIN, PAT_MAX, CHAIN_MAX, LETTERS, TARGETS: AUTO_TARGETS, barStarts, valueAt, setLane, riser, fadeOut, addPattern, removePattern, patternUses, remapAuto, planChain, setChain };
+  Zik.song = { PAT_MIN, PAT_MAX, CHAIN_MAX, LETTERS, TARGETS: AUTO_TARGETS, barStarts, valueAt, setLane, riser, fadeOut, addPattern, removePattern, patternUses, remapAuto, planChain, setChain,
+    GESTES, GESTES_MAX, laneOf, setGestes, addGeste, moveGeste, gestesAt };
 
   /* ---------- Projet vide ---------- */
   function emptyPattern(bars = 4) {
@@ -478,6 +620,7 @@
       const list = cleanPoints(own(auto, k), AUTO_TARGETS[k]);
       if (list.length) out.auto[k] = list;
     }
+    setGestes(out, s.gestes);
     for (const t of TRACKS) {
       out.sound[t] = soundId(obj(s.sound)[t], d.sound[t]);
       const pr = presetById(out.sound[t]);

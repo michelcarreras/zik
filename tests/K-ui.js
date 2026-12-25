@@ -39,7 +39,12 @@ const demo = () => Zik.app.history.commit('demo', p => {
   const st = (i = 0, t = 'lead') => page.evaluate(([i, t]) => Zik.score.events(Zik.app.history.get().patterns[i][t], Zik.app.history.get().patterns[i].bars * 16).map(e => [e.s, e.n, e.len]), [i, t]);
   const same = async (want, label, i, t) => { await page.waitForTimeout(60); const got = await st(i, t); check(JSON.stringify(got) === JSON.stringify(want), label, got); };
   const at = (step, diat, slot = 0) => page.evaluate(a => Zik.scoreTab.point(...a), [slot, step, diat]);
-  const click = async (step, diat, slot) => { const p = await at(step, diat, slot); await page.mouse.click(p.x, p.y); await page.waitForTimeout(80); };
+  /* un point sous la fenêtre (le mot d'accueil occupe le haut de la page) : on fait défiler d'abord */
+  const click = async (step, diat, slot) => {
+    let p = await at(step, diat, slot);
+    if (p.y > page.viewportSize().height - 20) { await page.mouse.wheel(0, p.y - page.viewportSize().height / 2); await page.waitForTimeout(200); p = await at(step, diat, slot); }
+    await page.mouse.click(p.x, p.y); await page.waitForTimeout(80);
+  };
   const drag = async (a, b) => { await page.mouse.move(a.x, a.y); await page.mouse.down(); await page.mouse.move(b.x, b.y, { steps: 12 }); await page.mouse.up(); await page.waitForTimeout(80); };
 
   check(await page.evaluate(() => !window.VexFlow), 'VexFlow n\u2019est pas chargé avant l\u2019onglet');
