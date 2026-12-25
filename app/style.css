@@ -52,7 +52,7 @@ p{margin:0 0 8px}
 .fold-btn[aria-expanded="false"] svg{transform:rotate(180deg)}
 html:not(.phone) .fold-row{padding-left:18px}
 html:not(.phone) .panel.row.fold-row{padding-left:28px}
-html:not(.phone) .panel.folded>:not(.fold-btn):not(.fold-title){display:none!important}
+html:not(.phone) .panel.folded>:not(.fold-btn):not(.fold-title):not(.rec){display:none!important}
 html:not(.phone) .panel.folded>.fold-title{display:block;font:600 14px/24px var(--font-title);padding-left:18px}
 html:not(.phone) .panel.row.folded>.fold-title{padding-left:0}
 html:not(.phone) .panel.folded{padding-top:5px;padding-bottom:5px}
@@ -131,8 +131,8 @@ html.avance .simple-only{display:none!important}
 .gview:hover{color:var(--ink);background:var(--panel2)}
 .gview[aria-current]{color:var(--ink);font-weight:700;border-left-color:var(--accent);background:var(--panel2)}
 html.phone .gviews{display:none}
-html:not(.phone) #view-groovebox[data-gv="rythme"]>:not([aria-label="Motifs"],#cadresvides,#drums),
-html:not(.phone) #view-groovebox[data-gv="melodie"]>:not([aria-label="Motifs"],#cadresvides,.melo-wrap),
+html:not(.phone) #view-groovebox[data-gv="rythme"]>:not([aria-label="Motifs"],#cadresvides,#takebar,#drums),
+html:not(.phone) #view-groovebox[data-gv="melodie"]>:not([aria-label="Motifs"],#cadresvides,#takebar,.melo-wrap),
 html:not(.phone) #view-groovebox[data-gv="morceau"]>:not([aria-label="Motifs"],#cadresvides,.arr),
 html:not(.phone) #view-groovebox[data-gv="mixage"]>:not([aria-label="Motifs"],#cadresvides,[aria-label="Console"],.fx-wrap){display:none!important}
 /* « Régler une case » : au doigt seulement */
@@ -224,8 +224,19 @@ main{grid-area:main;padding:8px;min-width:0}
 
 /* Détails des pas : roulement (traits), chance (contour en tirets), une fois sur (texte) */
 .off-sign{color:var(--accent);border-color:var(--accent);white-space:nowrap}
-/* prise au piano : le bouton et, dessous, le choix après la prise ; décompte en grand au milieu */
-#rec{white-space:nowrap}
+/* prise : le rond (carré à l'arrêt) dans la barre Motif, le choix posé en bas de la fenêtre, décompte en grand au milieu */
+.rec{width:34px;flex:none;padding:0;justify-content:center}
+[aria-label="Motifs"] .rec{padding:0}
+.rec i{width:12px;height:12px;border-radius:50%;background:var(--accent)}
+.rec.on{background:var(--accent);border-color:var(--accent)}
+.rec.on i{width:11px;height:11px;border-radius:0;background:var(--accent-ink)}
+.rec:disabled i{opacity:.4}
+html:not(.phone) #view-groovebox:is([data-gv="morceau"],[data-gv="mixage"]) #rec{display:none}
+.take-bar{position:fixed;left:50%;bottom:12px;transform:translateX(-50%);z-index:31;justify-content:center;width:max-content;max-width:calc(100vw - 24px);
+  padding:8px 12px;background:var(--panel);border:1px solid var(--line);border-radius:2px}
+.take-bar[hidden]{display:none}
+#view-groovebox:has(>.take-bar:not([hidden])){padding-bottom:130px}
+#view-groovebox :is(#drums,.kbd){scroll-margin:var(--toph,49px) 0 110px}
 .oct-grp{display:inline-flex;align-items:center;gap:8px}
 .take-bar .take-cal,.take-bar .take-end{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap}
 .take-bar [hidden]{display:none}
@@ -470,6 +481,7 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
   .velo .bars{min-width:0}
   .pads{grid-template-columns:repeat(4,minmax(0,1fr))}
   .toast{bottom:70px}
+  html:not(.phone) .take-bar{bottom:124px}
 }
 @media (pointer:coarse){
   .btn{min-height:40px}

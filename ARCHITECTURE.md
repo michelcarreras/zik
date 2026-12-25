@@ -218,7 +218,7 @@ Ordre de chargement actuel (index.html) : state, library, banks, sf2, import-ui,
 Code Zik : lignes `pas <piste> <pas 1..64>=60%,x3+50,2:4 …` (aller-retour complet).
 
 ## Clavier MIDI (app/js/midi.js, Zik.midi)
-Accès demandé sur clic seulement. Mélodie vers la piste affichée ; pads General MIDI (note 36+) pour la batterie et les tranches ; pédale (CC64), molette de hauteur (±2 demi-tons, `engine.bend(piste, demiTons)`), molette CC1 vers le filtre, association d'un CC à un potentiomètre (`localStorage` zik.midimap, zik.miditarget). L'enregistrement passe par le même chemin que le bouton Enregistrer.
+Accès demandé sur clic seulement. Mélodie vers la piste affichée ; pads General MIDI (note 36+) pour la batterie et les tranches ; pédale (CC64), molette de hauteur (±2 demi-tons, `engine.bend(piste, demiTons)`), molette CC1 vers le filtre, association d'un CC à un potentiomètre (`localStorage` zik.midimap, zik.miditarget). L'enregistrement passe par le même chemin que le rond d'enregistrement.
 
 ## Calage sans changement de hauteur (app/js/stretch.js, Zik.stretch)
 Code maison dans un Worker Blob (repli sur le fil principal). `run(canaux, sr, {ratio, pitch, mode:'perc'|'melo'})`, ratio 0,5..2 (rapport des durées), hauteur en demi-tons. Percussif : attaques recopiées et WSOLA ; mélodique : vocodeur de phase à verrouillage d'identité, attaques préservées. Les canaux partagent les mêmes décisions.
@@ -263,7 +263,7 @@ Analyseur maison (RIFF, phdr à shdr), tout est borné. Repris : notes et forces
 - `engine.render(p, {stem:{track?, voice?}})` : sans `zik-master` ni saturation générale ; `track` isole une piste (les autres restent calculées pour la pompe et les tirages), `voice` une voix de batterie.
 - `Zik.export.stems(engine, p, {mode, slot, loops, voices, exact, tail})` -> `{stems:[{name, buffer}], gain}` (gain commun : ni piste ni somme au-dessus de -1 dBFS) ; `foldTail(buffer, n)` (boucle exacte) ; `zip([{name, data}])`.
 - Interface : `app/js/arrange.js` (`Zik.arrange`, frise et courbes), `app/arrange.css` ; métronome : `localStorage` `zik.metro`.
-- Prise au piano (`ui.js`) : `engine.heardStep()` (doubles croches entendues depuis le premier pas, négatif au décompte) ; `history.commit(.., { take })` regroupe les écritures en une entrée, `history.squash` la clôt, `history.guard` la fait garder avant tout autre changement du motif.
+- Enregistrement de ce qu'on joue (`ui.js`, « Prise ») : chaque évènement porte sa partie (`key`), son instant brut et s'il a été joué en boucle ; le calage se choisit par partie tant que `quant` est vide. `engine.heardStep()` (doubles croches entendues depuis le premier pas, négatif au décompte) ; `history.commit(.., { take })` regroupe les écritures en une entrée, `history.squash` la clôt, `history.guard` la fait garder avant tout autre changement du motif.
 - Limites : la somme des pistes par voix diffère du mixage (compression et saturation du bus batterie, non linéaires) ; la saturation générale, la compression et le limiteur ne sont pas dans les pistes ; Strudel non plus.
 - Essai : `tests/R-song.js` (référence du son d'un projet d'avant : `tests/fixtures/`).
 

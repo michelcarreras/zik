@@ -60,7 +60,7 @@ html.phone #view-groovebox[data-m="notes"]>[data-msec]:not([data-msec~="notes"])
 html.phone #view-groovebox[data-m="song"]>[data-msec]:not([data-msec~="song"]),
 html.phone #view-groovebox[data-m="mix"]>[data-msec]:not([data-msec~="mix"]){display:none!important}
 /* en Batterie et en Notes, le bandeau des motifs se réduit au choix et à la mesure */
-html.phone #view-groovebox:is([data-m="drums"],[data-m="notes"]) section[aria-label="Motifs"]>:not(.slots):not(.row){display:none}
+html.phone #view-groovebox:is([data-m="drums"],[data-m="notes"]) section[aria-label="Motifs"]>:not(.slots):not(.row):not(.rec){display:none}
 html.phone section[aria-label="Motifs"] .check{display:none}
 html.phone .gen .select{max-width:none;flex:1;min-width:130px}
 html.phone .gen .part{width:100%}
@@ -71,6 +71,20 @@ html.phone .gen :is(#stylebox,.pop,.popbox),html.phone [aria-label="Motifs"] :is
 html.phone :is(.gen,[aria-label="Motifs"]) .poptoggle,html.phone .gen #stylebox>label{display:none}
 html.phone #view-groovebox:is([data-m="drums"],[data-m="notes"]) [aria-label="Motifs"] .pop{display:none!important}
 html.phone .gen #stylenote{order:1;flex-basis:100%;margin:0}
+
+/* prise : pas d'enregistrement dans Morceau ; le choix se pose au-dessus de la barre du bas */
+html.phone #view-groovebox[data-m="song"] #rec{display:none}
+html.phone .rec{width:34px;min-width:34px}
+/* le rond, A à D et la mesure tiennent sur une ligne dès 360 px */
+html.phone #view-groovebox:is([data-m="drums"],[data-m="notes"]) section[aria-label="Motifs"]{padding-left:6px;padding-right:6px;column-gap:4px}
+html.phone #view-groovebox:is([data-m="drums"],[data-m="notes"]) section[aria-label="Motifs"]>.row{column-gap:3px}
+html.phone .take-bar{bottom:calc(62px + env(safe-area-inset-bottom));width:calc(100vw - 12px);max-height:45dvh;overflow:auto;padding:6px}
+html.phone #view-groovebox:has(>.take-bar:not([hidden])){padding-bottom:200px}
+html.phone #view-groovebox :is(.m-pads,.kbd){scroll-margin:calc(var(--toph,57px) + 56px) 0 calc(250px + env(safe-area-inset-bottom))}
+@media (orientation:landscape){
+  html.phone .take-bar{bottom:calc(50px + env(safe-area-inset-bottom))}
+  html.phone #view-groovebox :is(.m-pads,.kbd){scroll-margin:56px 0 150px}
+}
 
 /* Batterie : huit pads, puis les 16 cases de la voix choisie */
 html.phone .m-pads{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-bottom:8px}

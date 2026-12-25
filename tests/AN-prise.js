@@ -1,5 +1,6 @@
-/* Prise au piano : décompte, notes écrites, arrêt seul, calages sur la même prise, gamme, notes fondues,
-   Garder / Refaire / Annuler, boucle, MIDI simulé, sorties en cours de prise, téléphone.
+/* Enregistrement (rond de la barre Motif) : décompte, notes et coups écrits, arrêt seul, calages sur la même prise,
+   gamme, notes fondues, Garder / Refaire / Annuler, boucle, prise mélangée (batterie, puis basse, sans s'arrêter),
+   MIDI simulé, sorties en cours de prise, téléphone (deux pads à la fois, 360 px).
    node tests/AN-prise.js [dossier des captures] */
 'use strict';
 const fs = require('fs'), path = require('path'), os = require('os');
@@ -67,10 +68,15 @@ const PLAY = async list => {
 
   console.log('-- décompte, écriture, arrêt seul');
   check(await page.locator('#rec').count() === 1 && await page.locator('#countin').count() === 0, 'un seul bouton Enregistrer, plus de case de décompte');
+  check(await page.evaluate(() => { const r = document.querySelector('#rec'); return r.closest('[aria-label="Motifs"]') && r.nextElementSibling.classList.contains('slots') && !r.textContent && r.getAttribute('aria-label') === 'Enregistrer' && !!r.title; }),
+    'un rond sans texte, à gauche de A B C D, avec nom et infobulle');
   const base = await json();
   await page.click('#rec');
   await page.waitForSelector('#takecount', { state: 'visible' });
   check(await page.textContent('#takecount') === '4', 'grand 4');
+  check(!(await page.isChecked('#takeloop')) && await page.getAttribute('#rec', 'aria-label') === 'Arrêter l’enregistrement', 'depuis les notes : pas de boucle ; le bouton arrête');
+  await page.waitForTimeout(600);
+  check(await page.evaluate(() => { const k = document.querySelector('.kbd').getBoundingClientRect(), b = document.querySelector('#takebar').getBoundingClientRect(); return k.top >= 0 && k.bottom <= b.top + 1; }), 'au décompte, le piano est à l’écran, au-dessus de la barre de prise');
   let s = await state();
   check(s.metro === true && s.kbd === 'true', 'métronome et clavier de l’ordinateur en route', s);
   await page.screenshot({ path: SHOTS + '/decompte.png' });
@@ -86,6 +92,7 @@ const PLAY = async list => {
   s = await state();
   check(s.metro === false && s.kbd === 'false' && s.playing, 'arrêt seul à la fin du motif, résultat rejoué, réglages rendus', s);
   check(await page.locator('#rec').isDisabled(), 'Enregistrer attend le choix');
+  check(await page.locator('#takescale').isVisible(), 'prise avec des notes : la gamme est proposée');
 
   console.log('-- calages sur la même prise');
   const croche = await lead();
@@ -141,21 +148,80 @@ const PLAY = async list => {
   await page.click('#takecancel');
 
   console.log('-- boucle');
-  await page.check('#takeloop');
   await page.click('#rec');
+  await page.check('#takeloop');
   await page.evaluate(PLAY, [[2, 'KeyA', 1], [15.6, 'KeyS', 1], [22, 'KeyA', 1]]);
-  check(await page.evaluate(() => __eng.heardStep() > 16 && document.querySelector('#rec').textContent.includes('Arrêter')), 'la prise continue au deuxième tour');
+  check(await page.evaluate(() => __eng.heardStep() > 16 && document.querySelector('#rec').classList.contains('on')), 'la prise continue au deuxième tour');
   await page.click('#rec');
   await review();
   check(await lead() === '0:74 2:72 6:72', 'les notes des deux tours', await lead());
   await page.click('#takecancel');
   await page.click('#rec');
+  await page.check('#takeloop');
   await page.evaluate(PLAY, [[2, 'KeyA', 1]]);
   await page.keyboard.press('Space');                      // Stop
   await review();
   check(await page.evaluate(() => !__eng.playing) && await lead() === '2:72', 'Stop arrête la prise');
   await page.click('#takecancel');
+
+  console.log('-- boucle décochée après le premier tour : la prise s’arrête');
+  await page.click('#rec');
+  await page.check('#takeloop');
+  await page.evaluate(PLAY, [[18, 'KeyA', 1]]);
   await page.uncheck('#takeloop');
+  await review();
+  check(await lead() === '2:72', 'la note du deuxième tour reste à sa place', await lead());
+  await page.click('#takecancel');
+
+  console.log('-- prise mélangée : batterie, puis basse, puis mélodie, sans s’arrêter');
+  await page.evaluate(RESET);
+  const hit = (v, at) => page.evaluate(async ([v, at]) => {
+    while (__eng.heardStep() == null || __eng.heardStep() < at) await new Promise(r => setTimeout(r, 4));
+    document.querySelector('#drums .drow[data-row="' + v + '"] .name').dispatchEvent(new PointerEvent('pointerdown', { button: 0, bubbles: true }));
+  }, [v, at]);
+  const where = a => a.map((e, i) => e ? i : null).filter(i => i != null).join(' ');
+  await page.click('#tabbtn-groovebox');                  // ouvre les vues sous l’onglet
+  await page.click('.gview[data-gview="rythme"]');
+  await page.click('#rec');
+  check(await page.isChecked('#takeloop'), 'lancée depuis Rythme : en boucle');
+  await hit('kick', 0.1); await hit('snare', 5);
+  await page.click('.gview[data-gview="melodie"]');
+  await page.click('.melo .seg [data-track="bass"]');
+  check(await page.evaluate(() => document.querySelector('#rec').classList.contains('on')) && await page.locator('#takebar').isVisible(), 'changer de vue et de piste ne met pas fin à la prise');
+  await page.evaluate(PLAY, [[8.9, 'KeyA', 1]]);
+  await page.click('.melo .seg [data-track="lead"]');
+  await page.evaluate(PLAY, [[13, 'KeyS', 1]]);
+  await page.click('.gview[data-gview="tout"]');
+  await hit('chh', 19);
+  check(await page.locator('#takekeep').isHidden(), 'toujours en prise au deuxième tour');
+  await page.click('#rec');
+  await review();
+  let p = await pat();
+  check(p.drums.kick[0] > 0 && where(p.drums.kick.map(Boolean)) === '0' && where(p.drums.snare.map(Boolean)) === '5' && where(p.drums.chh.map(Boolean)) === '3', 'batterie à la double croche',
+    [where(p.drums.kick.map(Boolean)), where(p.drums.snare.map(Boolean)), where(p.drums.chh.map(Boolean))]);
+  check(where(p.bass) === '8' && where(p.lead) === '14', 'basse et mélodie à la croche, chacune dans sa partie', [where(p.bass), where(p.lead)]);
+  check(await page.locator('#takebar [data-q][aria-pressed="true"]').count() === 0 && /double croche, notes à la croche/.test(await msg()), 'calages de départ dits', await msg());
+  await q(4);
+  p = await pat();
+  check(where(p.drums.snare.map(Boolean)) === '4' && where(p.drums.chh.map(Boolean)) === '4' && where(p.bass) === '8' && where(p.lead) === '12', 'le calage choisi s’applique à tout',
+    [where(p.drums.snare.map(Boolean)), where(p.drums.chh.map(Boolean)), where(p.bass), where(p.lead)]);
+  await page.click('#takekeep');
+  await page.click('#undo');
+  p = await pat();
+  check(!p.drums.kick.some(Boolean) && !p.bass.some(Boolean) && !p.lead.some(Boolean), 'une seule entrée d’historique pour le tout');
+
+  console.log('-- batterie seule, vues sans grille ni piano');
+  await page.click('.gview[data-gview="rythme"]');
+  await page.click('#rec'); await hit('kick', 3); await page.click('#rec'); await review();
+  check(await page.locator('#takescale').isHidden() && await page.getAttribute('#takebar [data-q="1"]', 'aria-pressed') === 'true', 'sans notes : pas de gamme, double croche');
+  await page.screenshot({ path: SHOTS + '/batterie.png' });
+  await page.click('.gview[data-gview="mixage"]');
+  check(await idle() && await page.locator('#rec').isHidden() && (await pat()).drums.kick[3] > 0, 'Mixage : prise gardée, pas de bouton');
+  await page.click('.gview[data-gview="morceau"]');
+  check(await page.locator('#rec').isHidden(), 'Arrangement : pas de bouton');
+  await page.click('.gview[data-gview="tout"]');
+  await page.evaluate(() => Zik.app.stop());
+  await page.evaluate(RESET);
 
   console.log('-- MIDI et batterie');
   await page.click('#settings'); await page.click('#set-tab-son'); await page.click('#midiallow'); await page.click('dialog >> text=Fermer');
@@ -167,14 +233,14 @@ const PLAY = async list => {
   await page.evaluate(() => __midi(0x80, 67, 0));
   await page.locator('#drums .drow[data-row="kick"] .name').dispatchEvent('pointerdown', { button: 0 });
   await review();
-  let p = await pat();
+  p = await pat();
   check(p.lead.some(e => e && e.n === 67 && Math.abs(e.v - 0.79) < 0.02) && p.drums.snare.some(Boolean) && p.drums.kick.some(Boolean), 'note MIDI, pad MIDI et nom de voix dans la prise');
   await page.click('#takecancel');
   p = await pat();
   check(!p.drums.snare.some(Boolean) && !p.drums.kick.some(Boolean) && !p.lead.some(Boolean), 'Annuler retire aussi la batterie');
 
   console.log('-- sorties en cours de prise');
-  const take = async () => { await page.evaluate(RESET); await page.click('#rec'); await page.evaluate(PLAY, [[2, 'KeyA', 1]]); };
+  const take = async () => { await page.evaluate(RESET); await page.click('.melo .seg [data-track="lead"]'); await page.click('#rec'); await page.evaluate(PLAY, [[2, 'KeyA', 1]]); };
   const kept2 = async label => {
     check(await lead() === '2:72' && await idle() && await page.evaluate(() => __eng.metronome.on === false), label, await lead());
     check(/Prise gardée/.test(await page.textContent('#toast')), label + ' : dit');
@@ -182,8 +248,10 @@ const PLAY = async list => {
   await take(); await page.click('#view-groovebox .slot >> nth=1'); await kept2('changer de motif garde la prise');
   await page.click('#view-groovebox .slot >> nth=0'); await page.click('#play').catch(() => {});
   await page.evaluate(() => Zik.app.stop());
-  await take(); await page.click('.melo .seg [data-track="bass"]'); await kept2('changer de piste');
-  await page.click('.melo .seg [data-track="lead"]'); await page.evaluate(() => Zik.app.stop());
+  await take(); await page.click('.melo .seg [data-track="bass"]');
+  check(await page.evaluate(() => document.querySelector('#rec').classList.contains('on') && __eng.playing) && await lead() === '2:72', 'changer de piste : la prise continue');
+  await page.click('#rec'); await review(); await page.click('#takecancel');
+  await page.click('.melo .seg [data-track="lead"]');
   await take(); await page.click('#tabbtn-sons'); await kept2('quitter l’onglet');
   await page.click('#tabbtn-groovebox'); await page.evaluate(() => Zik.app.stop());
   await take(); await page.click('#undo');
@@ -220,8 +288,7 @@ const PLAY = async list => {
   const tel = await open(devices['Pixel 5']);
   await tel.click('.m-nav [data-s="notes"]');
   await tel.click('.melo .seg [data-track="lead"]');
-  check(await tel.locator('#rec').isVisible(), 'bouton à côté du piano');
-  await tel.locator('#rec').scrollIntoViewIfNeeded();
+  check(await tel.locator('#rec').isVisible(), 'bouton dans la barre Motif, écran Notes');
   await tel.locator('#rec').tap();
   await tel.waitForSelector('#takecount', { state: 'visible' });
   check(await tel.evaluate(() => document.querySelector('#kbdmode').getAttribute('aria-pressed')) === 'false', 'au doigt, pas de clavier d’ordinateur');
@@ -233,7 +300,6 @@ const PLAY = async list => {
   await tel.waitForSelector('#takekeep', { state: 'visible' });
   check(await tel.evaluate(() => Zik.app.history.get().patterns[0].lead.some(Boolean)), 'note au doigt écrite');
   check(await tel.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'pas de débordement en largeur');
-  await tel.locator('#takekeep').scrollIntoViewIfNeeded();
   await tel.screenshot({ path: SHOTS + '/telephone.png' });
   await tel.locator('#takekeep').tap();
   check(await tel.locator('#takebar').isHidden() && await tel.evaluate(() => Zik.app.history.get().patterns[0].lead.some(Boolean)), 'gardée au doigt');
@@ -267,6 +333,49 @@ const PLAY = async list => {
       await turn(-oct);
     }
   }
+
+  console.log('-- téléphone, batterie, 360 px');
+  const small = await open(Object.assign({}, devices['Pixel 5'], { viewport: { width: 360, height: 740 } }));
+  const bar = () => small.evaluate(() => {
+    const s = document.querySelector('[aria-label="Motifs"]'), tops = ['#rec', '.slots', '#barprev'].map(q => { const r = s.querySelector(q).getBoundingClientRect(); return Math.round(r.top + r.height / 2); });
+    return { h: s.offsetHeight, tops, w: document.documentElement.scrollWidth };
+  });
+  for (const m of ['drums', 'notes']) {
+    await small.click('.m-nav [data-s="' + m + '"]');
+    const b = await bar();
+    check(b.w <= 360 && Math.max(...b.tops) - Math.min(...b.tops) < 8 && b.h < 80, m + ' : rond, A à D et mesure sur une ligne', b);
+  }
+  await small.click('.m-nav [data-s="song"]');
+  check(await small.locator('#rec').isHidden(), 'Morceau : pas de bouton');
+  await small.click('.m-nav [data-s="drums"]');
+  await small.locator('#rec').tap();
+  await small.waitForSelector('#takebar', { state: 'visible' });
+  check(await small.isChecked('#takeloop'), 'lancée depuis Batterie : en boucle');
+  await small.waitForFunction(() => __eng.heardStep() >= 2);
+  const inView = () => small.evaluate(() => { const a = document.querySelector('#drums .m-pads').getBoundingClientRect(), b = document.querySelector('#takebar').getBoundingClientRect(); return a.top >= 0 && a.bottom <= b.top + 1; });
+  check(await inView(), 'les pads sont à l’écran, au-dessus de la barre de prise');
+  const cdp = await small.context().newCDPSession(small);
+  const pts = await small.$$eval('.m-pad', l => ['kick', 'snare'].map((v, id) => { const r = l.find(e => e.dataset.p === v).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, id }; }));
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: pts });
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await small.waitForTimeout(400);
+  const two = await small.evaluate(() => { const d = Zik.app.history.get().patterns[0].drums, at = a => a.findIndex(Boolean); return [at(d.kick), at(d.snare)]; });
+  check(two[0] >= 0 && two[0] === two[1], 'deux pads touchés ensemble : les deux s’écrivent', two);
+  await small.click('.m-nav [data-s="notes"]');
+  await small.click('.melo .seg [data-track="bass"]');
+  const bk = small.locator('.kbd button').first();
+  await bk.dispatchEvent('pointerdown', { pointerId: 5 });
+  await small.waitForTimeout(250);
+  await bk.dispatchEvent('pointerup', { pointerId: 5 });
+  check(await small.evaluate(() => Zik.app.history.get().patterns[0].bass.some(Boolean) && document.querySelector('#rec').classList.contains('on')), 'passer aux Notes : la basse s’ajoute, la prise continue');
+  await small.screenshot({ path: SHOTS + '/tel360-prise.png' });
+  await small.locator('#play2').tap();
+  await small.waitForSelector('#takekeep', { state: 'visible' });
+  check(await small.evaluate(() => document.documentElement.scrollWidth <= innerWidth) && await small.locator('#takeloop').isVisible(), 'choix après la prise, sans débordement');
+  await small.screenshot({ path: SHOTS + '/tel360-choix.png' });
+  await small.locator('#takekeep').tap();
+  const kept3 = await small.evaluate(() => { const p = Zik.app.history.get().patterns[0]; return p.drums.kick.some(Boolean) && p.drums.snare.some(Boolean) && p.bass.some(Boolean); });
+  check(kept3, 'tout est gardé');
 
   check(!errors.length, 'aucune erreur dans la page', errors);
   await browser.close(); server.close();
