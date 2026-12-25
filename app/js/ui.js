@@ -730,8 +730,10 @@ function createStyle() {
 /* Garde le travail en cours dans les projets, sous un nom explicite ; lève si impossible. */
 function keepWork(why) {
   const now = S.normalize(P()), when = new Date();
-  const stem = (now.name || 'Sans titre').slice(0, 40) + ' (' + (why || 'avant un nouveau morceau') + ', ' +
+  const tail = ' (' + (why || 'avant un nouveau morceau') + ', ' +
     when.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' }) + ' à ' + when.toLocaleTimeString('fr-FR');
+  /* 80 caractères au plus : un nom coupé par saveAs perdrait l'heure et écraserait un rangement précédent */
+  const stem = (now.name || 'Sans titre').slice(0, Math.min(40, 74 - tail.length)) + tail;
   const taken = new Set(S.listSaved().map(x => x.name));
   let name = stem + ')';
   for (let i = 2; taken.has(name); i++) name = stem + ', ' + i + ')';
@@ -2626,9 +2628,8 @@ if (Zik.backup) Zik.backup.setup({
       }
     } catch (e) { console.warn(e); }
   },
-  open(id, name) {
-    try { replaceProject(S.openSaved(id), 'Ouvrir un projet'); $$('dialog[open]').forEach(d => d.close()); toast('Projet « ' + name + ' » ouvert.'); }
-    catch (e) { toast(e.message || 'Projet illisible.'); }
+  async open(id, name) {
+    if (await openSavedProject(id, name)) $$('dialog[open]').forEach(d => d.close());
   }
 });
 Zik.importUI.setup({
@@ -2728,26 +2729,32 @@ async function secureWork() {
       ' Continuer quand même ? Le bouton Annuler ne le rétablira que tant que la page reste ouverte.', 'Continuer quand même') ? '' : false;
   }
 }
-async function newProject() {
-  if (!await confirmBox('Commencer un nouveau projet ? Votre travail actuel est d\u2019abord rangé dans les projets.', 'Nouveau projet')) return;
+/* Tout remplacement de projet passe par ici : false si l'on renonce, sinon la mention du rangement. */
+async function switchProject(p, label) {
   const kept = await secureWork();
-  if (kept === false) return;
-  replaceProject(S.create(), 'Nouveau projet');
-  if (kept) toast('Nouveau projet. Le précédent est rangé sous « ' + kept + ' ».');
+  if (kept === false) return false;
+  replaceProject(p, label);
+  return { note: kept ? ' Le précédent est rangé sous « ' + kept + ' ».' : '' };
+}
+async function newProject() {
+  if (!await confirmBox('Commencer un nouveau projet ? Votre travail actuel est d\u2019abord rangé dans les projets.', 'Nouveau projet')) return false;
+  const done = await switchProject(S.create(), 'Nouveau projet');
+  if (done && done.note) toast('Nouveau projet.' + done.note);
+  return !!done;
+}
+async function openSavedProject(id, name) {
+  let next;
+  try { next = S.openSaved(id); } catch (e) { toast(e.message || 'Projet illisible.'); return false; }
+  const done = await switchProject(next, 'Ouvrir un projet');
+  if (done) toast('Projet « ' + name + ' » ouvert.' + done.note);
+  return !!done;
 }
 function openDialog() {
   dialog('Ouvrir un projet', (body, d) => {
     const list = h('ul', { class: 'list', id: 'openlist' });
     for (const item of S.listSaved()) list.append(h('li', null, h('span', { text: item.name }),
       h('span', { class: 'lbl', text: item.date ? new Date(item.date).toLocaleDateString('fr-FR') : '' }),
-      btn('Ouvrir', { onclick: async () => {
-        let next;
-        try { next = S.openSaved(item.id); } catch (e) { toast(e.message || 'Projet illisible.'); return; }
-        const kept = await secureWork();
-        if (kept === false) return;
-        replaceProject(next, 'Ouvrir un projet'); d.close();
-        toast('Projet « ' + item.name + ' » ouvert.' + (kept ? ' Le précédent est rangé sous « ' + kept + ' ».' : ''));
-      } })));
+      btn('Ouvrir', { onclick: async () => { if (await openSavedProject(item.id, item.name)) d.close(); } })));
     if (!list.children.length) list.append(h('li', { text: 'Aucun projet enregistré.' }));
     body.append(list);
   });
@@ -2846,10 +2853,7 @@ function settingsPanel() {
       for (const item of S.listSaved()) {
         list.append(h('li', null, h('span', { text: item.name }),
           h('span', { class: 'lbl', text: item.date ? new Date(item.date).toLocaleDateString('fr-FR') : '' }),
-          btn('Ouvrir', { onclick: () => {
-            try { replaceProject(S.openSaved(item.id), 'Ouvrir un projet'); d.close(); toast('Projet « ' + item.name + ' » ouvert.'); }
-            catch (e) { toast(e.message || 'Projet illisible.'); }
-          } }),
+          btn('Ouvrir', { onclick: async () => { if (await openSavedProject(item.id, item.name)) d.close(); else fill(); } }),
           btn('Supprimer', { onclick: async () => { if (!await confirmBox('Supprimer le projet « ' + item.name + ' » ?', 'Supprimer')) return; S.removeSaved(item.id); fill(); } })));
       }
       if (!list.children.length) list.append(h('li', { text: 'Aucun projet enregistré.' }));
@@ -2857,7 +2861,11 @@ function settingsPanel() {
     const saveAs = async () => { if (await saveProjectAs(pname.value)) fill(); };
     const imp = h('input', { type: 'file', id: 'importjson', accept: '.json,application/json', hidden: true, onchange: async () => {
       const f = imp.files[0]; if (!f) return;
-      try { replaceProject(await importProject(await f.text()), 'Importer un projet'); d.close(); toast('Projet importé.'); }
+      imp.value = '';                                   // le même fichier reste proposable après un renoncement
+      try {
+        const done = await switchProject(await importProject(await f.text()), 'Importer un projet');
+        if (done) { d.close(); toast('Projet importé.' + done.note); } else fill();
+      }
       catch (e) { toast(e.message || 'Ce fichier n\u2019est pas un projet Zik byMdS.'); }
     } });
     const bak = h('input', { type: 'file', id: 'restorefile', accept: '.zip,application/zip', hidden: true, onchange: () => {
@@ -2866,10 +2874,7 @@ function settingsPanel() {
     } });
     body.append(
       h('section', null, h('h3', { text: 'Projets' }),
-        h('div', { class: 'row' }, btn('Nouveau', { id: 'newproj', onclick: async () => {
-          if (!await confirmBox('Commencer un nouveau projet ? Le projet actuel reste récupérable avec Annuler.', 'Nouveau projet')) return;
-          replaceProject(S.create(), 'Nouveau projet'); d.close();
-        } }), btn('Exporter en .json', { onclick: exportJson }), btn('Importer un .json', { onclick: () => imp.click() }), imp),
+        h('div', { class: 'row' }, btn('Nouveau', { id: 'newproj', onclick: async () => { if (await newProject()) d.close(); } }), btn('Exporter en .json', { onclick: exportJson }), btn('Importer un .json', { onclick: () => imp.click() }), imp),
         h('div', { class: 'row' }, pname, btn('Enregistrer sous', { id: 'dosave', onclick: saveAs })), list),
       Zik.backup && h('section', { id: 'backup' }, h('h3', { text: 'Sauvegarde complète' }),
         h('div', { class: 'row' }, btn('Tout sauvegarder', { id: 'backupall', onclick: () => { d.close(); Zik.backup.saveAll(); } }),
