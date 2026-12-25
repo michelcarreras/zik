@@ -8,7 +8,7 @@
   var TRACKS = [['bass', 'Basse'], ['chords', 'Accords'], ['lead', 'Mélodie']];
   var FAMILIES = ['Jeu', 'Sources', 'Traitement', 'Modulation', 'Effets', 'Sortie'];
   var KINDS = { audio: 'son', pitch: 'hauteur', gate: 'gate (déclencheur)', mod: 'modulation' };
-  var HELP = 'Tirez un câble d’une sortie vers une entrée. Cliquez sur un câble pour le retirer.';
+  var HELP = 'Tirez un câble d’une sortie vers une entrée. ' + (window.Zik.touch() ? 'Touchez' : 'Cliquez sur') + ' un câble pour le retirer.';
   var COARSE = window.matchMedia('(pointer: coarse)');
   var PHONE = window.matchMedia('(max-width: 759px)');
   var VIEWS = [['facade', 'Façade'], ['courbes', 'Courbes'], ['chaine', 'Chaîne'], ['carre', 'Carré'], ['cables', 'Câbles']];
@@ -107,6 +107,7 @@
         if (safe) inst.output.gain.value = 0.7;
         inst.output.connect(an);
         inst.output.connect(dest || ctx.destination);
+        audio.dest = dest;
         audio.inst = inst; audio.an = an; audio.ctx = ctx; audio.json = JSON.stringify(patch());
         return inst;
       });
@@ -116,6 +117,13 @@
       throw err;
     });
     return audio.promise;
+  }
+  /* piste Mélodie muette ou écartée : ce qu'on joue ici passe par la préécoute du moteur */
+  function route() {
+    var d = audio.dest && app.engine.liveInput && app.engine.liveInput('lead');
+    if (!d || d === audio.dest || d.context !== audio.inst.node.context) return;
+    try { audio.inst.output.disconnect(audio.dest); } catch (e) { /* déjà débranché */ }
+    audio.inst.output.connect(d); audio.dest = d;
   }
   function refreshAudio() {
     if (!audio.inst) return;
@@ -134,7 +142,7 @@
     lightKeys();
     ensureInst().then(function (inst) {
       var n = sounding();
-      if (n != null) inst.noteOn(n, 0.8);
+      if (n != null) { route(); inst.noteOn(n, 0.8); }
     }).catch(function () {});
   }
   function release(key) {
@@ -147,7 +155,7 @@
     if (!audio.inst) return;
     var n = sounding();
     if (n == null) audio.inst.noteOff();
-    else if (n !== before) audio.inst.noteOn(n, 0.8);
+    else if (n !== before) { route(); audio.inst.noteOn(n, 0.8); }
   }
   function allOff() {
     S.held = []; S.hold = false;
@@ -163,7 +171,7 @@
     if (n == null) {
       S.held = [{ key: 'tenu', note: S.holdNote }];
       lightKeys();
-      ensureInst().then(function (inst) { if (S.hold) inst.noteOn(sounding(), 0.8); }).catch(function () {});
+      ensureInst().then(function (inst) { if (S.hold) { route(); inst.noteOn(sounding(), 0.8); } }).catch(function () {});
     }
   }
   function baseNote() { return 48 + 12 * S.octave; }
@@ -253,7 +261,7 @@
     var had = S.hold;
     commit('préréglage', function (e) { e.name = pr.name; e.patch = p; });
     tidyWhenVisible();
-    if (had && audio.inst) { S.held = [{ key: 'tenu', note: pr.note }]; audio.inst.noteOn(pr.note, 0.8); lightKeys(); }
+    if (had && audio.inst) { S.held = [{ key: 'tenu', note: pr.note }]; route(); audio.inst.noteOn(pr.note, 0.8); lightKeys(); }
     els.help.textContent = pr.name + ' : ' + pr.desc;
   }
   function tidyWhenVisible() {

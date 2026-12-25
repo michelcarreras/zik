@@ -17,6 +17,22 @@ const lire = (b64) => {
   return u.buffer;
 };
 
+/* transformée de Fourier en place, taille puissance de deux */
+function fft(re, im) {
+  const n = re.length;
+  for (let i = 1, j = 0; i < n; i++) {
+    let bit = n >> 1;
+    for (; j & bit; bit >>= 1) j ^= bit;
+    j ^= bit;
+    if (i < j) { let t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; }
+  }
+  for (let len = 2; len <= n; len <<= 1) for (let i = 0; i < n; i += len) for (let k = 0; k < len / 2; k++) {
+    const w = -2 * Math.PI * k / len, wr = Math.cos(w), wi = Math.sin(w), p = i + k, q = p + len / 2;
+    const xr = re[q] * wr - im[q] * wi, xi = re[q] * wi + im[q] * wr;
+    re[q] = re[p] - xr; im[q] = im[p] - xi; re[p] += xr; im[p] += xi;
+  }
+}
+
 function creer(envoyer, reglages) {
   const etat = { frequence: reglages.frequence, attente: reglages.attente || 0, retard: reglages.retard || 0 };
   let courant = null;                       // le contexte qui reçoit les réponses du moteur
@@ -92,11 +108,32 @@ function creer(envoyer, reglages) {
   prop(Forme, 'oversample', 'none');
   class Convolution extends Noeud {}
   prop(Convolution, 'buffer', null, (b, ctx) => ctx.son(b));
+  /* La forme d'onde vient du moteur (30 fois par seconde, rien pendant un silence). Le spectre, pour la
+     visualisation, se calcule ici, avec les réglages par défaut d'un AnalyserNode (fenêtre de Blackman,
+     lissage 0,8). */
   class Analyse extends Noeud {
+    get context() { return this.ctx; }
+    get frequencyBinCount() { return this.fftSize / 2; }
     getFloatTimeDomainData(a) {
-      const o = this.ctx.onde;
+      const c = this.ctx, o = performance.now() - c.ondeRecue < 150 ? c.onde : null;
       a.fill(0);
       if (o) for (let i = 0; i < a.length && i < o.length; i++) a[i] = o[i] / 32767;
+    }
+    getByteTimeDomainData(a) {
+      const x = new Float32Array(a.length);
+      this.getFloatTimeDomainData(x);
+      for (let i = 0; i < a.length; i++) a[i] = Math.max(0, Math.min(255, Math.floor(128 * (1 + x[i]))));
+    }
+    getFloatFrequencyData(db) {
+      const n = this.fftSize, re = new Float32Array(n), im = new Float32Array(n);
+      this.getFloatTimeDomainData(re);
+      for (let i = 0; i < n; i++) re[i] *= 0.42 - 0.5 * Math.cos(2 * Math.PI * i / n) + 0.08 * Math.cos(4 * Math.PI * i / n);
+      fft(re, im);
+      if (!this.lisse || this.lisse.length !== n / 2) this.lisse = new Float32Array(n / 2);
+      for (let k = 0; k < db.length && k < n / 2; k++) {
+        this.lisse[k] = 0.8 * this.lisse[k] + 0.2 * Math.hypot(re[k], im[k]) / n;
+        db[k] = 20 * Math.log10(this.lisse[k]);
+      }
     }
   }
   prop(Analyse, 'fftSize', 2048);
@@ -120,7 +157,10 @@ function creer(envoyer, reglages) {
       super(ctx, nom, { processorOptions: (options && options.processorOptions) || {} });
       const id = this.id;
       this.port = { onmessage: null, postMessage: (m) => ctx.op(['msg', id, m]) };
-      this.parameters = new Map(nom === 'zik-master' ? [['level', new Reglage(this, 'level', -1)]] : []);
+      /* mêmes paramètres que zik-master dans worklets.js (son/src/processeurs.rs) */
+      const defauts = nom === 'zik-master'
+        ? { level: -1, fxLow: 0, fxStop: 0, fxChop: 0, fxCrush: 0, fxStopDur: 0.5, fxChopPer: 0.125, fxChopOff: 0 } : {};
+      this.parameters = new Map(Object.entries(defauts).map(([k, v]) => [k, new Reglage(this, k, v)]));
       if (nom === 'zik-master') ctx.maitre = this;
       if (nom === 'zik-synth') ctx.synthes.push(this);
     }
@@ -312,7 +352,7 @@ function creer(envoyer, reglages) {
           if (s.onended) s.onended();
         }
       } else if (m.t === 'vu') { const port = c.maitre && c.maitre.port; if (port && port.onmessage) port.onmessage({ data: m }); }
-      else if (m.t === 'onde') c.onde = new Int16Array(lire(m.d));
+      else if (m.t === 'onde') { c.onde = new Int16Array(lire(m.d)); c.ondeRecue = performance.now(); }
       else if (m.t === 'rendu' && c._rendu) c._rendu(m);
       else if (m.t === 'panne' && c._echec) c._echec(new Error(m.message));
     }

@@ -12,8 +12,11 @@
 <link rel="stylesheet" href="tab-modular.css">
 <link rel="stylesheet" href="synth-views.css">
 <link rel="stylesheet" href="tab-code.css">
+<link rel="stylesheet" href="strudel.css">
+<link rel="stylesheet" href="code-aide.css">
 <link rel="stylesheet" href="tab-score.css">
 <link rel="stylesheet" href="arrange.css">
+<link rel="stylesheet" href="visu.css">
 <link rel="stylesheet" href="mobile.css">
 </head>
 <body>
@@ -21,7 +24,10 @@
   <div class="top-g top-id">
     <span class="brand">Zik <small>byMdS</small></span>
     <label class="lbl" for="pname">Morceau :</label>
-    <input id="pname" class="field" type="text" maxlength="60" aria-label="Nom du morceau" autocomplete="off" spellcheck="false" placeholder="Nom du morceau">
+    <span class="pop namewrap">
+      <input id="pname" class="field" type="text" maxlength="60" aria-label="Nom du morceau" title="Nouveau, ouvrir, enregistrer sous, renommer" autocomplete="off" spellcheck="false" placeholder="Nom du morceau">
+      <button id="pmore" class="btn" type="button" aria-label="Menu du morceau" aria-haspopup="true" title="Nouveau, ouvrir, enregistrer sous, renommer">▾</button>
+    </span>
   </div>
   <div class="top-g top-transport">
     <button id="play" class="btn play" type="button" aria-label="Lecture">
@@ -29,17 +35,17 @@
       <svg class="i-stop" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M2 2h8v8H2z"/></svg>
       <span id="playlbl">Lecture</span>
     </button>
-    <div class="seg" role="group" aria-label="Mode de lecture">
+    <span class="lbl listen" aria-hidden="true">Écouter :</span>
+    <div class="seg" role="group" aria-label="Écouter : motif ou morceau">
       <button class="btn" type="button" data-mode="pattern" title="Motif : la boucle affichée (A à P) tourne seule">Motif</button>
       <button class="btn" type="button" data-mode="song" title="Morceau : les motifs s’enchaînent dans l’ordre choisi">Morceau</button>
     </div>
     <div class="seg metro" role="group" aria-label="Métronome">
       <button id="metro" class="btn" type="button" aria-pressed="false" aria-label="Métronome" title="Métronome : battement à chaque temps, plus aigu sur le premier. Jamais dans les exports.">Clic</button>
-      <button id="metromore" class="btn" type="button" aria-label="Réglages du métronome et décompte" title="Volume et décompte" aria-expanded="false" aria-controls="metrobox">▾</button>
+      <button id="metromore" class="btn" type="button" aria-label="Volume du métronome" title="Volume du métronome" aria-expanded="false" aria-controls="metrobox">▾</button>
     </div>
     <div id="metrobox" class="metrobox" hidden>
       <label class="row"><span class="lbl">Volume du métronome</span><input id="metrovol" type="range" min="0" max="1" step="0.01"></label>
-      <label class="check"><input id="countin" type="checkbox">Une mesure de décompte avant d’enregistrer</label>
     </div>
     <div id="status" class="status" role="status" aria-live="polite" hidden><span id="statustxt"></span><progress id="statusbar" max="1" value="0"></progress></div>
   </div>
@@ -59,11 +65,12 @@
     <select id="scale" class="select" aria-label="Gamme"></select>
   </div>
   <div class="top-g top-end">
-    <canvas id="meter" width="96" height="20" aria-label="Niveau de sortie" role="img"></canvas>
-    <button id="undo" class="btn" type="button">Annuler</button>
-    <button id="redo" class="btn" type="button">Rétablir</button>
+    <button id="visubtn" type="button" aria-pressed="false" aria-label="Visualisation"><canvas id="meter" width="96" height="20" role="img" aria-label="Vumètre du niveau de sortie : il s’allume pendant la lecture, la zone rouge signale la saturation. Un clic ouvre la visualisation" title="Vumètre du niveau de sortie : il s’allume pendant la lecture, la zone rouge signale la saturation. Un clic ouvre la visualisation"></canvas></button>
+    <button id="visuword" class="btn" type="button">Visualisation</button>
+    <button id="export" class="btn" type="button" title="WAV, MP3, MIDI, projet, pistes séparées, lien">Export</button>
+    <button id="undo" class="btn ico" type="button" aria-label="Annuler" title="Annuler (Ctrl ou Cmd + Z)"><svg class="i-line" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M6 3L3 6l3 3M3 6h6a4 4 0 0 1 0 8H6"/></svg></button>
+    <button id="redo" class="btn ico" type="button" aria-label="Rétablir" title="Rétablir (Ctrl ou Cmd + Maj + Z)"><svg class="i-line" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M10 3l3 3-3 3M13 6H7a4 4 0 0 0 0 8h3"/></svg></button>
     <button id="help" class="btn" type="button" aria-label="Aide et raccourcis clavier" title="Aide et raccourcis clavier">?</button>
-    <button id="remark" class="btn" type="button">Une remarque ?</button>
     <button id="settings" class="btn" type="button">Réglages</button>
     <button id="advanced" class="adv" type="button" role="switch" aria-checked="false" title="Onglet Code et câbles du synthé">Avancé<i aria-hidden="true"></i></button>
   </div>
@@ -80,7 +87,6 @@
     <button id="lk-legal" class="link" type="button">Mentions légales</button>
     <button id="lk-credits" class="link" type="button">Crédits</button>
     <button id="lk-contact" class="link" type="button">Contact</button>
-    <span class="sign">byMdS</span>
   </div>
 </nav>
 <main id="main"></main>
@@ -98,6 +104,7 @@
 <script src="js/perf.js"></script>
 <script src="js/engine.js"></script>
 <script src="js/export.js"></script>
+<script src="js/mp3.js"></script>
 <script src="js/backup.js"></script>
 <script src="js/tab-slicer.js"></script>
 <script src="js/synth-model.js"></script>
@@ -106,7 +113,11 @@
 <script src="js/strudel-run.js"></script>
 <script src="js/strudel-examples.js"></script>
 <script src="js/strudel-play.js"></script>
+<script src="js/strudel-editor.js"></script>
+<script src="js/strudel-draw.js"></script>
 <script src="js/tab-strudel.js"></script>
+<script src="js/code-edit.js"></script>
+<script src="js/code-aide.js"></script>
 <script src="js/tab-code.js"></script>
 <script src="js/score.js"></script>
 <script src="js/tab-score.js"></script>
@@ -116,6 +127,7 @@
 <script src="js/mesure.js"></script>
 <script src="js/pages.js"></script>
 <script src="js/share.js"></script>
+<script src="js/visu.js"></script>
 <script src="js/ui.js"></script>
 </body>
 </html>

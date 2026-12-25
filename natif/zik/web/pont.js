@@ -6,8 +6,9 @@ const Zik = window.Zik, app = Zik && Zik.app;
 if (!app || !window.ipc) return;
 const envoyer = (m) => window.ipc.postMessage(JSON.stringify(m));
 /* actions qui mettent un autre morceau à l'écran : le fichier ouvert n'est plus le bon */
-const AUTRE_MORCEAU = ['Importer un projet', 'Ouvrir un projet', 'Nouveau projet', 'Ouvrir un lien', 'Charger l’autre version', 'Ouvrir un fichier'];
-app.history.on((p, info) => { if (AUTRE_MORCEAU.includes(info.label)) envoyer({ t: 'oublier' }); });
+const AUTRE_MORCEAU = ['Importer un projet', 'Ouvrir un projet', 'Nouveau projet', 'Nouveau morceau', 'Ouvrir un lien', 'Charger l’autre version', 'Ouvrir un fichier'];
+/* l'historique numérote ses libellés (« Nouveau projet 12 ») */
+app.history.on((p, info) => { if (AUTRE_MORCEAU.includes(info.label.replace(/ \d+$/, ''))) envoyer({ t: 'oublier' }); });
 
 const ouvrir = () => envoyer({ t: 'ouvrir' });
 let enCours = false;
@@ -257,8 +258,9 @@ window.addEventListener('keydown', (e) => {
   app.history.on(() => choisir(false));
   setInterval(() => { choisir(false); routes(); if (pret) Zik.vst.tourner(); }, 150);
   if (Zik.strudel) {
-    const jouer = Zik.strudel.play, taire = Zik.strudel.stop;
-    Zik.strudel.play = async (p) => { strudel = true; await choisir(true); return jouer(p); };
+    const brancher = Zik.strudel.attach, taire = Zik.strudel.stop;
+    /* l'onglet branche Strudel sur le moteur avant de le lancer : on change de son avant, pas après */
+    Zik.strudel.attach = async () => { strudel = true; await choisir(true); return brancher(app.engine); };
     Zik.strudel.stop = () => { strudel = false; return taire(); };
   }
 })();

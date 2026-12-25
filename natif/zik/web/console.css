@@ -48,3 +48,8 @@ div.z-pan{height:24px}
   .z-haut{grid-template-columns:minmax(0,1fr)}
   .z-piste{height:auto}
 }
+
+/* les vues de la Groovebox (style.css) connaissent les blocs du site : ceux de cet écran les suivent */
+html:not(.phone) #view-groovebox#view-groovebox:is([data-gv="rythme"],[data-gv="melodie"])>.z-haut{display:grid!important}
+html:not(.phone) #view-groovebox#view-groovebox[data-gv="mixage"]>.z-console{display:block!important}
+#view-groovebox>.cadre-off.cadre-off{display:none!important}

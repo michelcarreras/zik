@@ -31,6 +31,39 @@ const store = {
   set(k, v) { try { localStorage.setItem(k, v); return true; } catch (e) { return false; } }
 };
 
+/* ---------- Panneaux repliables ---------- */
+/* La flèche en haut à gauche réduit le panneau à son titre. Choix gardé dans « zik.replie » ; sans effet au téléphone. */
+const folds = [];
+const folded = () => { try { const a = JSON.parse(store.get('zik.replie') || '[]'); return new Set(Array.isArray(a) ? a : []); } catch (e) { return new Set(); } };
+Zik.fold = (panel, id, title, onChange) => {
+  const row = panel.classList.contains('row') ? panel : panel.firstElementChild;
+  const b = h('button', { type: 'button', class: 'fold-btn' + (row.tagName === 'H2' ? '' : ' low'), 'aria-label': 'Panneau ' + title, onclick: () => {
+    const set = folded(), on = !set.has(id);
+    if (on) set.add(id); else set.delete(id);
+    store.set('zik.replie', JSON.stringify([...set]));
+    apply(on);
+    if (onChange) onChange(on);
+    if (!on) window.dispatchEvent(new Event('resize'));   // les dessins reprennent leurs mesures
+  } });
+  const svg = document.createElementNS(NS, 'svg'), path = document.createElementNS(NS, 'path');
+  for (const [k, v] of [['viewBox', '0 0 12 12'], ['width', '12'], ['height', '12'], ['aria-hidden', 'true']]) svg.setAttribute(k, v);
+  path.setAttribute('d', 'M2 8l4-4 4 4');
+  svg.append(path);
+  b.append(svg);
+  const apply = on => {
+    panel.classList.toggle('folded', on);
+    b.setAttribute('aria-expanded', String(!on));
+    b.title = on ? 'Rouvrir ce panneau' : 'Réduire ce panneau';
+  };
+  row.classList.add('fold-row');
+  panel.classList.add('has-fold');
+  panel.prepend(b, h('span', { class: 'fold-title', text: title }));
+  apply(folded().has(id));
+  folds.push(() => apply(false));
+  return panel;
+};
+const unfoldAll = () => { store.set('zik.replie', '[]'); folds.forEach(f => f()); window.dispatchEvent(new Event('resize')); };
+
 /* ---------- Potentiomètre partagé ---------- */
 const NS = 'http://www.w3.org/2000/svg';
 function arc(a0, a1) {
@@ -148,15 +181,15 @@ function newEngine() { try { return Zik.Engine ? new Zik.Engine() : null; } catc
 engine = newEngine();
 
 const ui = {
-  tab: 'groovebox', slot: 0, bar: 0, follow: true, mode: 'pattern', track: 'bass', chromatic: false,
+  tab: 'groovebox', slot: 0, bar: 0, view: 1, box: null, cells: null, follow: true, mode: 'pattern', track: 'bass', chromatic: false,
   sel: null, chordType: 'triad', allKnobs: false, sliceNum: 0, clip: null,
-  kbd: false, rec: false, quant: 1, oct: { bass: 2, chords: 4, lead: 5 }, solo: null, expSource: 'pattern', loops: 2
+  gview: 'tout', kbd: false, oct: { bass: 2, chords: 4, lead: 5 }, solo: null, expSource: 'pattern', loops: 2, kbps: 192
 };
 try {
   const saved = JSON.parse(store.get('zik.ui') || '{}');
-  for (const k of ['slot', 'follow', 'mode', 'track', 'chromatic', 'loops']) if (saved[k] != null) ui[k] = saved[k];
+  for (const k of ['slot', 'view', 'follow', 'mode', 'track', 'chromatic', 'loops', 'kbps', 'gview']) if (saved[k] != null) ui[k] = saved[k];
 } catch (e) { /* réglages d'affichage illisibles : on garde ceux par défaut */ }
-const saveUi = () => store.set('zik.ui', JSON.stringify({ slot: ui.slot, follow: ui.follow, mode: ui.mode, track: ui.track, chromatic: ui.chromatic, loops: ui.loops }));
+const saveUi = () => store.set('zik.ui', JSON.stringify({ slot: ui.slot, view: ui.view, follow: ui.follow, mode: ui.mode, track: ui.track, chromatic: ui.chromatic, loops: ui.loops, kbps: ui.kbps, gview: ui.gview }));
 
 /* Modification en cours de glissement : entendue tout de suite, validée au relâchement. */
 let draft = null;
@@ -356,19 +389,18 @@ async function setVoiceFile(voice, file) {
 
 /* ---------- Transport ---------- */
 const playing = () => !!(engine && engine.playing);
-/* métronome et décompte : réglages de l'appareil, pas du morceau */
-const metro = { on: false, vol: 0.6, countIn: false };
+/* métronome : réglage de l'appareil, pas du morceau */
+const metro = { on: false, vol: 0.6 };
 try { Object.assign(metro, JSON.parse(store.get('zik.metro') || '{}')); } catch (e) { /* valeurs par défaut */ }
 function applyMetro() {
-  if (engine && engine.metronome) Object.assign(engine.metronome, { on: metro.on, vol: metro.vol });
-  pressed($('#metro'), metro.on);
+  const on = metro.on || !!(prise && prise.click);          // une prise met le métronome en route
+  if (engine && engine.metronome) Object.assign(engine.metronome, { on, vol: metro.vol });
+  pressed($('#metro'), on);
   $('#metrovol').value = metro.vol;
-  $('#countin').checked = metro.countIn;
 }
 function setMetro(change) { Object.assign(metro, change); store.set('zik.metro', JSON.stringify(metro)); applyMetro(); }
-const wantsCountIn = () => metro.countIn && (ui.rec || !!ui.padRec);
-/* vrai pendant le décompte, sauf dans le dernier demi-pas (un coup joué juste avant le 1 compte) */
-const tooEarly = () => !!(engine && engine.countingIn && engine.countingIn() > 30 / P().bpm / 4);
+/* « Enregistrer les pads » de la découpe : une mesure de décompte quand le métronome est en route */
+const wantsCountIn = () => metro.on && !!ui.padRec;
 function playFrom(bar) {
   wantPlay = true;
   if (ui.mode !== 'song') { ui.mode = 'song'; saveUi(); renderTransport(); }
@@ -393,12 +425,15 @@ function play() {
 }
 function stop() {
   wantPlay = false; auditionKit = null;
+  priseStopRec();                       // avant le moteur : il donne encore l'instant des notes tenues
   if (engine && engine.playing) engine.stop();
+  recStop();
   endHeldNotes();
   renderTransport(); clearHead();
 }
 const togglePlay = () => playing() || wantPlay ? stop() : play();
 function setMode(m) {
+  if (prise) priseKeep();
   ui.mode = m; saveUi();
   if (playing()) { engine.stop(); engine.play({ mode: m, slot: ui.slot }); }
   renderTransport();
@@ -420,28 +455,48 @@ function renderFollow() {
   R.refollow.hidden = ui.follow;
 }
 function setSlot(i) {
-  ui.slot = i; ui.bar = 0; ui.sel = null; saveUi();
+  if (prise && i !== prise.slot) priseKeep();
+  ui.slot = i; ui.bar = 0; ui.sel = null; ui.box = null; saveUi();
   if (playing() && ui.mode === 'pattern') engine.queueSlot(i);
   render();
 }
 
-let loopOn = false, lastPos = null, stepStamp = 0;
+let loopOn = false, lastPos = null;
 function startLoop() {
   if (loopOn) return;
   loopOn = true;
   requestAnimationFrame(frame);
 }
-const meterCtx = () => $('#meter').getContext('2d');
-function drawMeter() {
-  const c = meterCtx(), m = playing() || audioReady ? engine.meter() : null;
-  c.clearRect(0, 0, 96, 20);
-  if (!m) return 0;
-  const css = getComputedStyle(document.documentElement);
-  const w = v => clamp((20 * Math.log10(Math.max(v, 1e-5)) + 48) / 48, 0, 1) * 94;
-  c.fillStyle = css.getPropertyValue(m.peak > 0.99 ? '--accent' : '--ink');
-  c.fillRect(1, 3, w(m.l), 6); c.fillRect(1, 11, w(m.r), 6);
-  return Math.max(m.l, m.r);
+/* Vumètre : huit segments par voie, éteints (pâles) à l'arrêt ; les deux derniers marquent la saturation. */
+const METER_SEGS = 8, METER_HOT = 2;
+function paintMeter(m) {
+  const cv = $('#meter'), dpr = window.devicePixelRatio || 1;
+  const W = Math.round(cv.clientWidth * dpr), H = Math.round(cv.clientHeight * dpr);
+  if (!W || !H) return;
+  if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+  const c = cv.getContext('2d'), css = getComputedStyle(document.documentElement);
+  const ink = css.getPropertyValue('--ink'), accent = css.getPropertyValue('--accent');
+  const gap = Math.max(1, Math.round(dpr)), edge = gap, bar = Math.floor((H - 2 * edge - gap) / 2);
+  const x = i => edge + Math.round(i * (W - 2 * edge + gap) / METER_SEGS);
+  c.clearRect(0, 0, W, H);
+  [m ? m.l : 0, m ? m.r : 0].forEach((v, row) => {
+    const lit = v > 0.002 ? Math.ceil(clamp((20 * Math.log10(v) + 48) / 48, 0, 1) * METER_SEGS) : 0;
+    for (let i = 0; i < METER_SEGS; i++) {
+      const hot = i >= METER_SEGS - METER_HOT, on = i < lit;
+      c.fillStyle = hot || (on && m.peak > 0.99) ? accent : ink;
+      c.globalAlpha = on ? 1 : hot ? 0.32 : 0.16;
+      c.fillRect(x(i), edge + row * (bar + gap), x(i + 1) - x(i) - gap, bar);
+    }
+  });
+  c.globalAlpha = 1;
 }
+function drawMeter() {
+  const m = playing() || audioReady ? engine.meter() : null;
+  paintMeter(m);
+  return m ? Math.max(m.l, m.r) : 0;
+}
+/* au chargement et quand la largeur change (le canvas est redimensionné, donc effacé) */
+new ResizeObserver(() => { if (!loopOn) paintMeter(null); }).observe($('#meter'));
 function frame() {
   if (!engine) { loopOn = false; return; }
   let level = 0;
@@ -453,13 +508,12 @@ function frame() {
     }
   } catch (e) { console.warn(e); }
   if (playing() || level > 0.002) { if (Zik.perf) Zik.perf.next(frame); else requestAnimationFrame(frame); }
-  else { loopOn = false; meterCtx().clearRect(0, 0, 96, 20); renderTransport(); clearHead(); }
+  else { loopOn = false; paintMeter(null); renderTransport(); clearHead(); }
 }
 function showPosition(pos) {
   const step = Math.floor(pos.step), slot = pos.slot, key = slot + ':' + step + ':' + pos.chainIndex;
   if (lastPos && lastPos.key === key) return;
   lastPos = { key, slot, step, chainIndex: pos.chainIndex };
-  stepStamp = performance.now();
   if (ui.follow) {
     const bar = Math.floor(step / 16);
     if (ui.mode === 'song' && slot !== ui.slot) { ui.slot = slot; ui.bar = bar; ui.sel = null; render(); }
@@ -474,9 +528,10 @@ function paintHead() {
   $$('.slot', R.view).forEach((b, i) => b.classList.toggle('playing', !!(lastPos && lastPos.slot === i)));
   R.arr.head(lastPos && ui.mode === 'song' ? lastPos : null);
   if (!lastPos || lastPos.slot !== ui.slot) return;
+  const inView = lastPos.step - drumBase();
+  if (inView >= 0 && inView < R.cols * 16) for (const row of R.colCells) row[inView].classList.add('ph');
   const col = lastPos.step - ui.bar * 16;
   if (col < 0 || col > 15) return;
-  for (const row of R.colCells) row[col].classList.add('ph');
   R.head.style.display = 'block';
   R.head.style.transform = 'translateX(' + col * 100 + '%)';
   for (const n of R.lane.querySelectorAll('.note')) if (+n.dataset.from <= col && col < +n.dataset.to) n.classList.add('ph');
@@ -503,29 +558,143 @@ function renderTop() {
 }
 const flag = x => typeof x === 'function' ? x.call(history) : !!x;
 
+/* ---------- Vues de la Groovebox ---------- */
+/* Sous-liste de l'onglet « Groovebox » : n'afficher qu'une partie (style.css, data-gv). Sans effet au téléphone. */
+const GVIEWS = [['tout', 'Tout'], ['rythme', 'Rythme'], ['melodie', 'Mélodie'], ['morceau', 'Arrangement'], ['mixage', 'Mixage']];
+if (!GVIEWS.some(v => v[0] === ui.gview)) ui.gview = 'tout';
+/* fermée à l'ouverture, sauf si une vue partielle est mémorisée : on voit alors pourquoi il manque des panneaux */
+let gvOpen = ui.gview !== 'tout';
+const shownIn = view => !frameOff(view) && (!!(Zik.phone && Zik.phone()) || ui.gview === 'tout' || ui.gview === view);
+
+/* ---------- Ordre et visibilité des cadres ---------- */
+/* Réglages, Apparence. La barre Motif reste en haut. L'ordre de cette liste est celui par défaut : un cadre ajouté
+   plus tard apparaît aussi chez qui a changé l'ordre. Choix gardé dans « zik.cadres » (donnée non fiable). */
+const FRAMES = [['morceau', 'Morceau', 'morceau'], ['batterie', 'Batterie', 'rythme'], ['notes', 'Notes et son', 'melodie'],
+  ['console', 'Console', 'mixage'], ['direct', 'En direct', 'mixage']];
+function layout() {
+  let o = null;
+  try { o = JSON.parse(store.get('zik.cadres') || 'null'); } catch (e) { /* illisible : disposition par défaut */ }
+  const known = list => (Array.isArray(list) ? list : []).filter((id, i, a) => FRAMES.some(f => f[0] === id) && a.indexOf(id) === i);
+  const order = known(o && o.ordre);
+  FRAMES.forEach(([id], i) => {
+    if (!order.includes(id)) order.splice(i ? order.indexOf(FRAMES[i - 1][0]) + 1 : 0, 0, id);
+  });
+  return { order, off: known(o && o.masques) };
+}
+const saveLayout = (order, off) => { store.set('zik.cadres', JSON.stringify({ ordre: order, masques: off })); applyLayout(); };
+/* vrai si tous les cadres de cette vue sont masqués : ses raccourcis ne répondent plus */
+function frameOff(view) {
+  const off = layout().off, mine = FRAMES.filter(f => f[2] === view);
+  return mine.length > 0 && mine.every(f => off.includes(f[0]));
+}
+function applyLayout() {
+  if (!R.frames) return;
+  releaseHolds();
+  const { order, off } = layout();
+  /* programme Windows : deux cadres peuvent partager un même bloc (voir app.cadres) */
+  const blocks = [...new Set(order.map(id => R.frames[id]))];
+  const now = Array.from(R.view.children).filter(el => blocks.includes(el));
+  if (blocks.some((el, i) => el !== now[i])) for (const el of blocks) R.view.append(el);
+  for (const el of blocks) el.classList.toggle('cadre-off', order.filter(id => R.frames[id] === el).every(id => off.includes(id)));
+  R.view.append(R.emptyNote);
+  /* rien de caché ne reste sélectionné ni tenu */
+  if (off.includes('batterie')) { ui.box = null; hovered = null; if (ui.zone === 'drums') ui.zone = null; paintBox(); }
+  if (off.includes('notes')) { ui.sel = null; endHeldNotes(); if (ui.zone === 'melo') ui.zone = null; }
+  paintEmpty();
+}
+/* Une vue dont tous les cadres sont masqués le dit, au lieu de rester vide. */
+function paintEmpty() {
+  if (!R.emptyNote) return;
+  const off = layout().off;
+  R.emptyNote.hidden = !!(Zik.phone && Zik.phone()) || !(ui.gview === 'tout' ? FRAMES.every(f => off.includes(f[0])) : frameOff(ui.gview));
+}
+function resetLayout() {
+  try { localStorage.removeItem('zik.cadres'); } catch (e) { /* stockage fermé */ }
+  applyLayout();
+  unfoldAll();
+  if (R.built) { render(); renderRoll(true); if (shownIn('melodie')) scrollRoll(); }
+}
+const gvBox = h('div', { class: 'gviews', id: 'gviews', role: 'group', 'aria-label': 'Vues de la Groovebox', hidden: true },
+  GVIEWS.map(([id, name]) => btn(name, { class: 'gview', 'data-gview': id, onclick: () => setGView(id) })));
+function markGView() {
+  if (R.view) R.view.dataset.gv = ui.gview;
+  for (const b of gvBox.children) { if (b.dataset.gview === ui.gview) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current'); }
+}
+function setGView(id) {
+  if (id === ui.gview) return;
+  releaseHolds();
+  if (prise && (id === 'morceau' || id === 'mixage')) priseKeep();   // ni grille ni piano
+  ui.gview = id; saveUi(); markGView();
+  /* rien de caché ne garde le focus, la sélection ou des notes tenues */
+  const a = document.activeElement;
+  if (a && R.view.contains(a) && !a.getClientRects().length) a.blur();
+  if (!shownIn('rythme')) { ui.box = null; hovered = null; }
+  if (!shownIn('melodie')) { ui.sel = null; endHeldNotes(); }
+  if (id !== 'tout') ui.zone = id === 'rythme' ? 'drums' : id === 'melodie' ? 'melo' : null;
+  window.scrollTo(0, 0);
+  renderGroovebox(); paintBox(); renderRoll(true);
+  if (shownIn('melodie')) scrollRoll();
+  paintEmpty();
+  window.dispatchEvent(new Event('resize'));   // les dessins reprennent leurs mesures
+}
+
+/* ---------- Petits menus ---------- */
+/* Une liste qui s'ouvre sous son bouton ; Échap, un choix ou un clic ailleurs la referment. */
+function popMenu(wrap, toggles, box) {
+  const set = on => { box.hidden = !on; toggles.forEach(t => t.setAttribute('aria-expanded', String(on))); };
+  set(false);
+  document.addEventListener('pointerdown', e => { if (!box.hidden && !wrap.contains(e.target)) set(false); }, true);
+  box.addEventListener('click', e => { if (e.target.closest('button')) set(false); });
+  wrap.addEventListener('keydown', e => { if (e.key === 'Escape' && !box.hidden) { e.preventDefault(); e.stopPropagation(); set(false); toggles[0].focus(); } });
+  wrap.addEventListener('focusout', e => { if (e.relatedTarget && !wrap.contains(e.relatedTarget)) set(false); });
+  return set;
+}
+function menuButton(text, attrs, items) {
+  const box = h('div', { class: 'popbox' }, items);
+  const toggle = btn(text, Object.assign({ class: 'btn poptoggle', 'aria-haspopup': 'true' }, attrs, { onclick: () => set(box.hidden) }));
+  const wrap = h('span', { class: 'pop' }, toggle, box);
+  const set = popMenu(wrap, [toggle], box);
+  return wrap;
+}
+
+/* Double-clic ou Entrée sur un bloc de la frise : son motif, dans la vue Rythme (ordinateur). */
+function openRhythm(i) {
+  setSlot(i);
+  if (Zik.phone && Zik.phone()) return;
+  if (frameOff('rythme')) { toast('La batterie est masquée : Réglages, Apparence.'); return; }
+  gvOpen = true; gvBox.hidden = false;
+  $('#tabbtn-groovebox').setAttribute('aria-expanded', 'true');
+  setGView('rythme');
+  const c = R.view.querySelector('.cell[data-v][tabindex="0"]');
+  if (c) c.focus({ preventScroll: true });
+}
+
 /* ---------- Groovebox : construction ---------- */
 const R = { built: false };
 const stepsBox = () => h('div', { class: 'steps' });
 function buildGroovebox(root) {
   R.view = root;
-  /* Générateur */
-  /* Choisir dans la liste ne change rien : seul le bouton applique le style. */
-  R.style = h('select', { class: 'select', id: 'style', onchange: () => { ui.style = R.style.value; renderStyle(); } });
+  /* Style : dans la barre Motif (au téléphone, mobile.js en refait un écran « Style »).
+     Choisir dans la liste ne change rien : seul le bouton applique le style. */
+  R.style = h('select', { class: 'select', id: 'style', onchange: () => { ui.style = R.style.value; renderStyle(); if (R.tempoNote) toast(R.tempoNote.trim()); } });
   R.styleNote = h('p', { class: 'lbl', id: 'stylenote' });
   for (const s of G.STYLES) R.style.append(opt(s.id, s.name));
-  const gen = h('section', { class: 'panel row gen', 'aria-label': 'Générateur' },
-    h('h2', { text: 'Générateur' }), h('label', { class: 'lbl', for: 'style', text: 'Style' }), R.style,
-    btn('Créer dans ce style', { id: 'regen', class: 'btn on', title: 'Écrit une nouvelle idée dans le style choisi', onclick: createStyle }),
-    h('span', { class: 'sep' }),
-    PARTS.map(([id, name]) => h('span', { class: 'part', 'data-part': id }, h('span', { text: name }),
-      btn('Bloquer', { class: 'btn lock', title: 'Garder cette partie telle quelle', onclick: () => commit('Bloquer une partie', p => { p.locks[id] = !p.locks[id]; }) }),
-      btn('Relancer', { class: 'btn again', 'aria-label': 'Relancer : ' + name, onclick: () => generate([id], false) }))),
-    R.styleNote);
+  R.create = btn('Créer', { id: 'regen', class: 'btn on', onclick: createStyle });
+  const styleBox = h('span', { class: 'row', id: 'stylebox' }, h('label', { class: 'lbl', for: 'style', text: 'Style' }), R.style, R.create,
+    menuButton('▾', { id: 'newmore', 'aria-label': 'Autres créations', title: 'Nouveau morceau dans ce style' }, [
+      btn('Nouveau morceau dans ce style', { id: 'newsong', class: 'btn', title: 'Remplace tout le morceau ; votre travail est d\u2019abord rangé dans les projets', onclick: newSong }),
+      R.styleNote]));
+  /* « Bloquer » et « Relancer » : à côté de chaque partie */
+  const partBox = (id, name) => h('span', { class: 'part', 'data-part': id }, h('span', { text: id === 'tops' ? 'Autres percussions' : name }),
+    btn('Bloquer', { class: 'btn lock', title: 'Garder cette partie telle quelle', onclick: () => commit('Bloquer une partie', p => { p.locks[id] = !p.locks[id]; }) }),
+    btn('Relancer', { class: 'btn again', 'aria-label': 'Relancer : ' + name, title: 'Réécrit cette partie seule', onclick: () => generate([id], false) }));
+  const drumParts = PARTS.filter(x => !TRACKS.includes(x[0])).map(x => partBox(x[0], x[1]));
+  const noteParts = PARTS.filter(x => TRACKS.includes(x[0])).map(x => partBox(x[0], x[1]));
 
   /* Motifs */
   R.barLbl = h('span', { class: 'mono', id: 'barlbl' });
   R.follow = h('input', { type: 'checkbox', id: 'follow', onchange: () => setFollow(R.follow.checked) });
-  R.refollow = btn('Suivre la lecture à nouveau', { id: 'refollow', title: 'La grille ne défile plus avec la lecture', hidden: true, onclick: () => setFollow(true) });
+  R.refollow = btn('Suivre à nouveau', { id: 'refollow', title: 'La grille ne défile plus avec la lecture', hidden: true, onclick: () => setFollow(true) });
   R.barNow = h('span', { class: 'mono', id: 'barnow' });
   R.paste = btn('Coller', { id: 'paste', onclick: () => { if (!ui.clip) return; commit('Coller un motif', p => { const name = p.patterns[ui.slot].name; p.patterns[ui.slot] = clone(ui.clip); if (name) p.patterns[ui.slot].name = name; else delete p.patterns[ui.slot].name; }); } });
   R.slots = h('span', { class: 'seg slots', role: 'group', 'aria-label': 'Motifs' });
@@ -533,38 +702,51 @@ function buildGroovebox(root) {
   R.patDup = btn('Dupliquer', { id: 'patdup', title: 'Ajoute une copie du motif affiché', onclick: () => newPattern(ui.slot) });
   R.patName = btn('Nommer', { id: 'patname', onclick: namePattern });
   R.patDel = btn('Supprimer', { id: 'patdel', onclick: deletePattern });
-  const pat = h('section', { class: 'panel row', 'aria-label': 'Motifs' },
-    h('h2', { text: 'Motif' }), R.slots, R.patAdd, R.patDup, R.patName, R.patDel,
+  R.patMore = menuButton('Plus ▾', { id: 'patmore', title: 'Nommer, supprimer, copier, coller ou vider le motif' }, [
+    R.patName, R.patDel,
     btn('Copier', { id: 'copy', onclick: () => { ui.clip = clone(P().patterns[ui.slot]); R.paste.disabled = false; toast('Motif ' + LETTERS[ui.slot] + ' copié.'); } }),
     R.paste,
-    btn('Vider', { id: 'clear', onclick: clearPattern }),
+    btn('Vider', { id: 'clear', onclick: clearPattern })]);
+  /* enregistrement de ce qu'on joue : un rond, un carré pendant la prise (voir « Prise ») */
+  R.recBtn = btn('', { id: 'rec', class: 'btn rec', onclick: priseButton });
+  R.recBtn.append(h('i', { 'aria-hidden': 'true' }));
+  const pat = h('section', { class: 'panel row', 'aria-label': 'Motifs' },
+    h('h2', { text: 'Motif' }), R.recBtn, R.slots, R.patAdd, R.patDup, R.patMore,
     h('span', { class: 'sep' }),
-    h('span', { class: 'lbl', text: 'Mesures' }),
-    h('span', { class: 'seg' }, [1, 2, 4].map(n => btn(String(n), { 'data-bars': n, 'aria-label': n + ' mesure(s)', onclick: () => setBars(n) }))),
+    h('span', { class: 'lbl', text: 'Longueur' }),
+    h('span', { class: 'seg', role: 'group', 'aria-label': 'Longueur du motif, en mesures' }, [1, 2, 4].map(n => btn(String(n), { 'data-bars': n, 'aria-label': n + ' mesure(s)', title: 'Longueur du motif : ' + n + (n > 1 ? ' mesures' : ' mesure'), onclick: () => setBars(n) }))),
     h('span', { class: 'row' },
       btn('<', { id: 'barprev', 'aria-label': 'Mesure précédente', onclick: () => moveBar(-1) }), R.barLbl,
       btn('>', { id: 'barnext', 'aria-label': 'Mesure suivante', onclick: () => moveBar(1) })),
-    h('label', { class: 'check' }, R.follow, 'Suivre la lecture'));
-  R.arr = Zik.arrange({ h, btn, opt, P, commit: (label, fn) => commit(label, fn), preview, toast, ui, setSlot, playFrom, store });
+    h('label', { class: 'check', title: 'La grille suit la lecture' }, R.follow, 'Suivre'),
+    h('span', { class: 'sep' }),
+    styleBox);
+  R.arr = Zik.arrange({ h, btn, opt, P, commit: (label, fn) => commit(label, fn), preview, toast, ui, setSlot, playFrom, store, openRhythm });
 
   /* Batterie */
   R.cells = {}; R.rows = {};
-  const ruler = h('div', { class: 'drow ruler' }, h('div', { class: 'rhead' }, h('h2', { text: 'Batterie' }), R.barNow, h('span', { class: 'lbl beats', text: 'Temps' })), stepsBox());
+  const ruler = h('div', { class: 'drow ruler' }, h('div', { class: 'rhead' }, R.barNow, h('span', { class: 'lbl beats', text: 'Temps' })), stepsBox());
   R.ruler = $$('.steps', ruler)[0];
-  for (let c = 0; c < 16; c++) R.ruler.append(h('span', { 'aria-hidden': 'true', text: c % 4 ? '' : String(c / 4 + 1) }));
-  R.detailBtn = btn('Détails du pas', { id: 'stepmode', 'aria-pressed': 'false', onclick: () => setDetails(!ui.detail) });
-  const tools = h('div', { class: 'row drum-tools' }, R.detailBtn, R.refollow, h('span', { class: 'drop-note', text: 'Chance, roulement, une fois sur. Aussi par clic droit, appui long, ou les touches P, R, C.' }));
+  R.detailBtn = btn('Régler une case', { id: 'stepmode', 'aria-pressed': 'false', onclick: () => setDetails(!ui.detail) });
+  R.viewBtns = [1, 2, 4].map(n => btn(String(n), { 'data-view': n, 'aria-label': 'Afficher ' + n + (n > 1 ? ' mesures' : ' mesure'), title: 'Voir ' + n + (n > 1 ? ' mesures à la fois' : ' mesure à la fois'), onclick: () => setView(n) }));
+  const view = h('span', { class: 'row view-ctl', title: 'Aussi avec Ctrl + molette sur la grille' }, h('span', { class: 'lbl', text: 'Voir' }), h('span', { class: 'seg', role: 'group', 'aria-label': 'Mesures affichées' }, R.viewBtns));
+  R.boxCount = h('span', { class: 'mono' });
+  R.boxPaste = btn('Coller', { id: 'boxpaste', onclick: pasteCells });
+  R.boxBar = h('span', { class: 'row box-bar', id: 'boxbar', hidden: true, role: 'group', 'aria-label': 'Cases sélectionnées' }, R.boxCount,
+    btn('Vider', { id: 'boxclear', onclick: () => emptyCells('Vider des cases') }), btn('Copier', { id: 'boxcopy', onclick: copyCells }), R.boxPaste);
+  R.kit = h('select', { class: 'select', id: 'drumkit', onchange: () => useKit(R.kit.value) });
+  R.drumOff = offSign('drumoff', () => 'drums');
+  R.sliceOff = offSign('sliceoff', () => 'slices');
+  const tools = h('div', { class: 'row drum-tools' }, h('h2', { text: 'Batterie' }), R.drumOff, R.sliceOff,
+    h('label', { class: 'row', title: 'Les kits de l\u2019onglet Sons. Les sons choisis voix par voix sont remplacés.' }, h('span', { class: 'lbl', text: 'Kit' }), R.kit),
+    R.detailBtn, view, h('span', { class: 'sep' }), drumParts, R.refollow, R.boxBar);
   const grid = h('section', { class: 'panel drums', id: 'drums', 'aria-label': 'Grille de batterie' }, tools, ruler);
   grid.addEventListener('pointerdown', e => { ui.zone = 'drums'; if (e.target.closest('.cell')) unfollow(); }, true);
   grid.addEventListener('focusin', () => { ui.zone = 'drums'; });
   VOICES.forEach((v, r) => {
     const steps = stepsBox();
     R.cells[v] = [];
-    for (let c = 0; c < 16; c++) {
-      const cell = h('button', { type: 'button', class: 'cell' + (Math.floor(c / 4) % 2 ? ' beat' : ''), 'data-v': v, 'data-c': c, tabindex: r === 0 && c === 0 ? '0' : '-1' });
-      R.cells[v].push(cell); steps.append(cell);
-    }
-    const name = btn(VNAME[v], { class: 'btn name', title: 'Écouter', onpointerdown: e => { if (e.button === 0) hit(v); }, onclick: e => { if (e.detail === 0) hit(v); } });
+    const name = btn(VNAME[v], { class: 'btn name', title: 'Écouter', onpointerdown: e => { if (e.button === 0) padHit(v); }, onclick: e => { if (e.detail === 0) padHit(v); } });
     const mute = btn('M', { class: 'btn mini mute', title: 'Couper', 'aria-label': 'Couper ' + VNAME[v], onclick: () => { ui.solo = null; commit('Couper une voix', p => { p.voices[v].mute = !p.voices[v].mute; }); } });
     const solo = btn('S', { class: 'btn mini solo', title: 'Seule', 'aria-label': 'Écouter seule : ' + VNAME[v], onclick: () => soloVoice(v) });
     const vol = h('input', { type: 'range', min: 0, max: 1.5, step: 0.01, 'aria-label': 'Volume ' + VNAME[v],
@@ -573,30 +755,75 @@ function buildGroovebox(root) {
     const son = btn('Son', { class: 'btn son', 'aria-label': 'Réglages du son : ' + VNAME[v], onclick: () => voicePanel(v) });
     const row = h('div', { class: 'drow', 'data-row': v }, h('div', { class: 'dhead' }, name, mute, solo, vol, son), steps);
     dropTarget(row, f => setVoiceFile(v, f));
-    R.rows[v] = { row, mute, solo, vol, son, name };
+    R.rows[v] = { row, steps, mute, solo, vol, son, name };
     grid.append(row);
   });
   /* Tranches */
   R.sliceCells = [];
-  const sliceSteps = stepsBox();
-  for (let c = 0; c < 16; c++) { const b = h('button', { type: 'button', class: 'cell slice-cell', 'data-c': c }); R.sliceCells.push(b); sliceSteps.append(b); }
+  const sliceSteps = R.sliceSteps = stepsBox();
   R.sliceSel = h('select', { class: 'select', 'aria-label': 'Tranche à placer', onchange: () => { ui.sliceNum = +R.sliceSel.value; } });
   R.sliceRow = h('div', { class: 'drow' }, h('div', { class: 'dhead' }, h('span', { class: 'lbl', text: 'Tranches' }), R.sliceSel,
     btn('Écouter', { onclick: () => withAudio(() => engine.playSlice && engine.playSlice(ui.sliceNum, 0.85)) })), sliceSteps);
-  grid.append(R.sliceRow, h('div', { class: 'drop-note', text: 'Glissez un fichier audio sur une ligne pour remplacer son son. Glissez vers le haut ou le bas sur un pas allumé pour régler sa force.' }));
+  grid.append(R.sliceRow, h('div', { class: 'drop-note', id: 'drumhint', text: Zik.touch() ? 'Appui long sur un pas allumé : chance, roulement, une fois sur. Glissez vers le haut ou le bas sur un pas allumé pour régler sa force.' : 'Clic droit sur une case : chance, roulement, une fois sur. Glissez un fichier audio sur une ligne pour remplacer son son. Glissez vers le haut ou le bas sur un pas allumé pour régler sa force. Maj + clic ou Maj + glisser : sélectionner plusieurs cases (Suppr les vide, Ctrl + C et V les copient). Ctrl + molette : plus ou moins de mesures.' }));
+  boxEvents(grid);
   gridEvents(grid);
   sliceEvents(sliceSteps);
-  R.colCells = [R.ruler.children, ...VOICES.map(v => R.cells[v]), R.sliceCells];
+  setColumns(1);
 
-  root.append(gen, pat, R.arr.el, grid, h('div', { class: 'melo-wrap' }, buildMelodic(), buildSoundPanel()), buildMixer(), h('div', { class: 'fx-wrap' }, buildPerf(), buildExport()));
+  const melo = buildMelodic(), sound = buildSoundPanel(), mixer = buildMixer(), perf = buildPerf();
+  melo.firstElementChild.after(h('div', { class: 'row note-parts' }, noteParts));
+  root.append(pat, R.arr.el, grid, h('div', { class: 'melo-wrap' }, melo, sound), mixer, h('div', { class: 'fx-wrap' }, perf), buildPriseBar());
+  Zik.fold(pat, 'motif', 'Motif');
+  Zik.fold(R.arr.el, 'morceau', 'Morceau');
+  /* rien de caché ne reste sélectionné : Suppr n'efface pas à l'aveugle */
+  Zik.fold(grid, 'batterie', 'Batterie', on => { if (on) { ui.box = null; paintBox(); } });
+  Zik.fold(melo, 'notes', 'Notes', on => { if (on) ui.sel = null; renderRoll(true); if (!on) scrollRoll(); });
+  Zik.fold(sound, 'son', 'Son');
+  Zik.fold(mixer, 'console', 'Console');
+  Zik.fold(perf, 'direct', 'En direct', releaseHolds);
+  R.frames = { morceau: R.arr.el, batterie: grid, notes: melo.parentElement, console: mixer, direct: perf.parentElement };
+  R.emptyNote = h('p', { class: 'drop-note', id: 'cadresvides', hidden: true, text: 'Les cadres de cette vue sont masqués : Réglages, Apparence.' });
   R.built = true;
+  markGView();
+  applyLayout();
   setDetails(!!ui.detail);
 }
 
 const ALL_PARTS = PARTS.map(x => x[0]);
+/* Rien à perdre : aucun motif n'a de coup ni de note, ou c'est encore la boucle de départ. */
+const isEmpty = p => p.patterns.every(x => VOICES.every(v => !x.drums[v].some(Boolean)) && [...TRACKS, 'slices'].every(t => !(x[t] || []).some(Boolean)));
+const isFresh = p => isEmpty(p) || S.serialize(S.normalize(p)) === S.serialize(S.normalize(S.create()));
+/* « Créer dans ce style » : le motif affiché seulement. Sur un projet neuf ou vide : le style en entier. */
 function createStyle() {
-  const style = R.style.value;
-  generate(ALL_PARTS, style !== P().style, style, true);
+  return generate(ALL_PARTS, isFresh(P()), R.style.value, true);
+}
+/* Garde le travail en cours dans les projets, sous un nom explicite ; lève si impossible. */
+function keepWork(why) {
+  const now = S.normalize(P()), when = new Date();
+  const tail = ' (' + (why || 'avant un nouveau morceau') + ', ' +
+    when.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' }) + ' à ' + when.toLocaleTimeString('fr-FR');
+  /* 80 caractères au plus : un nom coupé par saveAs perdrait l'heure et écraserait un rangement précédent */
+  const stem = (now.name || 'Sans titre').slice(0, Math.min(40, 74 - tail.length)) + tail;
+  const taken = new Set(S.listSaved().map(x => x.name));
+  let name = stem + ')';
+  for (let i = 2; taken.has(name); i++) name = stem + ', ' + i + ')';
+  return S.saveAs(name, now).name;
+}
+async function newSong() {
+  const style = R.style.value, st = G.STYLES.find(x => x.id === style);
+  if (ALL_PARTS.every(x => P().locks[x])) { toast('Tout est bloqué : débloquez une partie pour la relancer.'); return; }
+  let kept = null;
+  if (!isFresh(P())) {
+    if (!await confirmBox('Nouveau morceau en ' + st.name + ' ? Le tempo, la tonalité, les sons, le mixage, les motifs A à D et l\u2019ordre du morceau sont remplacés (les parties bloquées restent). ' +
+      'Votre travail actuel est d\u2019abord enregistré dans ce navigateur (nom du morceau, Ouvrir).', 'Nouveau morceau')) return;
+    try { kept = keepWork(); }
+    catch (e) {
+      if (!await confirmBox('Votre travail actuel ne peut pas être conservé. ' + e.message +
+        ' Créer quand même ? Le bouton Annuler ne le rétablira que tant que la page reste ouverte.', 'Créer quand même')) return;
+    }
+  }
+  await generate(ALL_PARTS, true, style, false);
+  if (kept) toast('Nouveau morceau créé. Le précédent est rangé sous « ' + kept + ' ».');
 }
 async function generate(parts, newStyle, style, all) {
   const p = P();
@@ -604,14 +831,15 @@ async function generate(parts, newStyle, style, all) {
   if (!free.length) { toast('Tout est bloqué : débloquez une partie pour la relancer.'); return; }
   try {
     const n = clone(G.generate(p, { style: style || p.style, seed: Math.floor(Math.random() * 2 ** 31), parts: newStyle ? parts : free, newStyle, slot: ui.slot }));
+    if (style) n.style = style;          // « Relancer » suit ensuite ce style
     const body = x => JSON.stringify([x.drums, x.bass, x.chords, x.lead]);
-    const changed = n.patterns.map((x, i) => body(x) !== body(p.patterns[i]));
-    const whole = all && ALL_PARTS.every(x => !p.locks[x]);
+    const changed = n.patterns.map((x, i) => !p.patterns[i] || body(x) !== body(p.patterns[i]));
+    const whole = (all || newStyle) && ALL_PARTS.every(x => !p.locks[x]);
     if (all && p.patterns.some((x, i) => x.hand && changed[i]) &&
       !await confirmBox('Vous avez retouché ce motif à la main. Le remplacer ? Annuler permet de le retrouver.', 'Remplacer')) return;
-    n.patterns.forEach((x, i) => { if (p.patterns[i].hand && !(whole && changed[i])) x.hand = true; else delete x.hand; });
-    if (all) ui.style = null;
-    commit(newStyle ? 'Changer de style' : 'Relancer', d => { Object.assign(d, n); }, { generated: true });
+    n.patterns.forEach((x, i) => { if (p.patterns[i] && p.patterns[i].hand && !(whole && changed[i])) x.hand = true; else delete x.hand; });
+    if (style) ui.style = null;
+    commit(newStyle ? 'Nouveau morceau' : style ? 'Créer dans ce style' : 'Relancer', d => { Object.assign(d, n); }, { generated: true });
     loadSounds(P());
     ui.sel = null;
     render();
@@ -624,14 +852,29 @@ function renderStyle() {
   if (R.style.value !== id) R.style.value = id;
   const st = G.STYLES.find(s => s.id === id);
   R.style.title = st ? st.desc : '';
-  R.styleNote.textContent = id === p.style
-    ? 'Choisir un style ne change rien. Le bouton réécrit le rythme et les notes des parties non bloquées.'
-    : 'Rien n\u2019a encore changé. Le bouton remplacera le rythme, les notes, le tempo et la tonalité.';
+  const tempo = st && (p.bpm < st.bpm[0] || p.bpm > st.bpm[1])
+    ? ' Ce style se joue plutôt entre ' + st.bpm[0] + ' et ' + st.bpm[1] + ' : votre tempo est gardé.' : '';
+  R.tempoNote = tempo;
+  R.styleNote.textContent = isFresh(p)
+    ? 'Choisir un style ne change rien. Projet neuf ou vide : « Créer » installe le style en entier (tempo, tonalité, sons, motifs et morceau).'
+    : '« Créer » réécrit le motif affiché (parties non bloquées) : tempo, tonalité, sons et morceau ne changent pas. « Nouveau morceau » remplace tout.' + tempo;
+  R.create.title = R.styleNote.textContent;
+}
+function useKit(id) {
+  commit('Changer de kit', d => { d.kit = id; VOICES.forEach(v => { d.voices[v].sample = null; }); });
+  loadSounds(P());
+}
+function renderKit() {
+  const id = P().kit, list = manifest.kits.map(k => [k.id, k.name]);
+  if (!list.some(k => k[0] === id)) list.push([id, kitName(id)]);
+  const sig = JSON.stringify(list);
+  if (R.kit.dataset.sig !== sig) { R.kit.dataset.sig = sig; R.kit.replaceChildren(...list.map(k => opt(k[0], k[1]))); }
+  R.kit.value = id;
 }
 
 const stepArrays = pat => [...VOICES.map(v => [pat.drums, v, 0]), ...TRACKS.map(t => [pat, t, null]), [pat, 'slices', null]];
 function clearPattern() {
-  ui.bar = 0; ui.sel = null;
+  ui.bar = 0; ui.sel = null; ui.box = null;
   commit('Vider le motif', p => {
     for (const [obj, k, empty] of stepArrays(p.patterns[ui.slot])) if (obj[k]) obj[k] = Array(64).fill(empty);
     p.patterns[ui.slot].bars = 1;
@@ -651,8 +894,32 @@ function setBars(n) {
     for (const key of St.KEYS) for (let i = old * 16; i < n * 16; i++) St.set(pat, key, i, St.get(pat, key, i % (old * 16)));
   });
 }
+/* Mesures affichées à la fois : une seule au téléphone et dans une fenêtre étroite */
+const viewBars = () => ((Zik.phone && Zik.phone()) || small.matches ? 1 : clamp(ui.view | 0, 1, P().patterns[ui.slot].bars));
+const pageBar = () => ui.bar - ui.bar % viewBars();
+const drumBase = () => pageBar() * 16;
+function setView(n) { ui.view = n; saveUi(); render(); }
+function setColumns(n) {
+  if (R.cols === n) return;
+  R.cols = n;
+  const fill = (box, make) => Array.from({ length: n * 16 }, (_, c) => { const x = make(c); x.dataset.c = c; box.append(x); return x; });
+  for (const box of [R.ruler, R.sliceSteps, ...VOICES.map(v => R.rows[v].steps)]) box.textContent = '';
+  VOICES.forEach((v, r) => {
+    R.cells[v] = fill(R.rows[v].steps, c => h('button', { type: 'button', class: 'cell' + (Math.floor(c / 4) % 2 ? ' beat' : ''), 'data-v': v, tabindex: r === 0 && c === 0 ? '0' : '-1' }));
+  });
+  R.sliceCells = fill(R.sliceSteps, () => h('button', { type: 'button', class: 'cell slice-cell' }));
+  /* en plusieurs mesures, le début de chacune porte son numéro et la choisit pour la grille des notes */
+  fill(R.ruler, c => n > 1 && c % 16 === 0
+    ? h('button', { type: 'button', class: 'barno', onclick: () => { ui.bar = pageBar() + c / 16; ui.sel = null; unfollow(); render(); } })
+    : h('span', { 'aria-hidden': 'true', text: c % 4 ? '' : String(c % 16 / 4 + 1) }));
+  R.colCells = [R.ruler.children, ...VOICES.map(v => R.cells[v]), R.sliceCells];
+  const drums = R.drums;
+  drums.classList.toggle('multi', n > 1);
+  drums.classList.toggle('v4', n === 4);
+}
 function moveBar(d) {
-  ui.bar = clamp(ui.bar + d, 0, P().patterns[ui.slot].bars - 1);
+  const n = viewBars();
+  ui.bar = clamp(pageBar() + d * n, 0, P().patterns[ui.slot].bars - n);
   ui.sel = null;
   /* choisir une mesure à la main arrête le suivi automatique */
   unfollow();
@@ -716,6 +983,8 @@ function decorate(el, m) {
   if (m.r) el.append(h('span', { class: 'subs', 'aria-hidden': 'true' }, Array.from({ length: m.r }, () => h('i'))));
   if (m.c) el.append(h('span', { class: 'cond', 'aria-hidden': 'true', text: m.c }));
 }
+/* « Régler une case » n'existe qu'au téléphone (ailleurs : clic droit et touches P, R, C). */
+const detailOn = () => !!(ui.detail && Zik.phone && Zik.phone());
 function setDetails(on) {
   ui.detail = on;
   if (R.detailBtn) pressed(R.detailBtn, on);
@@ -775,24 +1044,25 @@ function longPress(run) {
 
 /* ---------- Grille : clic, peinture, force ---------- */
 const levelOf = v => v > 0.8 ? 3 : v > 0.5 ? 2 : 1;
-const drumAt = cell => P().patterns[ui.slot].drums[cell.dataset.v][ui.bar * 16 + +cell.dataset.c];
+const drumAt = cell => P().patterns[ui.slot].drums[cell.dataset.v][drumBase() + +cell.dataset.c];
 function paintCell(cell, v) {
   if (v > 0) cell.dataset.l = levelOf(v); else delete cell.dataset.l;
-  const m = v > 0 ? St.get(P().patterns[ui.slot], cell.dataset.v, ui.bar * 16 + +cell.dataset.c) : null;
+  const m = v > 0 ? St.get(P().patterns[ui.slot], cell.dataset.v, drumBase() + +cell.dataset.c) : null;
   decorate(cell, m);
   cell.setAttribute('aria-pressed', v > 0 ? 'true' : 'false');
-  cell.setAttribute('aria-label', VNAME[cell.dataset.v] + ', pas ' + (+cell.dataset.c + 1) + (v > 0 ? ', force ' + Math.round(v * 9) : ', vide') + (m ? ', ' + modText(m) : ''));
+  cell.setAttribute('aria-label', VNAME[cell.dataset.v] + ', ' + stepName(+cell.dataset.c) + (v > 0 ? ', force ' + Math.round(v * 9) : ', vide') + (m ? ', ' + modText(m) : ''));
 }
+const stepName = c => R.cols > 1 ? 'mesure ' + (pageBar() + Math.floor(c / 16) + 1) + ', pas ' + (c % 16 + 1) : 'pas ' + (c + 1);
 /* ouvre le panneau d'un pas de batterie, en l'allumant d'abord s'il est vide */
 function cellDetails(cell, field) {
   if (!(drumAt(cell) > 0)) toggleCell(cell);
-  stepPanel(cell.dataset.v, ui.bar * 16 + +cell.dataset.c, field);
+  stepPanel(cell.dataset.v, drumBase() + +cell.dataset.c, field);
 }
 function writeCells(label, changes) {
   if (!changes.size) return;
   unfollow();
-  const slot = ui.slot, bar = ui.bar;
-  commit(label, p => { for (const [k, v] of changes) { const [voice, c] = k.split(':'); p.patterns[slot].drums[voice][bar * 16 + +c] = v; } });
+  const slot = ui.slot, base = drumBase();
+  commit(label, p => { for (const [k, v] of changes) { const [voice, c] = k.split(':'); p.patterns[slot].drums[voice][base + +c] = v; } });
 }
 const toggleCell = cell => writeCells('Modifier la batterie', new Map([[cell.dataset.v + ':' + cell.dataset.c, drumAt(cell) > 0 ? 0 : 0.8]]));
 let hovered = null;
@@ -816,7 +1086,7 @@ function gridEvents(grid) {
     const v = drumAt(cell);
     g = { cell, x: e.clientX, y: e.clientY, v, value: v > 0 ? 0 : 1, mode: null, changes: new Map(), touch: e.pointerType === 'touch' };
     if (v > 0) g.stop = longPress(() => { if (g && g.cell === cell && !g.mode) { g = null; cellDetails(cell); } });
-    if (!g.touch) { e.preventDefault(); focusCell(cell); if (!v && !ui.detail) { g.mode = 'paint'; paint(cell); } }
+    if (!g.touch) { e.preventDefault(); focusCell(cell); if (!v && !detailOn()) { g.mode = 'paint'; paint(cell); } }
     try { e.target.releasePointerCapture(e.pointerId); } catch (err) { /* sans capture */ }
   });
   window.addEventListener('pointermove', e => {
@@ -824,7 +1094,7 @@ function gridEvents(grid) {
     if (g.stop && Math.hypot(e.clientX - g.x, e.clientY - g.y) > 6) g.stop();
     /* au téléphone, un doigt qui glisse fait défiler : ni peinture, ni force, ni coup posé */
     if (g.touch && Zik.phone && Zik.phone()) { if (Math.hypot(e.clientX - g.x, e.clientY - g.y) > 10) g = null; return; }
-    if (ui.detail) return;
+    if (detailOn()) return;
     const dx = e.clientX - g.x, dy = e.clientY - g.y;
     if (!g.mode && g.v > 0 && Math.abs(dy) > 5 && Math.abs(dy) > Math.abs(dx)) g.mode = 'vel';
     if (g.mode === 'vel') {
@@ -842,13 +1112,13 @@ function gridEvents(grid) {
     if (!g) return;
     const cur = g; g = null;
     if (cur.stop) cur.stop();
-    if (!cur.mode) { if (!cancelled) (ui.detail ? cellDetails : toggleCell)(cur.cell); return; }
+    if (!cur.mode) { if (!cancelled) (detailOn() ? cellDetails : toggleCell)(cur.cell); return; }
     writeCells(cur.mode === 'vel' ? 'Force d\u2019un pas' : 'Modifier la batterie', cur.changes);
     if (cur.mode === 'vel') toast(VNAME[cur.cell.dataset.v] + ' : force ' + Math.round(cur.nv * 9) + ' sur 9');
   };
   window.addEventListener('pointerup', () => end(false));
   window.addEventListener('pointercancel', () => end(true));
-  grid.addEventListener('click', e => { const cell = e.target.closest('.cell[data-v]'); if (cell && e.detail === 0) (ui.detail ? cellDetails : toggleCell)(cell); });
+  grid.addEventListener('click', e => { const cell = e.target.closest('.cell[data-v]'); if (cell && e.detail === 0) (detailOn() ? cellDetails : toggleCell)(cell); });
   /* clic droit, ou appui long sur certains téléphones */
   grid.addEventListener('contextmenu', e => {
     const cell = e.target.closest('.cell[data-v]');
@@ -862,14 +1132,27 @@ function gridEvents(grid) {
   grid.addEventListener('pointerleave', () => { hovered = null; });
 }
 function cellKey(e) {
-  const focused = e.target.classList && e.target.classList.contains('cell') && e.target.dataset.v ? e.target : null;
-  if (focused && e.key.startsWith('Arrow')) {
-    let r = VOICES.indexOf(focused.dataset.v), c = +focused.dataset.c;
-    if (e.key === 'ArrowLeft') c = (c + 15) % 16;
-    if (e.key === 'ArrowRight') c = (c + 1) % 16;
+  const at = cellPos(e.target);
+  const focused = at && e.target.dataset.v ? e.target : null;
+  if (at && e.key.startsWith('Arrow')) {
+    const rows = boxRows(), cols = viewBars() * 16, base = drumBase();
+    let r = at.r, s = at.s;
     if (e.key === 'ArrowUp') r = Math.max(0, r - 1);
-    if (e.key === 'ArrowDown') r = Math.min(VOICES.length - 1, r + 1);
-    focusCell(R.cells[VOICES[r]][c]);
+    if (e.key === 'ArrowDown') r = Math.min(rows.length - 1, r + 1);
+    const d = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0;
+    if (e.shiftKey) {
+      /* la sélection s'étend, en changeant de page au besoin */
+      s = clamp(s + d, 0, P().patterns[ui.slot].bars * 16 - 1);
+      const a = ui.box || { slot: ui.slot, ar: at.r, as: at.s };
+      ui.box = { slot: ui.slot, ar: a.ar, as: a.as, fr: r, fs: s };
+      unfollow();
+      if (s < base || s >= base + cols) { ui.bar = Math.floor(s / 16); ui.sel = null; render(); }
+      else paintBox();
+    } else {
+      s = base + (s - base + d + cols) % cols;
+      if (ui.box) { ui.box = null; paintBox(); }
+    }
+    focusAt(r, s);
     return true;
   }
   const m = /^(?:Digit|Numpad)([0-9])$/.exec(e.code);
@@ -893,24 +1176,26 @@ function soloVoice(v) {
   commit('Écouter une voix seule', p => { VOICES.forEach(x => { p.voices[x].mute = x !== v; }); });
 }
 const hit = (v, vel) => withAudio(() => engine.trigger(v, vel || 0.85));
+/* nom d'une voix (et pads du téléphone) : écouté, et noté si une prise est en cours */
+function padHit(v) { hit(v); priseHit(v, 0.8); }
 
 function sliceEvents(box) {
   const set = (c, val) => (unfollow(), commit('Tranches', p => {
     const pat = p.patterns[ui.slot];
     if (!pat.slices) pat.slices = Array(64).fill(null);
-    pat.slices[ui.bar * 16 + c] = val;
+    pat.slices[drumBase() + c] = val;
   }));
   box.addEventListener('click', e => {
     const cell = e.target.closest('.slice-cell'); if (!cell) return;
-    const c = +cell.dataset.c, cur = (P().patterns[ui.slot].slices || [])[ui.bar * 16 + c];
+    const c = +cell.dataset.c, cur = (P().patterns[ui.slot].slices || [])[drumBase() + c];
     if (held_) { held_ = false; return; }
-    if (ui.detail) { details(c); return; }
+    if (detailOn()) { details(c); return; }
     set(c, cur ? null : { s: ui.sliceNum, v: 0.8, len: 1 });
   });
   let held_ = false, stop = null;
   const details = (c, field) => {
-    if (!(P().patterns[ui.slot].slices || [])[ui.bar * 16 + c]) set(c, { s: ui.sliceNum, v: 0.8, len: 1 });
-    stepPanel('slices', ui.bar * 16 + c, field);
+    if (!(P().patterns[ui.slot].slices || [])[drumBase() + c]) set(c, { s: ui.sliceNum, v: 0.8, len: 1 });
+    stepPanel('slices', drumBase() + c, field);
   };
   box.addEventListener('pointerdown', e => {
     const cell = e.target.closest('.slice-cell');
@@ -936,7 +1221,15 @@ function sliceEvents(box) {
 }
 const sliceCount = () => Math.max(1, ((P().slicer && P().slicer.points) || []).length);
 function renderGrid() {
-  const p = P(), pat = p.patterns[ui.slot], base = ui.bar * 16;
+  setColumns(viewBars());
+  const p = P(), pat = p.patterns[ui.slot], base = drumBase();
+  $$('.barno', R.ruler).forEach((b, i) => {
+    const bar = pageBar() + i;
+    b.textContent = 'M' + (bar + 1);
+    pressed(b, bar === ui.bar);
+    b.title = 'Mesure ' + (bar + 1) + ' : la montrer dans la grille des notes';
+    b.setAttribute('aria-label', b.title);
+  });
   for (const v of VOICES) {
     const arr = pat.drums[v], cfg = p.voices[v], row = R.rows[v];
     R.cells[v].forEach((cell, c) => paintCell(cell, arr[base + c]));
@@ -950,6 +1243,9 @@ function renderGrid() {
   }
   const has = !!(p.slicer && p.slicer.sample);
   R.sliceRow.hidden = !has;
+  renderOffSign(R.drumOff, p, 'drums');
+  if (has) renderOffSign(R.sliceOff, p, 'slices', 'Tranches'); else R.sliceOff.hidden = true;
+  paintBox();
   if (!has) return;
   const n = sliceCount();
   if (R.sliceSel.options.length !== n) { R.sliceSel.textContent = ''; for (let i = 0; i < n; i++) R.sliceSel.append(opt(i, 'Tranche ' + (i + 1))); }
@@ -961,8 +1257,155 @@ function renderGrid() {
     cell.classList.toggle('filled', !!x);
     const m = x ? St.get(pat, 'slices', base + c) : null;
     decorate(cell, m);
-    cell.setAttribute('aria-label', 'Tranches, pas ' + (c + 1) + (x ? ', tranche ' + (x.s + 1) : ', vide') + (m ? ', ' + modText(m) : ''));
+    cell.setAttribute('aria-label', 'Tranches, ' + stepName(c) + (x ? ', tranche ' + (x.s + 1) : ', vide') + (m ? ', ' + modText(m) : ''));
   });
+}
+
+/* ---------- Grille : sélection d'un bloc de cases ----------
+   ui.box garde deux coins en lignes et en pas du motif (pas de la page) : elle survit au changement de page. */
+const boxRows = () => (R.sliceRow.hidden ? VOICES : [...VOICES, 'slices']);
+function cellPos(el) {
+  if (!el || !el.classList || !el.classList.contains('cell')) return null;
+  return { r: el.dataset.v ? VOICES.indexOf(el.dataset.v) : VOICES.length, s: drumBase() + +el.dataset.c };
+}
+function focusAt(r, s) {
+  const c = s - drumBase(), el = r < VOICES.length ? R.cells[VOICES[r]][c] : R.sliceCells[c];
+  if (!el) return;
+  if (r < VOICES.length) focusCell(el); else el.focus();
+}
+function boxBounds() {
+  const b = ui.box;
+  if (!b) return null;
+  if (b.slot !== ui.slot || (Zik.phone && Zik.phone())) { ui.box = null; return null; }
+  const rows = boxRows().length - 1, steps = P().patterns[ui.slot].bars * 16 - 1;
+  const r1 = Math.min(b.ar, b.fr, rows), s1 = Math.min(b.as, b.fs, steps);
+  return { r1, r2: Math.min(Math.max(b.ar, b.fr), rows), s1, s2: Math.min(Math.max(b.as, b.fs), steps) };
+}
+function paintBox() {
+  const b = boxBounds(), base = drumBase();
+  const mark = (cells, r) => cells.forEach((el, c) => el.classList.toggle('sel', !!b && r >= b.r1 && r <= b.r2 && base + c >= b.s1 && base + c <= b.s2));
+  VOICES.forEach((v, r) => mark(R.cells[v], r));
+  mark(R.sliceCells, VOICES.length);
+  R.boxBar.hidden = !b;
+  if (!b) return;
+  const n = (b.r2 - b.r1 + 1) * (b.s2 - b.s1 + 1);
+  R.boxCount.textContent = n + (n > 1 ? ' cases' : ' case');
+  R.boxPaste.disabled = !ui.cells;
+}
+const readStep = (pat, key, s) => (key === 'slices' ? clone((pat.slices || [])[s] || null) : pat.drums[key][s] || 0);
+function copyCells() {
+  const b = boxBounds();
+  if (!b) return;
+  const pat = P().patterns[ui.slot], keys = boxRows().slice(b.r1, b.r2 + 1);
+  ui.cells = keys.map(key => ({ key, steps: Array.from({ length: b.s2 - b.s1 + 1 }, (_, i) => ({ v: readStep(pat, key, b.s1 + i), m: clone(St.get(pat, key, b.s1 + i) || null) })) }));
+  paintBox();
+  const n = keys.length * (b.s2 - b.s1 + 1);
+  toast(n + (n > 1 ? ' cases copiées.' : ' case copiée.'));
+}
+/* list : [voix ou 'slices', pas, valeur, détails] ; tout en une annulation, rien si rien ne change */
+function writeSteps(label, list) {
+  const pat = P().patterns[ui.slot], same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const changes = list.filter(([k, s, v, m]) => !same(readStep(pat, k, s), v) || !same(St.get(pat, k, s) || null, m));
+  if (!changes.length) return;
+  unfollow();
+  const slot = ui.slot;
+  commit(label, p => {
+    const to = p.patterns[slot];
+    for (const [k, s, v, m] of changes) {
+      if (k === 'slices') { if (!to.slices) to.slices = Array(64).fill(null); to.slices[s] = clone(v); }
+      else to.drums[k][s] = v;
+      St.set(to, k, s, m);
+    }
+  });
+}
+function emptyCells(label) {
+  const b = boxBounds();
+  if (!b) return;
+  const list = [];
+  for (const key of boxRows().slice(b.r1, b.r2 + 1)) for (let s = b.s1; s <= b.s2; s++) list.push([key, s, key === 'slices' ? null : 0, null]);
+  writeSteps(label, list);
+}
+/* Collé à partir du coin haut gauche de la sélection, sinon de la case qui a le clavier ; ce qui dépasse est laissé. */
+function pasteCells() {
+  const b = boxBounds(), at = b ? { r: b.r1, s: b.s1 } : cellPos(document.activeElement);
+  if (!ui.cells || !at) return;
+  const rows = boxRows(), steps = P().patterns[ui.slot].bars * 16, list = [];
+  let r2 = at.r, s2 = at.s;
+  ui.cells.forEach((line, i) => {
+    const key = rows[at.r + i];
+    /* les tranches et les coups de batterie ne se mélangent pas */
+    if (!key || (key === 'slices') !== (line.key === 'slices')) return;
+    line.steps.forEach((x, j) => {
+      if (at.s + j >= steps) return;
+      list.push([key, at.s + j, x.v, x.m]);
+      r2 = at.r + i; s2 = Math.max(s2, at.s + j);
+    });
+  });
+  if (!list.length) return;
+  ui.box = { slot: ui.slot, ar: at.r, as: at.s, fr: r2, fs: s2 };
+  writeSteps('Coller des cases', list);
+  paintBox();
+}
+/* La dernière action à la souris était-elle dans la grille ? Sinon Ctrl+C et Suppr ne sont pas pour elle. */
+let downInGrid = false, lastCell = null;
+document.addEventListener('pointerdown', e => { downInGrid = !!(e.target.closest && e.target.closest('#drums')); }, true);
+function boxEvents(grid) {
+  R.drums = grid;
+  /* case où l'on a appuyé avec Maj : un clic étend la sélection, un glissement repart d'elle */
+  let drag = null;
+  const to = at => { ui.box = { slot: ui.slot, ar: ui.box.ar, as: ui.box.as, fr: at.r, fs: at.s }; paintBox(); };
+  grid.addEventListener('pointerdown', e => {
+    const el = e.target.closest('.cell'), at = cellPos(el);
+    if (!at || e.button !== 0) return;
+    if (!e.shiftKey || (Zik.phone && Zik.phone())) {
+      lastCell = { slot: ui.slot, r: at.r, s: at.s };
+      if (ui.box) { ui.box = null; paintBox(); }
+      return;
+    }
+    /* Maj : on sélectionne, sans allumer ni éteindre */
+    e.preventDefault(); e.stopPropagation();
+    if (!boxBounds()) {
+      const a = lastCell && lastCell.slot === ui.slot ? lastCell : at;
+      ui.box = { slot: ui.slot, ar: a.r, as: a.s };
+    }
+    drag = at;
+    el.focus();
+    to(at);
+  }, true);
+  window.addEventListener('pointermove', e => {
+    if (!drag) return;
+    const el = document.elementFromPoint(e.clientX, e.clientY), at = cellPos(el && el.closest('#drums .cell'));
+    if (!at || !ui.box) return;
+    if (drag !== true && (at.r !== drag.r || at.s !== drag.s)) { ui.box.ar = drag.r; ui.box.as = drag.s; drag = true; }
+    to(at);
+  });
+  for (const t of ['pointerup', 'pointercancel']) window.addEventListener(t, () => { drag = null; });
+  grid.addEventListener('click', e => { if (e.shiftKey && e.detail > 0 && e.target.closest('.cell')) e.stopPropagation(); }, true);
+  /* Ctrl + molette : plus de mesures vers le bas, moins vers le haut */
+  let wheeled = 0;
+  grid.addEventListener('wheel', e => {
+    if (!e.ctrlKey || !e.deltaY || P().patterns[ui.slot].bars < 2 || small.matches || (Zik.phone && Zik.phone())) return;
+    e.preventDefault();
+    if (performance.now() - wheeled < 250) return;
+    wheeled = performance.now();
+    const n = viewBars(), next = clamp(e.deltaY > 0 ? n * 2 : n / 2, 1, P().patterns[ui.slot].bars);
+    if (next !== n) setView(next);
+  }, { passive: false });
+}
+function boxKey(e) {
+  const t = e.target, inGrid = t.closest && t.closest('#drums');
+  if (ui.zone !== 'drums' || !(inGrid || (t === document.body && downInGrid)) || t.tagName === 'SELECT' || t.tagName === 'INPUT' || e.altKey) return false;
+  const mod = e.ctrlKey || e.metaKey, key = e.key.toLowerCase(), has = !!boxBounds();
+  if (mod) {
+    if (e.shiftKey) return false;
+    if ((key === 'c' || key === 'x') && has && String(window.getSelection()) === '') { copyCells(); if (key === 'x') emptyCells('Couper des cases'); return true; }
+    if (key === 'v' && ui.cells && (has || cellPos(t))) { pasteCells(); return true; }
+    return false;
+  }
+  if (!has) return false;
+  if (e.key === 'Escape') { ui.box = null; paintBox(); return true; }
+  if (e.key === 'Delete' || e.key === 'Backspace') { emptyCells('Vider des cases'); return true; }
+  return false;
 }
 
 /* ---------- Panneau d'une voix ---------- */
@@ -1077,22 +1520,20 @@ function buildMelodic() {
   for (let c = 0; c < 16; c++) R.velo.append(h('i', null, h('b')));
   R.insp = h('div', { class: 'row insp' });
   R.kbdBtn = btn('Clavier de l\u2019ordinateur', { id: 'kbdmode', onclick: () => { ui.kbd = !ui.kbd; if (!ui.kbd) endHeldNotes(); renderRecBar(); renderKeyboard(true); toast(ui.kbd ? 'Jouez avec les rangées du milieu et du haut. Octave : les deux premières touches du bas.' : 'Clavier de l\u2019ordinateur coupé.'); } });
-  R.recBtn = btn('Enregistrer', { id: 'rec', title: 'Écrit dans la grille les notes jouées pendant la lecture', onclick: () => { ui.rec = !ui.rec; renderRecBar(); if (ui.rec && !playing()) play(); } });
-  R.quant = h('select', { class: 'select', 'aria-label': 'Calage de l\u2019enregistrement', onchange: () => { ui.quant = +R.quant.value; } }, opt(1, '1/16'), opt(2, '1/8'), opt(4, '1/4'));
   R.octLbl = h('span', { class: 'mono' });
   R.kbd = h('div', { class: 'kbd', 'aria-label': 'Clavier' });
   const oct = d => { endHeldNotes(); ui.oct[ui.track] = clamp(ui.oct[ui.track] + d, 1, 6); renderKeyboard(true); };
   rollEvents(); veloEvents(); keyboardEvents(R.kbd);
   R.shiftOct = oct;
   const melo = h('section', { class: 'panel melo', 'aria-label': 'Notes' },
-    h('div', { class: 'row' }, R.trackSeg, R.chordType, h('span', { class: 'grow' }),
+    h('div', { class: 'row' }, R.trackSeg, R.noteOff = offSign('noteoff', () => ui.track), R.chordType, h('span', { class: 'grow' }),
       h('label', { class: 'check' }, R.chromatic, 'Toutes les notes')),
     R.rollbox,
-    h('p', { class: 'drop-note', id: 'rollhint', text: 'Clic : choisir une note. Glisser : la déplacer, ou tirer son bord droit pour l\u2019allonger. Double-clic, clic droit ou Suppr : l\u2019effacer.' }),
+    h('p', { class: 'drop-note', id: 'rollhint', text: Zik.touch() ? 'Touchez une note pour la choisir. Glissez-la pour la déplacer, ou tirez son bord droit pour l\u2019allonger. Touchez-la deux fois pour l\u2019effacer.' : 'Clic : choisir une note. Glisser : la déplacer, ou tirer son bord droit pour l\u2019allonger. Double-clic, clic droit ou Suppr : l\u2019effacer.' }),
     h('div', { class: 'velo' }, h('span', { text: 'Force' }), R.velo),
     R.insp,
-    h('div', { class: 'row' }, R.kbdBtn, R.recBtn, h('span', { class: 'lbl', text: 'Calage' }), R.quant, h('span', { class: 'grow' }),
-      btn('Octave -', { onclick: () => oct(-1) }), R.octLbl, btn('Octave +', { onclick: () => oct(1) })),
+    h('div', { class: 'row rec-row' }, R.kbdBtn, h('span', { class: 'grow' }),
+      h('span', { class: 'oct-grp' }, btn('Octave -', { onclick: () => oct(-1) }), R.octLbl, btn('Octave +', { onclick: () => oct(1) }))),
     R.kbd);
   melo.addEventListener('pointerdown', e => { ui.zone = 'melo'; if (e.target.closest('#lane, .velo .bars')) unfollow(); }, true);
   melo.addEventListener('focusin', () => { ui.zone = 'melo'; });
@@ -1120,6 +1561,7 @@ function renderRoll(force) {
   const sig = [ui.track, ui.slot, ui.bar, p.root, p.scale, rh, rows.join(), JSON.stringify(arr), JSON.stringify((pat.mods || {})[ui.track] || 0), ui.sel ? ui.sel.step + '.' + ui.sel.n : ''].join('|');
   if (R.trackSig !== TRACKS.map(t => t + TNAME[t]).join()) makeTrackBtns();
   R.trackBtns.forEach(b => pressed(b, b.dataset.track === ui.track));
+  renderOffSign(R.noteOff, p, ui.track);
   R.chordType.hidden = roleOf(ui.track) !== 'chords';
   R.chromatic.checked = ui.chromatic;
   if (!force && R.lane.dataset.sig === sig) return;
@@ -1131,9 +1573,11 @@ function renderRoll(force) {
   for (const m of rows) {
     const rel = (m - p.root + 1200) % 12;
     const cls = rel === 0 ? 'tonic' : !steps.includes(rel) || /#/.test(NOTES[m % 12]) && ui.chromatic ? 'blk' : '';
-    R.keysCol.append(h('div', { class: cls, text: noteName(m), onpointerdown: () => withAudio(() => engine.preview(ui.track, [m], 0.8, 0.3)) }));
+    R.keysCol.append(keyName(m, cls));
     R.lane.append(h('div', { class: 'lr ' + cls }));
   }
+  /* un seul arrêt de tabulation pour la colonne : les flèches passent d'un nom à l'autre */
+  (R.keysCol.querySelector('[data-note="' + R.keyNote + '"]') || R.keysCol.children[rows.length >> 1]).tabIndex = 0;
   for (let c = 1; c < 16; c++) R.lane.append(h('div', { class: 'vline' + (c % 4 ? '' : ' beat'), style: 'left:' + c / 16 * 100 + '%' }));
   R.lane.append(R.head);
   for (let s = 0; s < 64; s++) {
@@ -1155,6 +1599,21 @@ function renderRoll(force) {
   }
   renderVelo(); renderInspector();
 }
+/* Nom d'une note, à gauche de la grille : un clic (Entrée ou Espace au clavier) la joue.
+   « click » et non « pointerdown » : au doigt, rien ne sonne pendant un défilement. */
+function keyName(m, cls) {
+  return h('button', { type: 'button', class: cls, text: noteName(m), tabindex: -1, 'data-note': m, 'aria-label': 'Écouter ' + noteName(m),
+    onclick: () => hear([m]),
+    /* à la souris, le bouton ne prend pas le focus : Espace continue de lancer la lecture */
+    onmousedown: e => e.preventDefault(),
+    onkeydown: e => {
+      const b = e.currentTarget, to = { ArrowUp: b.previousElementSibling, ArrowDown: b.nextElementSibling }[e.key];
+      if (e.code === 'Space') { e.preventDefault(); e.stopPropagation(); if (!e.repeat) hear([m]); }
+      else if (to) { e.preventDefault(); e.stopPropagation(); b.tabIndex = -1; to.tabIndex = 0; R.keyNote = +to.dataset.note; to.focus(); }
+    } });
+}
+/* Écoute d'une ou plusieurs notes avec le son de la piste affichée. */
+function hear(notes, v = 0.8, dur = 0.3) { const t = ui.track; withAudio(() => engine.preview(t, notes, v, dur)); }
 function renderVelo() {
   const arr = trackArr(), base = ui.bar * 16;
   Array.from(R.velo.children).forEach((col, c) => {
@@ -1183,7 +1642,7 @@ function renderInspector() {
   const ev = ui.sel && trackArr()[ui.sel.step];
   if (!ev) {
     ui.sel = null;
-    R.insp.append(h('span', { class: 'lbl', text: roleOf(ui.track) === 'chords' ? 'Cliquez pour poser un accord. Cliquez une colonne occupée pour y ajouter une note.' : 'Cliquez pour poser une note, tirez vers la droite pour l\u2019allonger.' }));
+    R.insp.append(h('span', { class: 'lbl', text: (roleOf(ui.track) === 'chords' ? 'Cliquez pour poser un accord. Cliquez une colonne occupée pour y ajouter une note.' : 'Cliquez pour poser une note, tirez vers la droite pour l\u2019allonger.').replace(/Cliquez/g, Zik.touch() ? 'Touchez' : 'Cliquez') }));
     return;
   }
   const sel = ui.sel;
@@ -1206,7 +1665,8 @@ function rollEvents() {
     const r = lane.getBoundingClientRect(), rh = r.height / R.rows_.length;
     return { col: clamp(Math.floor((e.clientX - r.left) / r.width * 16), 0, 15), row: clamp(Math.floor((e.clientY - r.top) / rh), 0, R.rows_.length - 1) };
   };
-  const listen = notes => withAudio(() => engine.preview(ui.track, notes, 0.8, 0.25));
+  /* notes de la grille : muettes pendant la lecture, la boucle les joue déjà (pas de doublon) */
+  const listen = (notes, v) => { if (!playing() || trackOff(P(), ui.track)) hear(notes, v, 0.25); };
   /* au téléphone, la note n'est posée qu'au lever du doigt, et seulement s'il n'a pas bougé */
   let tap = null;
   lane.addEventListener('pointerdown', e => {
@@ -1227,11 +1687,12 @@ function rollEvents() {
     /* sinon un champ ou une liste garde le clavier, et Suppr n'atteint pas la note */
     if (document.activeElement && /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName)) document.activeElement.blur();
     const at = locate(e), noteEl = e.target.closest('.note'), base = ui.bar * 16, arr = trackArr();
-    if (noteEl && ui.detail) { ui.sel = { step: +noteEl.dataset.s, n: +noteEl.dataset.n }; renderRoll(); stepPanel(ui.track, ui.sel.step); return; }
+    if (noteEl && detailOn()) { ui.sel = { step: +noteEl.dataset.s, n: +noteEl.dataset.n }; listen([ui.sel.n], arr[ui.sel.step].v); renderRoll(); stepPanel(ui.track, ui.sel.step); return; }
     if (noteEl) {
       const s = +noteEl.dataset.s, n = +noteEl.dataset.n, now = performance.now();
       if (last && last.s === s && last.n === n && now - last.t < 450) { removeNote(noteEl); return; }
       last = { s, n, t: now };
+      listen([n], arr[s].v);
       const rect = noteEl.getBoundingClientRect();
       const resize = e.clientX > rect.right - Math.min(10, rect.width / 3);
       ui.sel = { step: s, n };
@@ -1244,7 +1705,7 @@ function rollEvents() {
       const chord = roleOf(ui.track) === 'chords' ? arr.findIndex((ev, s) => ev && s <= step && s + ev.len > step) : -1;
       if (chord >= 0) {
         editTrack('Ajouter une note', a => { a[chord].n = Array.from(new Set([...a[chord].n, midi])).sort((x, y) => x - y); });
-        listen([midi]);
+        listen([midi], arr[chord].v);
         ui.sel = { step: chord, n: midi };
       } else {
         const notes = roleOf(ui.track) === 'chords' ? chordFrom(midi, ui.chordType) : [midi];
@@ -1278,6 +1739,7 @@ function rollEvents() {
       if (range) nn = clamp(nn, Math.min(range[0], g.n), Math.max(range[1], g.n));
       if (R.rows_.indexOf(nn) < 0) nn = g.to.n;
       if (ns === g.to.s && nn === g.to.n) return;
+      if (nn !== g.to.n) listen([nn], g.ev.v);
       g.to.s = ns; g.to.n = nn; g.moved = true;
       const el = lane.querySelector('.note[data-s="' + g.s + '"][data-n="' + g.n + '"]');
       if (el) { el.style.left = (ns - base) / 16 * 100 + '%'; el.style.top = (R.rows_.indexOf(nn) * (lane.clientHeight / R.rows_.length) + 1) + 'px'; }
@@ -1300,7 +1762,6 @@ function rollEvents() {
         else ev.n = c.to.n;
         if (c.to.s !== c.s) { a[c.s] = null; placeEvent(a, c.to.s, ev); }
       });
-      listen([c.to.n]);
     }
     renderRoll(true); paintHead();
   }
@@ -1323,7 +1784,7 @@ function rollEvents() {
     const f = { p: 'p', c: 'c' }[e.key.toLowerCase()];
     if (f && !e.ctrlKey && !e.metaKey && !ui.kbd) { e.preventDefault(); noteDetails(el, f); return; }
     if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); deleteSelected(false); }
-    else if (e.key === 'Enter') { e.preventDefault(); renderRoll(true); }
+    else if (e.key === 'Enter') { e.preventDefault(); listen([ui.sel.n], trackArr()[ui.sel.step].v); renderRoll(true); }
   });
 }
 function veloEvents() {
@@ -1361,9 +1822,10 @@ const held = new Map(); /* identifiant de geste ou de touche -> note tenue */
 const baseNote = () => 12 * (ui.oct[ui.track] + 1);
 function noteStart(id, midi, vel, track) {
   if (held.has(id)) return;
-  const t = track || ui.track, rec = ui.rec && playing() && !tooEarly();
-  const n = { t, midi, at: performance.now(), vel: vel || null };
-  if (rec) n.step = nowStep();
+  const t = track || ui.track;
+  const n = { t, midi, vel: vel || null };
+  const at = priseNow();
+  if (at != null) { n.take = prise.id; n.s = at; }
   held.set(id, n);
   lightKey(midi, true);
   withAudio(() => { if (held.get(id) === n) engine.noteOn(t, midi, n.vel || 0.85); });
@@ -1375,36 +1837,13 @@ function noteEnd(id) {
   /* la même note reste tenue ailleurs (autre clavier) : elle continue de sonner */
   const still = Array.from(held.values()).some(o => o.t === n.t && o.midi === n.midi);
   if (audioReady && !still) engine.noteOff(n.t, n.midi);
-  if (n.step != null) record(n);
+  if (n.s != null) priseNote(n);
 }
 function endHeldNotes() { for (const id of Array.from(held.keys())) noteEnd(id); }
-const stepMs = () => 60000 / P().bpm / 4;
-function nowStep() {
-  const pos = engine.position();
-  if (engine.countingIn && engine.countingIn() > 0) return { slot: pos.slot, step: 0 };
-  const frac = pos.step % 1 || clamp((performance.now() - stepStamp) / stepMs(), 0, 0.99);
-  return { slot: pos.slot, step: Math.floor(pos.step) + frac };
-}
-function record(n) {
-  const slot = n.step.slot, q = ui.quant;
-  const total = P().patterns[slot].bars * 16;
-  const step = (Math.round(n.step.step / q) * q) % total;
-  const len = Math.max(q, Math.round((performance.now() - n.at) / stepMs() / q) * q);
-  commit('Enregistrer une note', p => {
-    const arr = p.patterns[slot][n.t], cur = arr[step];
-    const l = Math.min(len, total - step), v = n.vel ? Math.round(n.vel * 100) / 100 : 0.8;
-    if (!cur) St.set(p.patterns[slot], n.t, step, null);
-    if (roleOf(n.t) === 'chords') {
-      if (cur) cur.n = Array.from(new Set([...cur.n, n.midi])).sort((a, b) => a - b);
-      else placeEvent(arr, step, { n: [n.midi], v, len: l });
-    } else placeEvent(arr, step, Object.assign({ n: n.midi, v, len: l }, n.t === 'bass' ? { slide: false } : {}));
-  });
-}
 function lightKey(midi, on) { const k = R.built && $('[data-midi="' + midi + '"]', R.kbd); if (k) k.classList.toggle('down', on); }
 function renderRecBar() {
   pressed(R.kbdBtn, ui.kbd);
-  pressed(R.recBtn, ui.rec);
-  R.recBtn.classList.toggle('accent', ui.rec);
+  renderPrise();
   R.octLbl.textContent = 'Do' + ui.oct[ui.track];
 }
 function renderKeyboard(force) {
@@ -1443,6 +1882,274 @@ function keyboardEvents(el) {
   el.addEventListener('keyup', e => { if (e.key === 'Enter') noteEnd('enter'); });
 }
 
+/* ---------- Prise ---------- */
+/* Le rond de la barre Motif : métronome, une mesure de décompte, puis tout ce qu'on joue (piano, ordinateur, MIDI,
+   pads, noms des voix) s'écrit dans le motif affiché, chacun dans sa partie. La prise garde les instants bruts : le
+   calage et la gamme se rejouent depuis le motif d'avant (base) jusqu'à « Garder ». Dans l'historique elle ne compte
+   que pour une entrée (Zik.state, squash). quant null : double croche pour la batterie, croche pour les notes.
+   prise : { id, slot, base, events, state: 'count' | 'rec' | 'review', drums, loop, quant, gamme, click, kbd, mode, lost } */
+let prise = null, priseSeq = 0, priseTimer = 0;
+const QUANTS = [[4, 'Noire'], [2, 'Croche'], [1, 'Double croche']];
+const recordingPrise = () => !!(prise && prise.state !== 'review');
+const priseTotal = () => prise.base.bars * 16;
+/* instant entendu, en doubles croches, si une note jouée maintenant entre dans la prise (sinon null).
+   Un quart de temps d'avance sur le 1 est admis. */
+function priseNow() {
+  if (!recordingPrise() || !engine || !engine.heardStep) return null;
+  const at = engine.heardStep();
+  return at == null || at < -1 || (!prise.loop && at >= priseTotal()) ? null : at;
+}
+const priseEnd = () => {
+  const at = engine && engine.heardStep ? engine.heardStep() : null;
+  return at == null || prise.loop ? at : Math.min(at, priseTotal());
+};
+function priseNote(n) {
+  if (!recordingPrise() || n.take !== prise.id) return;
+  const end = priseEnd();
+  prise.events.push({ key: n.t, midi: n.midi, v: n.vel ? Math.round(n.vel * 100) / 100 : 0.8, s: n.s, len: end == null ? 1 : end - n.s, loop: prise.loop });
+  priseWrite();
+}
+/* coup de batterie ou tranche (i) */
+function priseHit(key, v, i) {
+  const at = priseNow();
+  if (at == null) return;
+  prise.events.push({ key, v, i, s: at, len: 1, loop: prise.loop });
+  priseWrite();
+}
+/* la note de la gamme la plus proche (à égalité, celle du dessous) */
+function inScale(midi) {
+  const steps = scaleSteps(), root = P().root;
+  for (const d of [0, -1, 1, -2, 2, -3, 3]) if (steps.includes((midi + d - root + 1200) % 12)) return midi + d;
+  return midi;
+}
+/* le calage d'une note ou d'un coup : celui qu'on a choisi, sinon selon sa partie */
+const quantOf = key => prise.quant || (TRACKS.includes(key) ? 2 : 1);
+/* la case où le calage met une note de la prise. e.loop : jouée en boucle, la fin du motif revient au début */
+function priseStep(e) {
+  const total = priseTotal(), q = quantOf(e.key), step = Math.round((e.s >= total ? e.s % total : e.s) / q) * q;
+  return step <= 0 ? 0 : e.loop ? step % total : Math.min(step, total - q);
+}
+/* après le jeu, la grille des notes va jusqu'à ce qui vient d'être enregistré (mesure, hauteur, et en largeur
+   sur un écran étroit). La page, elle, ne bouge pas. */
+function priseShow() {
+  const got = prise.events.filter(e => e.key === ui.track)
+    .map(e => ({ s: priseStep(e), n: prise.gamme ? inScale(e.midi) : e.midi })).sort((a, b) => a.s - b.s);
+  if (!got.length) return;
+  if (!got.some(e => Math.floor(e.s / 16) === ui.bar)) ui.bar = Math.floor(got[0].s / 16);
+  render(); renderRoll(true);
+  const here = got.filter(e => Math.floor(e.s / 16) === ui.bar), rows = here.map(e => R.rows_.indexOf(e.n)).filter(i => i >= 0);
+  const box = R.rollbox;
+  if (!rows.length || !box.clientHeight) return;
+  const rh = parseFloat(box.style.getPropertyValue('--rh')) || 18;
+  const top = Math.min(...rows) * rh, bottom = (Math.max(...rows) + 1) * rh;
+  /* tout tient : au milieu ; sinon on part de la première note */
+  const y = bottom - top <= box.clientHeight ? (top + bottom) / 2 : R.rows_.indexOf(here[0].n) * rh + rh / 2;
+  box.scrollTop = Math.max(0, y - box.clientHeight / 2);
+  const col = R.lane.clientWidth / 16, x = R.keysCol.offsetWidth + (here[0].s % 16) * col;
+  box.scrollLeft = Math.max(0, x + col - box.clientWidth);
+}
+/* le motif d'avant, avec la prise calée ; lost : les notes tombées sur la même case */
+function priseBuild() {
+  const pat = clone(prise.base), total = priseTotal(), lost = [], taken = new Set();
+  const where = step => ' au pas ' + (step + 1);
+  for (const e of prise.events.slice().sort((a, b) => a.s - b.s)) {
+    const step = priseStep(e), q = quantOf(e.key);
+    const len = Math.min(Math.max(q, Math.round(e.len / q) * q), total - step);
+    if (TRACKS.includes(e.key)) {
+      const midi = prise.gamme ? inScale(e.midi) : e.midi, arr = pat[e.key], cur = arr[step];
+      if (!cur) St.set(pat, e.key, step, null);
+      if (roleOf(e.key) === 'chords') {
+        if (!cur) placeEvent(arr, step, { n: [midi], v: e.v, len });
+        else if (cur.n.includes(midi)) lost.push(noteName(midi) + ' en double' + where(step));
+        else cur.n = [...cur.n, midi].sort((a, b) => a - b);
+      } else {
+        if (cur) lost.push((cur.n === midi ? noteName(midi) + ' en double' : noteName(cur.n) + ' remplacé par ' + noteName(midi)) + where(step));
+        placeEvent(arr, step, Object.assign({ n: midi, v: e.v, len }, e.key === 'bass' ? { slide: false } : {}));
+      }
+    } else {
+      const id = e.key + ':' + step;
+      if (taken.has(id)) lost.push((e.key === 'slices' ? 'Tranche' : VNAME[e.key]) + ' en double' + where(step));
+      taken.add(id);
+      St.set(pat, e.key, step, null);
+      if (e.key === 'slices') { if (!pat.slices) pat.slices = Array(64).fill(null); pat.slices[step] = { s: e.i, v: e.v, len: 1 }; }
+      else pat.drums[e.key][step] = e.v;
+    }
+  }
+  return { pat, lost };
+}
+function priseWrite() {
+  const built = priseBuild(), slot = prise.slot;
+  prise.lost = built.lost;
+  commit('Prise', p => { p.patterns[slot] = built.pat; }, { take: prise.id, played: true });
+  renderPrise();
+}
+function priseRestore() {
+  const slot = prise.slot, base = prise.base;
+  commit('Prise annulée', p => { p.patterns[slot] = clone(base); }, { take: prise.id, raw: true });
+}
+
+function priseButton() {
+  if (recordingPrise()) { priseStopRec(); return; }
+  if (prise) return;
+  endHeldNotes();
+  /* lancée depuis la batterie : on pose un rythme, la boucle est cochée d'avance */
+  const drums = Zik.phone && Zik.phone() ? R.view.dataset.m === 'drums' : ui.gview === 'rythme' || (ui.gview === 'tout' && ui.zone === 'drums');
+  prise = { id: ++priseSeq, slot: ui.slot, base: clone(P().patterns[ui.slot]), events: [], lost: [], quant: null, gamme: false, drums, loop: drums, mode: ui.mode };
+  priseRun();
+}
+/* (re)part avec le décompte : métronome et clavier de l'ordinateur le temps de la prise */
+function priseRun() {
+  const mine = prise;
+  Object.assign(mine, { state: 'count', events: [], lost: [], click: true, kbd: ui.kbd });
+  if (!Zik.touch()) ui.kbd = true;
+  applyMetro(); renderKeyboard(true); renderPrise();
+  priseReach();
+  ensureAudio().then(() => {
+    if (prise !== mine || mine.state !== 'count') return;
+    endHeldNotes();
+    if (engine.playing) { engine.stop(); recStop(); }
+    ui.mode = 'pattern';
+    applyMetro();
+    engine.play({ mode: 'pattern', slot: mine.slot, countIn: true });
+    startLoop(); renderTransport();
+    clearInterval(priseTimer);
+    priseTimer = setInterval(priseTick, 30);
+    priseTick();
+  }).catch(() => { if (prise === mine) priseClose(); });
+}
+/* au décompte, les pads ou le piano viennent à l'écran, juste ce qu'il faut */
+function priseReach() {
+  const el = prise.drums ? (Zik.phone && Zik.phone() ? $('#drums .m-pads') : $('#drums')) : R.kbd;
+  if (el && el.getClientRects().length) el.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' });
+}
+function priseTick() {
+  if (!recordingPrise()) return;
+  const at = engine && engine.playing && engine.mode === 'pattern' && engine.slot === prise.slot ? engine.heardStep() : null;
+  if (at == null) { priseStopRec(); return; }
+  const n = at < 0 ? clamp(Math.ceil(-at / 4), 1, 4) : 0;
+  showCount(n);
+  if (!n && prise.state === 'count') { prise.state = 'rec'; renderPrise(); }
+  if (!prise.loop && at >= priseTotal()) priseStopRec();      // le motif tourne toujours : on entend le résultat
+}
+function showCount(n) {
+  if (!R.count) { R.count = h('div', { id: 'takecount', class: 'take-count', 'aria-live': 'assertive', hidden: true }); document.body.append(R.count); }
+  R.count.hidden = !n;
+  if (n && R.count.textContent !== String(n)) R.count.textContent = n;
+}
+/* métronome et clavier reviennent à leur réglage d'avant */
+function priseRelease() {
+  clearInterval(priseTimer);
+  showCount(0);
+  if (!prise.click) return;
+  prise.click = false;
+  applyMetro();
+  if (!metro.on && engine && engine._stopClicks) engine._stopClicks();
+  if (ui.kbd !== prise.kbd) { for (const id of Array.from(held.keys())) if (/^Key|^Semi/.test(id)) noteEnd(id); ui.kbd = prise.kbd; }
+  renderKeyboard(true);
+}
+/* fin du jeu : on passe au choix (calage, garder, refaire, annuler). write : faux quand un autre changement
+   est déjà en train de s'écrire. */
+function priseStopRec(write = true) {
+  if (!recordingPrise()) return;
+  if (prise.state === 'count' && !prise.events.length) { priseRelease(); priseClose(); return; }
+  const end = priseEnd();
+  let late = false;
+  for (const n of held.values()) {
+    if (n.take !== prise.id || n.s == null) continue;
+    if (write) { prise.events.push({ key: n.t, midi: n.midi, v: n.vel ? Math.round(n.vel * 100) / 100 : 0.8, s: n.s, len: end == null ? 1 : end - n.s, loop: prise.loop }); late = true; }
+    n.s = null;
+  }
+  prise.state = 'review';
+  priseRelease();
+  if (late) priseWrite();
+  if (!prise.events.length) { priseClose(); toast('Aucune note jouée : rien n\u2019a changé.'); return; }
+  renderPrise();
+  if (write) priseShow();
+}
+/* oublie la prise en cours (l'historique est déjà réglé) */
+function priseClose() {
+  if (!prise) return;
+  priseRelease();
+  history.squash(prise.id, prise.slot, prise.base, 'Enregistrer une prise');
+  if (!playing() && ui.mode === 'pattern' && prise.mode !== ui.mode) ui.mode = prise.mode;
+  prise = null;
+  applyMetro(); renderTransport(); renderPrise(); renderTop();
+}
+function priseKeep(write) {
+  if (!prise) return;
+  priseStopRec(write);
+  if (!prise) return;
+  priseClose();
+  toast('Prise gardée. Le bouton Annuler la retire.');
+}
+function priseCancel() {
+  if (!prise) return;
+  priseStopRec(false);
+  if (!prise) { stop(); return; }
+  stop();
+  priseRestore();
+  priseClose();
+}
+function priseRedo() {
+  if (!prise) return;
+  priseRestore();
+  priseRun();
+}
+/* tout autre changement du motif, annuler ou rétablir : la prise est d'abord gardée */
+history.guard((cur, next) => {
+  if (!prise) return;
+  if (next && next.patterns.length === cur.patterns.length && JSON.stringify(next.patterns[prise.slot]) === JSON.stringify(cur.patterns[prise.slot])) return;
+  priseKeep(false);
+});
+/* calage ou gamme changés : réécrit, et se fait entendre aussitôt */
+function priseReplay() {
+  priseWrite();
+  if (prise && prise.state === 'review' && !playing()) play();
+}
+function priseSetLoop(on) {
+  if (!prise) return;
+  /* décochée après le premier tour : la prise s'arrête là */
+  if (!on && prise.state === 'rec' && engine.heardStep() >= priseTotal()) { priseStopRec(); if (!prise) return; }
+  prise.loop = on;
+  renderPrise();
+}
+function buildPriseBar() {
+  R.priseMsg = h('span', { class: 'lbl', id: 'takemsg', role: 'status' });
+  R.priseQ = QUANTS.map(([q, name]) => btn(name, { 'data-q': q, onclick: () => { if (prise) { prise.quant = q; priseReplay(); } } }));
+  R.priseScale = h('input', { type: 'checkbox', id: 'takescale', onchange: () => { if (prise) { prise.gamme = R.priseScale.checked; priseReplay(); } } });
+  R.loopBox = h('input', { type: 'checkbox', id: 'takeloop', onchange: () => priseSetLoop(R.loopBox.checked) });
+  R.priseCal = h('span', { class: 'take-cal' }, h('span', { class: 'lbl', text: 'Calage' }), h('span', { class: 'seg', role: 'group', 'aria-label': 'Calage de la prise' }, R.priseQ));
+  R.priseGamme = h('label', { class: 'check', title: 'Ramène les notes jouées dans la tonalité du morceau' }, R.priseScale, 'Rester dans la gamme');
+  R.priseEnd = h('span', { class: 'take-end' },
+    btn('Garder', { id: 'takekeep', class: 'btn accent', onclick: () => { if (prise) { stop(); priseKeep(); } } }),
+    btn('Refaire', { id: 'takeredo', onclick: priseRedo }),
+    btn('Annuler', { id: 'takecancel', title: 'Rend le motif comme avant la prise', onclick: priseCancel }));
+  R.priseBar = h('div', { class: 'row take-bar', id: 'takebar', role: 'group', 'aria-label': 'Prise', hidden: true },
+    R.priseCal, h('label', { class: 'check', title: 'La prise continue à chaque tour : on ajoute, jusqu\u2019à l\u2019arrêt' }, R.loopBox, 'En boucle'), R.priseGamme, R.priseEnd, R.priseMsg);
+  return R.priseBar;
+}
+function renderPrise() {
+  if (!R.priseBar) return;
+  const on = recordingPrise(), review = !!prise && !on;
+  R.recBtn.classList.toggle('on', on);
+  R.recBtn.disabled = review;
+  R.recBtn.setAttribute('aria-label', on ? 'Arrêter l\u2019enregistrement' : 'Enregistrer');
+  R.recBtn.title = on ? 'Arrêter l\u2019enregistrement' : review ? 'Choisissez d\u2019abord : Garder, Refaire ou Annuler' : 'Enregistrer ce que vous jouez, après une mesure de décompte';
+  R.priseBar.hidden = !prise;
+  if (!prise) return;
+  R.priseCal.hidden = R.priseEnd.hidden = !review;
+  const notes = prise.events.some(e => TRACKS.includes(e.key)), coups = prise.events.some(e => !TRACKS.includes(e.key));
+  R.priseGamme.hidden = !review || !notes;
+  R.loopBox.checked = prise.loop;
+  const q = prise.quant || (notes && coups ? 0 : notes ? 2 : 1);
+  R.priseQ.forEach(b => pressed(b, +b.dataset.q === q));
+  R.priseScale.checked = prise.gamme;
+  const n = prise.lost.length;
+  const lost = n ? (n > 1 ? n + ' notes fondues par le calage : ' : '1 note fondue par le calage : ') + prise.lost.slice(0, 4).join(', ') + (n > 4 ? ' et ' + (n - 4) + ' autres' : '') + '.' : '';
+  R.priseMsg.textContent = lost || (on ? (prise.state === 'count' ? 'Préparez-vous.' : prise.loop ? 'Jouez, le motif tourne. Le carré ou Stop pour finir.' : 'Jouez jusqu\u2019à la fin du motif.') :
+    q ? 'Gardez cette prise ?' : 'Batterie à la double croche, notes à la croche. Gardez cette prise ?');
+}
+
 /* ---------- Clavier MIDI (midi.js) ---------- */
 const GM_PADS = { 35: 'kick', 36: 'kick', 37: 'perc', 38: 'snare', 39: 'clap', 40: 'snare', 41: 'tom', 42: 'chh', 43: 'tom', 44: 'chh', 45: 'tom', 46: 'ohh', 47: 'tom', 48: 'tom', 49: 'ride', 50: 'tom', 51: 'ride', 52: 'ride', 53: 'ride', 54: 'perc', 56: 'perc', 75: 'perc' };
 const midiPlaying = new Map();          // identifiant MIDI -> comment l'arrêter
@@ -1455,41 +2162,28 @@ function midiTarget(ch, want) {
   if (ui.tab === 'groovebox' && ui.zone === 'drums') return 'drums';
   return 'melodic';
 }
-/* écrit dans la grille un coup joué pendant la lecture, au pas le plus proche */
-function recordGrid(at, key, value) {
-  const slot = at.slot, q = ui.quant, total = P().patterns[slot].bars * 16;
-  const step = (Math.round(at.step / q) * q) % total;
-  commit('Enregistrer un coup', p => {
-    const pat = p.patterns[slot];
-    St.set(pat, key, step, null);
-    if (key === 'slices') { if (!pat.slices) pat.slices = Array(64).fill(null); pat.slices[step] = value; }
-    else pat.drums[key][step] = value;
-  });
-}
 const melodicShown = () => (ui.tab === 'partition' ? scoreTrack() : ui.track);
 const midiTrack = to => (TRACKS.includes(to) ? to : melodicShown());
 /* pad : le préréglage de l'appareil a reconnu un pad ; il joue la batterie même si les touches jouent une piste */
 function midiNoteOn(id, note, vel, ch, want, pad) {
-  const to = pad && want !== 'slices' ? 'drums' : midiTarget(ch, want), rec = ui.rec && playing() && !tooEarly(), v = Math.round(vel * 100) / 100;
+  const to = pad && want !== 'slices' ? 'drums' : midiTarget(ch, want), v = Math.round(vel * 100) / 100;
   if (to === 'drums') {
     const voice = (pad && pad.voice) || GM_PADS[note];
     if (!voice) return;
-    const at = rec ? nowStep() : null;
     withAudio(() => engine.trigger(voice, vel));
-    if (at) recordGrid(at, voice, v);
+    priseHit(voice, v);
   } else if (to === 'slices') {
     const i = note - 36, s = P().slicer;
     if (i < 0 || !s || !s.sample || i >= sliceCount()) return;
     const slicer = (Zik.tabs || []).find(x => x.id === 'decoupe');
     /* les pads de la découpe n'écrivent qu'avec leur propre enregistrement */
-    if (ui.tab === 'decoupe' && slicer && slicer.midiHit && !(rec && !ui.padRec)) {
+    if (ui.tab === 'decoupe' && slicer && slicer.midiHit) {
       slicer.midiHit(i, vel);
       midiPlaying.set(id, () => slicer.midiRelease(i));
       return;
     }
-    const at = rec ? nowStep() : null;
     withAudio(() => engine.playSlice(i, vel));
-    if (at) recordGrid(at, 'slices', { s: i, v, len: 1 });
+    priseHit('slices', v, i);
     midiPlaying.set(id, () => { if (P().slicer.gate && audioReady) engine.stopSlice(i); });
   } else {
     noteStart('midi:' + id, note, vel, midiTrack(to));
@@ -1555,6 +2249,24 @@ const PARAMS = {
 const MIXK = { pan: ['Pan', -1, 1, 0.01, 0, v => Math.abs(v) < 0.01 ? 'centre' : (v < 0 ? 'G ' : 'D ') + Math.round(Math.abs(v) * 100)], rev: ['Réverbe', 0, 1, 0.01, 0, pct], dly: ['Délai', 0, 1, 0.01, 0, pct], duck: ['Pompe', 0, 1, 0.01, 0, pct], cut: ['Filtre', 0, 1, 0.01, 0, pct], drive: ['Drive', 0, 1, 0.01, 0, pct] };
 const MIXDEF = { vol: 0.8, pan: 0, mute: false, solo: false, rev: 0, dly: 0, duck: 0, cut: 1, drive: 0 };
 const mixOf = (p, id) => (p.mix && p.mix[id]) || MIXDEF;
+/* pourquoi une piste ne s'entend pas à la lecture : 'mute', 'solo' (celui d'une autre) ou null */
+const trackOff = (p, id) => mixOf(p, id).mute ? 'mute' : !mixOf(p, id).solo && TRACKS.concat('drums', 'slices').some(t => mixOf(p, t).solo) ? 'solo' : null;
+/* le signe près des grilles : un clic rétablit la piste, sans toucher aux sons de la batterie */
+function offSign(id, track) {
+  return btn('', { id, class: 'btn off-sign', hidden: true, onclick: () => { const t = track(); commit('Rétablir la piste', p => {
+    if (trackOff(p, t) === 'solo' || TRACKS.concat('drums', 'slices').some(k => k !== t && mixOf(p, k).solo)) for (const k of TRACKS.concat('drums', 'slices')) setMix(p, k, 'solo', false);
+    setMix(p, t, 'mute', false);
+  }); } });
+}
+function renderOffSign(b, p, id, name) {
+  const why = trackOff(p, id);
+  b.hidden = !why;
+  if (!why) return;
+  b.textContent = (name ? name + ' : ' : '') + (why === 'mute' ? (name ? 'muettes' : 'Muette') : 'hors solo');
+  if (!name && why === 'solo') b.textContent = 'Hors solo';
+  b.title = (why === 'mute' ? 'Piste coupée à la console' : 'Une autre piste est écoutée seule') + ' : la lecture ne la joue pas, le jeu à la main reste audible. Cliquer pour la rétablir.';
+  b.setAttribute('aria-label', TNAME[id] + ' : ' + (why === 'mute' ? 'piste muette' : 'écartée par un solo') + ', rétablir');
+}
 const setMix = (p, id, key, v) => { if (!p.mix[id]) p.mix[id] = Object.assign({}, MIXDEF); p.mix[id][key] = v; };
 function mixKnob(id, key, label) {
   const d = MIXK[key];
@@ -1707,98 +2419,263 @@ function renderMixer() {
   for (const [k, get] of R.glob) k.set(get());
 }
 
-function holdButton(label, on, off) {
-  let down = false;
-  const b = btn(label, { class: 'btn hold' });
+/* ---------- En direct : boutons maintenus, au pointeur (plusieurs doigts) et au clavier ---------- */
+/* Touches physiques libres dans tous les modes (mode clavier compris) ; libellés d'un clavier français à défaut. */
+const HOLDKEYS = { KeyV: 'V', KeyB: 'B', KeyN: 'N', KeyM: ',', Comma: ';', Period: ':', Slash: '!', Quote: 'ù' };
+const holds = new Map();                 // touche -> bouton
+const releaseHolds = () => { for (const b of holds.values()) b.release(); };
+function holdButton(label, code, on, off) {
+  const sources = new Set();             // pointeurs, touche, Entrée ou Espace : le bouton tient tant qu'il en reste un
+  const b = btn(label, { class: 'btn hold', 'aria-label': label, 'data-key': HOLDKEYS[code], 'aria-keyshortcuts': HOLDKEYS[code] });
   let byMouse = false;           // après un clic, Espace reste la lecture
   b.addEventListener('pointerdown', () => { byMouse = true; });
-  b.addEventListener('blur', () => { byMouse = false; });
-  const start = () => { if (down) return; down = true; b.classList.add('on'); withAudio(() => { if (down) on(); }); };
-  const end = () => { if (!down) return; down = false; b.classList.remove('on'); if (audioReady) off(); };
-  b.addEventListener('pointerdown', e => { if (e.button === 0) { b.setPointerCapture(e.pointerId); start(); } });
-  b.addEventListener('pointerup', end); b.addEventListener('pointercancel', end); b.addEventListener('lostpointercapture', end);
-  b.addEventListener('keydown', e => { if ((e.key === 'Enter' || (e.key === ' ' && !byMouse)) && !e.repeat) { e.preventDefault(); e.stopPropagation(); start(); } });
-  b.addEventListener('keyup', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); end(); } });
-  b.addEventListener('blur', end);
+  const start = src => {
+    const first = !sources.size;
+    sources.add(src);
+    if (first) { b.classList.add('on'); withAudio(() => { if (sources.size) { on(); b.held = true; recSync(); } }); }
+  };
+  const end = src => { if (!sources.delete(src) || sources.size) return; b.classList.remove('on'); b.held = false; if (audioReady) off(); recSync(); };
+  b.start = start; b.end = end;
+  b.release = () => { for (const src of Array.from(sources)) end(src); };
+  b.addEventListener('pointerdown', e => { if (e.button === 0) { try { b.setPointerCapture(e.pointerId); } catch (x) { /* pointeur déjà levé */ } start('p' + e.pointerId); } });
+  for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(t, e => end('p' + e.pointerId));
+  b.addEventListener('keydown', e => { if ((e.key === 'Enter' || (e.key === ' ' && !byMouse)) && !e.repeat) { e.preventDefault(); e.stopPropagation(); start('focus'); } });
+  b.addEventListener('keyup', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); end('focus'); } });
+  b.addEventListener('blur', () => { byMouse = false; end('focus'); });
   b.addEventListener('contextmenu', e => e.preventDefault());
+  holds.set(code, b);
   return b;
+}
+/* deux rolls tenus : le dernier appuyé l'emporte, puis l'autre reprend */
+let rolls = [];
+const rollButton = (label, code, n) => holdButton(label, code,
+  () => { rolls = rolls.filter(x => x !== n).concat(n); engine.setRoll(n); },
+  () => { rolls = rolls.filter(x => x !== n); engine.setRoll(rolls.length ? rolls[rolls.length - 1] : null); });
+const fxButton = (label, code, name) => {
+  const b = holdButton(label, code, () => engine.gesture(name, true), () => engine.gesture(name, false));
+  b.fx = name;
+  return b;
+};
+
+/* ---------- Enregistrer les gestes ---------- */
+/* Pendant la lecture du morceau, ce qu'on joue dans « En direct » s'écrit dans la frise (project.gestes).
+   rec.open : effet tenu -> mesure de départ ; rec.dj : filtre en cours, { at, pts }. Une prise = une annulation. */
+let rec = null, recEngine = null;
+const heldEffects = () => {
+  const out = new Set();
+  for (const b of holds.values()) if (b.held && b.fx) out.add(b.fx);
+  if (rolls.length) out.add('roll' + rolls[rolls.length - 1]);
+  return out;
+};
+const recording = () => !!(rec && engine && engine.songBar() != null);
+/* bloc terminé à la mesure end (depuis le départ, boucles comprises) */
+const takeOf = (n, at, end, pts) => (end != null && end - at >= 0.001 ? { n, at, len: end - at, pts } : null);
+function recCommit(list) {
+  list = list.filter(Boolean);
+  if (list.length) commit('Geste enregistré', p => { for (const g of list) Zik.song.addGeste(p, g); });
+}
+/* ferme le filtre ; end : mesure de fin */
+function recEndDj(end) {
+  const d = rec && rec.dj;
+  if (!d) return null;
+  rec.dj = null;
+  if (end != null && end > d.at) d.pts.push([end - d.at, d.pts[d.pts.length - 1][1]]);
+  engine.gesture('dj', null);
+  R.dj.value = P().master.dj;
+  return takeOf('dj', d.at, end, d.pts);
+}
+/* aligne les blocs ouverts sur les effets réellement tenus */
+function recSync() {
+  if (!rec || !engine || !engine.playing || engine.mode !== 'song') return;
+  const want = heldEffects(), done = [];
+  for (const n of want) if (!rec.open.has(n)) rec.open.set(n, engine.songBar(n.startsWith('roll')));
+  for (const [n, at] of rec.open) {
+    if (want.has(n)) continue;
+    rec.open.delete(n);
+    done.push(takeOf(n, at, engine.songBar(n.startsWith('roll'))));
+  }
+  recCommit(done);
+}
+/* v : position du filtre (déjà ramenée à 0 près du centre) */
+function recDj(v) {
+  engine.gesture('dj', v);
+  const u = engine.songBar();
+  if (!rec.dj) { rec.dj = { at: u, pts: [[0, v]] }; return; }
+  const pts = rec.dj.pts, x = u - rec.dj.at, last = pts[pts.length - 1];
+  if (x - last[0] < 1 / 64 && pts.length > 1) { last[1] = v; return; }
+  if (x - last[0] > 1 / 16) pts.push([x - 1 / 64, last[1]]);       // tenu sans bouger : la valeur reste, sans pente
+  pts.push([x, v]);
+}
+/* ferme tout ; bar : fin des effets et du filtre, next : fin des rolls (prochain pas) */
+function recClose(bar, next) {
+  if (!rec) return;
+  const done = [];
+  for (const [n, at] of rec.open) done.push(takeOf(n, at, n.startsWith('roll') ? next : bar));
+  rec.open.clear();
+  done.push(recEndDj(bar));
+  recCommit(done);
+}
+function recStop(bar, next) {
+  if (!rec) return;
+  if (bar === undefined && engine) { bar = engine.songBar(); next = engine.songBar(true); }
+  recClose(bar, next);
+  rec = null;
+  paintRec();
+}
+function recEvent(ev) {
+  if (!rec) return;
+  if (ev.type === 'stop') recStop(ev.bar, ev.next);
+  else if (ev.type === 'seek') recClose(ev.bar, ev.next);
+  else if (ev.type === 'start') { if (engine.mode === 'song') recSync(); else recStop(); }
+}
+function paintRec() {
+  if (!R.rec) return;
+  R.rec.textContent = rec ? 'Arrêter l\u2019enregistrement' : 'Enregistrer les gestes';
+  R.rec.setAttribute('aria-pressed', String(!!rec));
+  R.rec.classList.toggle('on', !!rec);
+  R.recNote.textContent = rec ? 'Enregistrement : jouez, le morceau tourne.' : '';
+}
+function toggleRec() {
+  if (rec) { recStop(); return; }
+  rec = { open: new Map(), dj: null };
+  paintRec();
+  ensureAudio().then(() => {
+    if (!rec) return;
+    if (recEngine !== engine) { recEngine = engine; engine.onTransport(recEvent); }
+    if (engine.playing && engine.mode === 'song') recSync(); else playFrom(0);
+  }).catch(() => { rec = null; paintRec(); });
 }
 function buildPerf() {
   R.dj = h('input', { type: 'range', class: 'dj', id: 'dj', min: -1, max: 1, step: 0.01, 'aria-label': 'Filtre DJ : à gauche passe-bas, à droite passe-haut' });
   const set = (label, v) => commit(label, p => { p.master.dj = v; });
-  R.dj.addEventListener('input', () => preview(p => { p.master.dj = Math.abs(+R.dj.value) < 0.04 ? 0 : +R.dj.value; }));
-  R.dj.addEventListener('change', () => set('Filtre DJ', Math.abs(+R.dj.value) < 0.04 ? 0 : +R.dj.value));
-  const center = () => { R.dj.value = 0; set('Filtre DJ au centre', 0); };
+  const value = () => (Math.abs(+R.dj.value) < 0.04 ? 0 : +R.dj.value);
+  /* pendant l'enregistrement, le filtre s'écrit dans les gestes et la console ne change pas */
+  R.dj.addEventListener('input', () => { if (recording()) recDj(value()); else preview(p => { p.master.dj = value(); }); });
+  R.dj.addEventListener('change', () => {
+    if (recording() && rec.dj) { if (!value()) recCommit([recEndDj(engine.songBar())]); }
+    else set('Filtre DJ', value());
+  });
+  const center = () => {
+    R.dj.value = 0;
+    if (recording()) { if (rec.dj) { recDj(0); recCommit([recEndDj(engine.songBar())]); } }
+    else set('Filtre DJ au centre', 0);
+  };
+  R.rec = btn('', { id: 'gesterec', class: 'btn', 'aria-pressed': 'false', onclick: toggleRec,
+    title: 'Ce que vous jouez ici pendant le morceau s\u2019écrit dans la frise' });
+  R.recNote = h('span', { class: 'lbl', id: 'gesterecnote', role: 'status' });
+  paintRec();
   R.dj.addEventListener('dblclick', center);
+  if (navigator.keyboard && navigator.keyboard.getLayoutMap) navigator.keyboard.getLayoutMap().then(m => {
+    for (const [code, b] of holds) { const k = (m.get(code) || '').toUpperCase(); if (k) { b.dataset.key = k; b.setAttribute('aria-keyshortcuts', k); } }
+  }).catch(() => {});
   return h('section', { class: 'panel', 'aria-label': 'Jeu en direct' }, h('h2', { text: 'En direct' }),
-    h('div', { class: 'djl' }, h('span', { text: 'Passe-bas' }), h('span', { text: 'Filtre DJ (double-clic : centre)' }), h('span', { text: 'Passe-haut' })), R.dj,
-    h('div', { class: 'row' }, btn('Recentrer', { onclick: center }), h('span', { class: 'grow' }),
-      holdButton('Roll 1/8', () => engine.setRoll(2), () => engine.setRoll(null)),
-      holdButton('Roll 1/16', () => engine.setRoll(4), () => engine.setRoll(null)),
-      holdButton('Réverbe', () => engine.throwFx('rev', true), () => engine.throwFx('rev', false)),
-      holdButton('Délai', () => engine.throwFx('dly', true), () => engine.throwFx('dly', false))),
-    h('p', { class: 'drop-note', text: 'Les quatre boutons agissent tant qu\u2019ils sont maintenus.' }));
+    h('div', { class: 'row gest-bar' }, R.rec, R.recNote),
+    h('div', { class: 'live' },
+      h('div', { class: 'live-dj' },
+        h('div', { class: 'djl' }, h('span', { text: 'Passe-bas' }), h('span', { text: Zik.touch() ? 'Filtre DJ' : 'Filtre DJ (double-clic : centre)' }), h('span', { text: 'Passe-haut' })), R.dj,
+        btn('Recentrer', { onclick: center })),
+      h('div', { class: 'holds' },
+        rollButton('Roll 1/8', 'KeyV', 2), rollButton('Roll 1/16', 'KeyB', 4),
+        holdButton('Réverbe', 'KeyN', () => engine.throwFx('rev', true), () => engine.throwFx('rev', false)),
+        holdButton('Délai', 'KeyM', () => engine.throwFx('dly', true), () => engine.throwFx('dly', false)),
+        fxButton('Sans grave', 'Comma', 'low'), fxButton('Arrêt de bande', 'Period', 'stop'),
+        fxButton('Hachoir', 'Slash', 'chop'), fxButton('Écrasé', 'Quote', 'crush'))),
+    h('p', { class: 'drop-note', text: Zik.touch() ? 'Les boutons agissent tant qu\u2019ils sont maintenus, plusieurs à la fois si on veut.' : 'Les boutons agissent tant qu\u2019ils sont maintenus, à la souris ou avec la touche marquée, plusieurs à la fois si on veut.' }));
 }
-function buildExport() {
-  const source = h('select', { class: 'select', id: 'expsource', onchange: () => { ui.expSource = source.value; loops.disabled = exact.disabled = source.value === 'song'; } },
-    opt('pattern', 'Motif affiché'), opt('song', 'Morceau entier'));
-  const exact = h('input', { type: 'checkbox', id: 'expexact' });
-  const byVoice = h('input', { type: 'checkbox', id: 'stemvoices' });
-  const stems = btn('Pistes séparées', { id: 'expstems', onclick: async () => {
-    stems.disabled = true; bar.hidden = false; bar.value = 0;
-    try {
-      await ensureAudio();
-      msg.textContent = 'Calcul des pistes';
-      const p = clone(P()), mode = ui.expSource;
-      const r = await Zik.export.stems(engine, p, { mode, slot: ui.slot, loops: ui.loops, voices: byVoice.checked, exact: exact.checked }, x => { bar.value = x; });
-      const files = [];
-      for (const s of r.stems) files.push({ name: s.name + '.wav', data: new Uint8Array(await (await Zik.export.wav(s.buffer, 24)).arrayBuffer()) });
-      const done = await save(fileName('zip').replace(/\.zip$/, '-pistes.zip'), Zik.export.zip(files));
-      msg.textContent = done + ' ' + files.length + ' piste(s)' + (r.gain < 1 ? ', toutes baissées de ' + (-20 * Math.log10(r.gain)).toFixed(1).replace('.', ',') + ' dB pour ne pas saturer.' : '.') +
-        (p.strudel ? ' Strudel n\u2019est pas inclus.' : '');
-    } catch (e) { console.warn(e); msg.textContent = 'Export impossible : ' + ((e && e.message) || 'erreur inconnue'); }
-    stems.disabled = false; bar.hidden = true;
-  } });
-  const loops = h('input', { class: 'field num', id: 'loops', type: 'number', min: 1, max: 16, value: ui.loops, onchange: () => { ui.loops = clamp(Math.round(+loops.value) || 1, 1, 16); loops.value = ui.loops; saveUi(); } });
-  const bar = h('progress', { max: 1, value: 0, hidden: true });
-  const msg = h('p', { class: 'lbl', id: 'expmsg', role: 'status' });
-  const wav = btn('Audio WAV', { id: 'expwav', onclick: async () => {
-    wav.disabled = true; bar.hidden = false;
-    /* sans rendu découpé (Firefox), l'avancement n'est pas connu : barre animée plutôt que figée à zéro */
-    if (window.OfflineAudioContext && OfflineAudioContext.prototype.suspend) bar.value = 0; else bar.removeAttribute('value');
-    try {
-      await ensureAudio();
-      msg.textContent = 'Calcul du fichier audio';
-      const mode = ui.expSource;
-      const external = Zik.strudel ? Zik.strudel.exporter(engine) : null;
-      const p = clone(P()), loop = exact.checked && mode !== 'song';
-      let buffer = await engine.render(p, { mode, slot: ui.slot, loops: mode === 'song' ? 1 : ui.loops, sampleRate: 44100, tail: loop ? 4 : 2, external },
-        ratio => { bar.value = ratio; });
-      if (loop) {                       // longueur exacte, la queue revient au début
-        const chans = Zik.export.foldTail(buffer, Math.round(ui.loops * p.patterns[ui.slot].bars * 16 * (60 / p.bpm / 4) * 44100));
-        const peak = Zik.export.peakOf(chans);
-        if (peak > 0.99) for (const d of chans) for (let i = 0; i < d.length; i++) d[i] *= 0.99 / peak;
-        buffer = Zik.export.toBuffer(chans, 44100);
-      }
-      const done = await save(fileName('wav'), await Zik.export.wav(buffer, 24));
-      msg.textContent = done + (external ? ' Strudel est inclus dans le WAV.' : (P().strudel ? (advanced ? ' Strudel n\u2019est pas inclus : appliquez le code avant d\u2019exporter.' : ' Le code Strudel gardé dans ce projet n\u2019est pas inclus, car il n\u2019est pas appliqué (mode Avancé, onglet Code).') : ''));
-    } catch (e) { console.warn(e); msg.textContent = 'Export impossible : ' + ((e && e.message) || 'erreur inconnue'); }
-    wav.disabled = false; bar.hidden = true;
-  } });
-  const midi = btn('MIDI', { id: 'expmidi', onclick: async () => {
-    try { msg.textContent = await save(fileName('mid'), await Zik.export.midi(P(), ui.expSource, ui.slot)); }
-    catch (e) { console.warn(e); msg.textContent = e.message || 'Export MIDI impossible.'; }
-  } });
-  return h('section', { class: 'panel', 'aria-label': 'Export' }, h('h2', { text: 'Exporter' }),
-    h('div', { class: 'row' }, source, h('label', { class: 'lbl', for: 'loops', text: 'Boucles' }), loops),
-    h('div', { class: 'row', style: 'margin-top:6px' }, wav, midi, btn('Projet (.json)', { id: 'expjson', onclick: exportJson }),
-      Zik.share && btn('Partager par lien', { id: 'expshare', onclick: () => Zik.share.open() })),
-    h('div', { class: 'row exp-line' }, h('label', { class: 'check' }, exact, 'Boucle exacte (motif : la fin revient au début)')),
-    h('div', { class: 'row exp-line' }, stems, h('label', { class: 'check' }, byVoice, 'Une piste par voix de batterie')),
-    h('div', { class: 'row exp-line' }, btn('Réenregistrer la boucle', { id: 'resample', onclick: () => resampleDialog() })),
-    h('p', { class: 'lbl simple-only', text: 'Les pistes séparées (un .zip, sans compresseur ni limiteur généraux) et le MIDI ne contiennent que la groovebox.' }),
-    h('p', { class: 'lbl adv-only', text: 'Le WAV reprend Strudel s\u2019il est appliqué (onglet Code). Les pistes séparées (un .zip, sans compresseur ni limiteur généraux) et le MIDI ne contiennent que la groovebox : Strudel n\u2019y est pas.' }),
-    bar, msg);
+/* Tout l'export dans une fenêtre, ouverte par le bouton « Export » de l'en-tête. */
+const durText = s => { const t = Math.max(1, Math.round(s)); return t < 60 ? t + ' s' : Math.floor(t / 60) + ' min ' + String(t % 60).padStart(2, '0'); };
+function exportDialog() {
+  dialog('Export', (body, d) => {
+    d.id = 'expdlg';
+    const p0 = P(), barSec = 240 / p0.bpm;
+    /* le morceau est proposé d'office s'il est en cours d'écoute ou fait de plusieurs motifs différents */
+    ui.expSource = ui.mode === 'song' || new Set(p0.chain).size > 1 ? 'song' : 'pattern';
+    const radio = (id, value) => h('input', { type: 'radio', name: 'expsource', id, value, checked: ui.expSource === value,
+      onchange: () => { ui.expSource = value; loops.disabled = exact.disabled = value === 'song'; } });
+    const patTxt = h('span', { id: 'exppattxt' }), songTxt = h('span', { id: 'expsongtxt' });
+    const source = h('div', { class: 'row', role: 'radiogroup', 'aria-label': 'Ce qui est exporté' },
+      h('label', { class: 'check' }, radio('exppat', 'pattern'), patTxt), h('label', { class: 'check' }, radio('expsong', 'song'), songTxt));
+    const durations = () => {
+      patTxt.textContent = 'Motif ' + LETTERS[ui.slot] + ', ' + durText(ui.loops * p0.patterns[ui.slot].bars * barSec);
+      songTxt.textContent = 'Morceau entier, ' + durText(Zik.song.barStarts(p0).pop() * barSec);
+    };
+    /* une fenêtre refermée pendant le calcul : la phrase passe en message */
+    const say = text => { if (d.open) msg.textContent = text; else toast(text); };
+    const exact = h('input', { type: 'checkbox', id: 'expexact' });
+    const byVoice = h('input', { type: 'checkbox', id: 'stemvoices' });
+    const stems = btn('Pistes séparées', { id: 'expstems', onclick: async () => {
+      stems.disabled = true; bar.hidden = false; bar.value = 0;
+      try {
+        await ensureAudio();
+        msg.textContent = 'Calcul des pistes';
+        const p = clone(P()), mode = ui.expSource;
+        const r = await Zik.export.stems(engine, p, { mode, slot: ui.slot, loops: ui.loops, voices: byVoice.checked, exact: exact.checked }, x => { bar.value = x; });
+        const files = [];
+        for (const s of r.stems) files.push({ name: s.name + '.wav', data: new Uint8Array(await (await Zik.export.wav(s.buffer, 24)).arrayBuffer()) });
+        const done = await save(fileName('zip').replace(/\.zip$/, '-pistes.zip'), Zik.export.zip(files));
+        say(done + ' ' + files.length + ' piste(s)' + (r.gain < 1 ? ', toutes baissées de ' + (-20 * Math.log10(r.gain)).toFixed(1).replace('.', ',') + ' dB pour ne pas saturer.' : '.') +
+          (p.strudel ? ' Strudel n\u2019est pas inclus.' : ''));
+      } catch (e) { console.warn(e); say('Export impossible : ' + ((e && e.message) || 'erreur inconnue')); }
+      stems.disabled = false; bar.hidden = true;
+    } });
+    const loops = h('input', { class: 'field num', id: 'loops', type: 'number', min: 1, max: 16, value: ui.loops, onchange: () => { ui.loops = clamp(Math.round(+loops.value) || 1, 1, 16); loops.value = ui.loops; saveUi(); durations(); } });
+    const bar = h('progress', { max: 1, value: 0, hidden: true });
+    const msg = h('p', { class: 'lbl', id: 'expmsg', role: 'status' });
+    const kbps = h('select', { class: 'select', id: 'expkbps', 'aria-label': 'Débit du MP3', onchange: () => { ui.kbps = +kbps.value; saveUi(); } },
+      Zik.mp3.RATES.map(k => opt(k, k + ' kbit/s')));
+    kbps.value = Zik.mp3.RATES.includes(ui.kbps) ? ui.kbps : 192;
+    /* WAV et MP3 : même rendu, toujours en pleine qualité (même en mode Léger) */
+    const audio = async format => {
+      const NAME = format.toUpperCase();
+      wav.disabled = mp3.disabled = true; bar.hidden = false;
+      /* sans rendu découpé (Firefox), l'avancement n'est pas connu : barre animée plutôt que figée à zéro */
+      if (window.OfflineAudioContext && OfflineAudioContext.prototype.suspend) bar.value = 0; else bar.removeAttribute('value');
+      try {
+        await ensureAudio();
+        msg.textContent = 'Calcul du fichier audio';
+        const mode = ui.expSource;
+        const external = Zik.strudel ? Zik.strudel.exporter(engine) : null;
+        const p = clone(P()), loop = exact.checked && mode !== 'song';
+        let buffer = await engine.render(p, { mode, slot: ui.slot, loops: mode === 'song' ? 1 : ui.loops, sampleRate: 44100, tail: loop ? 4 : 2, external },
+          ratio => { bar.value = ratio; });
+        if (loop) {                       // longueur exacte, la queue revient au début
+          const chans = Zik.export.foldTail(buffer, Math.round(ui.loops * p.patterns[ui.slot].bars * 16 * (60 / p.bpm / 4) * 44100));
+          const peak = Zik.export.peakOf(chans);
+          if (peak > 0.99) for (const d of chans) for (let i = 0; i < d.length; i++) d[i] *= 0.99 / peak;
+          buffer = Zik.export.toBuffer(chans, 44100);
+        }
+        let file;
+        if (format === 'mp3') {
+          msg.textContent = 'Encodage en MP3';
+          bar.value = 0;
+          file = await Zik.mp3.encode(buffer, { kbps: +kbps.value, title: p.name || 'Zik byMdS' }, ratio => { bar.value = ratio; });
+        } else file = await Zik.export.wav(buffer, 24);
+        const done = await save(fileName(format), file);
+        say(done + (external ? ' Strudel est inclus dans le ' + NAME + '.' : (P().strudel ? (advanced ? ' Strudel n\u2019est pas inclus : appliquez le code avant d\u2019exporter.' : ' Le code Strudel gardé dans ce projet n\u2019est pas inclus, car il n\u2019est pas appliqué (mode Avancé, onglet Code).') : '')) +
+          (loop && format === 'mp3' ? ' Le MP3 ajoute un très court blanc : pour une boucle sans couture, prenez le WAV.' : ''));
+      } catch (e) { console.warn(e); say('Export impossible : ' + ((e && e.message) || 'erreur inconnue')); }
+      wav.disabled = mp3.disabled = false; bar.hidden = true;
+    };
+    const wav = btn('Audio WAV', { id: 'expwav', onclick: () => audio('wav') });
+    const mp3 = btn('Audio MP3', { id: 'expmp3', onclick: () => audio('mp3') });
+    const midi = btn('MIDI', { id: 'expmidi', onclick: async () => {
+      try { say(await save(fileName('mid'), await Zik.export.midi(P(), ui.expSource, ui.slot))); }
+      catch (e) { console.warn(e); say(e.message || 'Export MIDI impossible.'); }
+    } });
+    loops.disabled = exact.disabled = ui.expSource === 'song';
+    durations();
+    body.append(source,
+      h('div', { class: 'row' }, h('label', { class: 'lbl', for: 'loops', text: 'Boucles du motif' }), loops),
+      h('div', { class: 'row exp-line' }, wav, mp3, kbps),
+      h('div', { class: 'row exp-line' }, midi, btn('Fichier du morceau (.zik.json)', { id: 'expjson', onclick: () => exportJson(say) }),
+        Zik.share && btn('Partager par lien', { id: 'expshare', onclick: () => { d.close(); Zik.share.open(); } })),
+      h('div', { class: 'row exp-line' }, h('label', { class: 'check' }, exact, 'Boucle exacte (motif : la fin revient au début)')),
+      h('div', { class: 'row exp-line' }, stems, h('label', { class: 'check' }, byVoice, 'Une piste par voix de batterie')),
+      h('div', { class: 'row exp-line' }, btn('Réenregistrer la boucle', { id: 'resample', onclick: () => { d.close(); resampleDialog(); } })),
+      h('p', { class: 'lbl simple-only', text: 'Les pistes séparées (un .zip, sans compresseur ni limiteur généraux) et le MIDI ne contiennent que la groovebox.' }),
+      h('p', { class: 'lbl adv-only', text: 'Le WAV et le MP3 reprennent Strudel s\u2019il est appliqué (onglet Code). Les pistes séparées (un .zip, sans compresseur ni limiteur généraux) et le MIDI ne contiennent que la groovebox : Strudel n\u2019y est pas.' }),
+      bar, msg);
+  });
 }
 /* ---------- Réenregistrer la boucle ---------- */
 /* Rend le motif sur exactement N mesures, l'ajoute à « Mes sons » et l'ouvre dans la découpe. */
@@ -1879,8 +2756,9 @@ async function fitLoop(s) {
   return Zik.library.add(Zik.library.wav(out, buf.sampleRate), { name: s.name.slice(0, 60) + ' à ' + Math.round(bpm) + ' BPM', kind: 'loop', bpm });
 }
 
-/* ---------- Projet .json avec les sons personnels ---------- */
-const SOUND_MAX = 8 * 1024 * 1024, SOUNDS_MAX = 24 * 1024 * 1024;
+/* ---------- Fichier de morceau (.zik.json) : le projet, avec ses sons personnels ----------
+   Même format que le programme Windows. */
+const SOUND_MAX = 30 * 1024 * 1024, SOUNDS_MAX = 42 * 1024 * 1024;
 const USER_REF = /user:([a-z0-9]{4,32})/g;
 const slug = name => String(name).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\.[a-z0-9]{2,4}$/, '')
   .replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'son';
@@ -1891,7 +2769,7 @@ function toBase64(buffer) {
   return btoa(out);
 }
 async function projectFile() {
-  const p = P(), text = S.serialize(p), left = [];
+  const p = P(), text = S.serialize(p), left = [], missing = [];
   const wanted = new Set(Array.from(text.matchAll(USER_REF), m => m[1]));
   const sounds = [], defs = [];
   if (Zik.library) {
@@ -1899,7 +2777,7 @@ async function projectFile() {
     const take = async id => {
       if (sounds.some(x => x.id === id)) return true;
       const got = await Zik.library.get(id);
-      if (!got) return true;
+      if (!got) { if (!missing.includes(id)) missing.push(id); return true; }
       const size = got.arrayBuffer.byteLength, m = got.meta;
       if (size > SOUND_MAX || total + size > SOUNDS_MAX || sounds.length >= 200) return false;
       total += size;
@@ -1913,7 +2791,7 @@ async function projectFile() {
       let ok = true;
       for (const ref of new Set(Zik.banks.refsOfDef(def))) if (!(ok = await take(ref.slice(5)))) break;
       if (ok) defs.push(def);
-      else { sounds.length = before; total = was; left.push((def.type === 'kit' ? 'kit ' : 'instrument ') + def.name + ' (plus de 24 Mo de sons, ou un son de plus de 8 Mo)'); }
+      else { sounds.length = before; total = was; left.push((def.type === 'kit' ? 'kit ' : 'instrument ') + def.name + ' (plus de 42 Mo de sons, ou un son de plus de 30 Mo)'); }
     }
     /* Strudel désigne les sons personnels par leur nom */
     if (p.strudel) for (const s of await Zik.library.list()) if (new RegExp('(^|[^a-z0-9])' + slug(s.name) + '([^a-z0-9]|$)').test(p.strudel)) wanted.add(s.id);
@@ -1922,17 +2800,89 @@ async function projectFile() {
     }
   }
   const data = sounds.length || defs.length ? JSON.stringify(Object.assign({}, p, { sounds, defs })) : text;
-  return { blob: new Blob([data], { type: 'application/json' }), count: sounds.length, left };
+  return { blob: new Blob([data], { type: 'application/json' }), count: sounds.length, left, missing: missing.length };
 }
-async function exportJson() {
+/* ce qui est parti avec le morceau, et ce qui n'a pas pu */
+const fileNotes = f => (f.count ? ' ' + f.count + ' son(s) personnel(s) inclus.' : '') +
+  (f.left.length ? ' Trop gros pour le fichier : ' + f.left.join(', ') + '. Exportez-les en paquet depuis l\u2019onglet Sons.' : '') +
+  (f.missing ? ' ' + f.missing + ' son(s) personnel(s) introuvable(s) dans ce navigateur, absent(s) du fichier.' : '');
+/* une copie, depuis la fenêtre Exporter : le fichier lié ne change pas */
+async function exportJson(say) {
+  const tell = typeof say === 'function' ? say : toast;
   try {
     const f = await projectFile();
-    let msg = await save(fileName('json'), f.blob);
-    if (f.count) msg += ' ' + f.count + ' son(s) personnel(s) inclus.';
-    if (f.left.length) msg += ' Trop gros pour le fichier : ' + f.left.join(', ') + '. Exportez-les en paquet depuis l\u2019onglet Sons.';
-    toast(msg);
-  } catch (e) { toast((e && e.message) || 'Export impossible.'); }
+    tell(await save(fileName('zik.json'), f.blob) + fileNotes(f));
+  } catch (e) { tell((e && e.message) || 'Export impossible.'); }
 }
+
+/* ---------- Enregistrer et ouvrir sur l'ordinateur ---------- */
+/* fichier lié au morceau à l'écran : { name, handle (null : téléchargé ou ouvert sans accès), saved } */
+let link = null, saving = false;
+const REPLACES = ['Nouveau projet', 'Ouvrir un projet', 'Ouvrir un fichier', 'Ouvrir un lien', 'Charger l\u2019autre version', 'Nouveau morceau'];
+const FILE_TYPES = [{ description: 'Morceau Zik byMdS', accept: { 'application/json': ['.json', '.zik'] } }];
+/* le programme Windows a ses propres boutons : on lui laisse les fichiers */
+const desktop = id => $('#top #' + id);
+const canPick = name => !HOSTED && !(Zik.phone && Zik.phone()) && typeof window[name] === 'function';
+const dirty = () => !!link && S.serialize(P()) !== link.saved;
+function paintFile() {
+  const wrap = $('.namewrap'), note = $('#nm-file'), changed = dirty();
+  const text = !link ? 'Pas encore de fichier sur l\u2019ordinateur.'
+    : 'Sur l\u2019ordinateur : ' + link.name + (changed ? ', changements non enregistrés.' : ', à jour.');
+  if (note) { note.textContent = text; note.hidden = !!desktop('enregistrer'); }
+  if (wrap) { wrap.classList.toggle('dirty', changed); $('#pmore').title = 'Nouveau, ouvrir, enregistrer, renommer' + (link ? '. ' + text : ''); }
+}
+function setLink(next) { link = next; paintFile(); }
+/* as : choisir le fichier, même si un fichier est déjà lié (dans ce cas il est sinon réécrit) */
+async function saveToDisk({ as = false } = {}) {
+  if (desktop('enregistrer')) { desktop('enregistrer').click(); return; }
+  if (saving) return;
+  saving = true;
+  try {
+    let handle = !as && link ? link.handle : null;
+    if (!handle && canPick('showSaveFilePicker')) {
+      /* avant tout autre await : le sélecteur exige un geste récent */
+      try { handle = await window.showSaveFilePicker({ suggestedName: fileName('zik.json'), types: [{ description: FILE_TYPES[0].description, accept: { 'application/json': ['.json'] } }] }); }
+      catch (e) { if (e && e.name === 'AbortError') return; console.warn(e); }
+    }
+    const saved = S.serialize(P()), f = await projectFile();
+    if (handle) {
+      let out = null;
+      try { out = await handle.createWritable(); await out.write(f.blob); await out.close(); }
+      catch (e) {
+        if (out) try { await out.abort(); } catch (x) { /* déjà fermé */ }
+        console.warn(e);
+        throw new Error('Enregistrement impossible dans « ' + handle.name + ' ». Choisissez « Enregistrer sur l\u2019ordinateur » pour un autre fichier.');
+      }
+      setLink({ name: handle.name, handle, saved });
+      toast('« ' + handle.name + ' » enregistré sur l\u2019ordinateur.' + fileNotes(f));
+    } else {
+      const name = fileName('zik.json'), said = await save(name, f.blob);
+      setLink({ name, handle: null, saved });
+      toast((HOSTED ? said : '« ' + name + ' » téléchargé.') + fileNotes(f));
+    }
+  } catch (e) { toast((e && e.message) || 'Enregistrement impossible.'); }
+  finally { saving = false; }
+}
+/* Fichier choisi ou glissé : lu et vérifié en entier avant de remplacer quoi que ce soit. */
+async function openFile(file, handle) {
+  try {
+    if (file.size > S.FILE_MAX) throw new Error('Fichier trop volumineux pour un morceau Zik byMdS.');
+    const done = await switchProject(await importProject(await file.text()), 'Ouvrir un fichier');
+    if (!done) return false;
+    setLink({ name: file.name, handle: handle || null, saved: S.serialize(P()) });
+    toast('« ' + file.name + ' » ouvert.' + done.note);
+    return true;
+  } catch (e) { toast((e && e.message) || 'Ce fichier n\u2019est pas un morceau Zik byMdS.'); return false; }
+}
+/* glisser un fichier de morceau sur la page, hors des zones qui prennent des sons */
+document.addEventListener('dragover', e => { if (!e.defaultPrevented && Array.from(e.dataTransfer.types).includes('Files')) e.preventDefault(); });
+document.addEventListener('drop', e => {
+  if (e.defaultPrevented || !e.dataTransfer.files.length) return;
+  e.preventDefault();
+  const f = e.dataTransfer.files[0];
+  if (/\.(zik|json)$/i.test(f.name) && !document.querySelector('dialog[open]')) openFile(f);
+});
+
 /* Range les sons joints dans la bibliothèque ; un identifiant déjà pris par un autre son est remplacé. */
 async function importProject(text) {
   const { project, sounds, defs } = S.parseFile(text);
@@ -1971,7 +2921,7 @@ function renderGroovebox() {
   ui.slot = clamp(ui.slot, 0, P().patterns.length - 1);
   const p = P(), pat = p.patterns[ui.slot];
   ui.bar = Math.min(ui.bar, pat.bars - 1);
-  renderStyle();
+  renderStyle(); renderKit();
   for (const part of $$('.part', R.view)) {
     const locked = !!p.locks[part.dataset.part];
     const [lock, again] = $$('.btn', part);
@@ -1980,16 +2930,19 @@ function renderGroovebox() {
   }
   renderSlots();
   $$('[data-bars]', R.view).forEach(b => pressed(b, +b.dataset.bars === pat.bars));
-  R.barLbl.textContent = R.barNow.textContent = 'Mesure ' + (ui.bar + 1) + ' sur ' + pat.bars;
-  $('#barprev').disabled = ui.bar === 0;
-  $('#barnext').disabled = ui.bar >= pat.bars - 1;
+  const n = viewBars(), first = pageBar();
+  R.barLbl.textContent = R.barNow.textContent = (n > 1 ? 'Mesures ' + (first + 1) + ' à ' + (first + n) : 'Mesure ' + (first + 1)) + ' sur ' + pat.bars;
+  $('#barprev').disabled = first === 0;
+  $('#barnext').disabled = first + n >= pat.bars;
+  R.viewBtns.forEach(b => { pressed(b, +b.dataset.view === n); b.disabled = +b.dataset.view > pat.bars; });
   renderFollow();
   R.paste.disabled = !ui.clip;
   R.arr.render(); renderGrid(); renderRoll(); renderKeyboard(); renderSoundPanel(); renderMixer();
-  setVal(R.dj, p.master.dj);
+  if (!(rec && rec.dj)) setVal(R.dj, p.master.dj);
   paintHead();
 }
 function render() {
+  if (prise && !shownIn('melodie') && !shownIn('rythme')) priseKeep();   // grille et piano masqués
   renderTop(); renderTransport();
   if (ui.tab === 'groovebox' && R.built) renderGroovebox();
   if (ui.tab === 'sons') renderSons();
@@ -2189,7 +3142,7 @@ function buildSons(root) {
     oninput: () => { soundQuery = search.value.trim(); renderSons(true); } });
   const file = h('input', { type: 'file', id: 'soundfiles', multiple: true, accept: 'audio/*', hidden: true, onchange: () => { importSounds(Array.from(file.files)); file.value = ''; } });
   const pack = h('input', { type: 'file', accept: '.zikpack', hidden: true, onchange: () => { importSounds(Array.from(pack.files)); pack.value = ''; } });
-  const zone = h('div', { class: 'dropzone' }, h('p', { text: 'Déposez ici vos fichiers audio, un dossier, un .zip ou une SoundFont .sf2 (30 Mo au plus par son).' }),
+  const zone = h('div', { class: 'dropzone' }, h('p', { text: Zik.touch() ? 'Ajoutez vos fichiers audio, un .zip ou une SoundFont .sf2 (30 Mo au plus par son).' : 'Déposez ici vos fichiers audio, un dossier, un .zip ou une SoundFont .sf2 (30 Mo au plus par son).' }),
     btn('Choisir des fichiers', { class: 'btn on', onclick: () => file.click() }), file);
   zone.addEventListener('dragover', e => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); zone.classList.add('drop'); } });
   zone.addEventListener('dragleave', e => { if (!zone.contains(e.relatedTarget)) zone.classList.remove('drop'); });
@@ -2215,16 +3168,22 @@ function buildSons(root) {
 /* ---------- Onglets ---------- */
 const app = {
   get engine() { return engine; }, history, ensureAudio, resetAudio,
-  /* programme de bureau : la piste de synthé qu'un clavier réglé sur « want » jouerait sur ce canal, sinon null */
+  /* programme Windows : son écran remplace certains cadres de la Groovebox */
+  cadres: blocks => { if (R.frames) { Object.assign(R.frames, blocks); applyLayout(); } },
+  /* programme de bureau : la piste de synthé qu'un clavier réglé sur « want » jouerait sur ce canal, sinon null
+     (piste muette : la page la joue elle-même, par sa préécoute) */
   midiSynth: (ch, want) => {
     const to = midiTarget(ch, want);
     if (to === 'drums' || to === 'slices') return null;
     const t = midiTrack(to);
     const vst = engine && engine.ctx && engine.ctx.instrument && engine.ctx.instrument(t);
+    if (!vst && trackOff(P(), t)) return null;
     return !vst && /^(smp|user|mod):/.test(String(P().sound[t])) ? null : t;
   }, toast, confirm: confirmBox, goTo, save,
-  resample: slot => resampleDialog(slot), renderLoop: resample, importSounds: () => Zik.importUI.open(),
-  /* pour le programme de bureau (natif/zik/web/pont.js), qui lit et écrit les fichiers lui-même */
+  // un onglet a lancé ou arrêté le moteur lui-même : le bouton Lecture et le vumètre suivent
+  transport: () => { renderTransport(); if (playing()) startLoop(); },
+  resample: slot => resampleDialog(slot), renderLoop: resample, importSounds: () => Zik.importUI.open(), trackOff: t => trackOff(P(), t),
+  /* le programme Windows (natif/zik/web/pont.js) lit et écrit les fichiers lui-même avec ceci */
   files: {
     project: projectFile,
     name: () => fileName('x').slice(0, -2),
@@ -2237,25 +3196,25 @@ if (Zik.backup) Zik.backup.setup({
   h, btn, dialog, toast, save, current: () => P(),
   apply(s) {
     applyTheme();
+    if (s['zik.cadres']) applyLayout();
     if (s['zik.qualite'] && Zik.perf) Zik.perf.apply();
     if (s['zik.avance']) setAdvanced(s['zik.avance'] === '1', false);
     try {
       if (s['zik.metro']) { Object.assign(metro, JSON.parse(s['zik.metro'])); applyMetro(); }
       if (s['zik.ui']) {                                 // sinon le prochain saveUi écraserait les valeurs restaurées
         const v = JSON.parse(s['zik.ui']);
-        for (const k of ['follow', 'mode', 'track', 'chromatic', 'loops']) if (v[k] != null) ui[k] = v[k];
+        for (const k of ['view', 'follow', 'mode', 'track', 'chromatic', 'loops', 'kbps']) if (v[k] != null) ui[k] = v[k];
         render();
       }
     } catch (e) { console.warn(e); }
   },
-  open(id, name) {
-    try { replaceProject(S.openSaved(id), 'Ouvrir un projet'); $$('dialog[open]').forEach(d => d.close()); toast('Projet « ' + name + ' » ouvert.'); }
-    catch (e) { toast(e.message || 'Projet illisible.'); }
+  async open(id, name) {
+    if (await openSavedProject(id, name)) $$('dialog[open]').forEach(d => d.close());
   }
 });
 Zik.importUI.setup({
   h, btn, opt, dialog, toast, refresh: refreshSounds, kits: () => manifest.kits, currentKit: () => P().kit, voiceName: v => VNAME[v], audition: auditionRef,
-  useKit: id => { commit('Changer de kit', d => { d.kit = id; VOICES.forEach(v => { d.voices[v].sample = null; }); }); loadSounds(P()); }
+  useKit
 });
 $('#importbtn').addEventListener('click', () => Zik.importUI.open());
 const tabs = [
@@ -2268,8 +3227,12 @@ const tabs = [
 const score = tabs.findIndex(t => t.id === 'partition');
 if (score > 1) tabs.splice(1, 0, ...tabs.splice(score, 1));
 for (const t of tabs) {
-  t.button = h('button', { type: 'button', class: 'tab', role: 'tab', id: 'tabbtn-' + t.id, 'data-tab': t.id, 'aria-selected': 'false', text: t.name, onclick: () => goTo(t.id) });
+  t.button = h('button', { type: 'button', class: 'tab', role: 'tab', id: 'tabbtn-' + t.id, 'data-tab': t.id, 'aria-selected': 'false', text: t.name, onclick: () => {
+    if (t.id === 'groovebox') gvOpen = ui.tab !== 'groovebox' || !t.mounted || !gvOpen;
+    goTo(t.id);
+  } });
   $('#tablist').append(t.button);
+  if (t.id === 'groovebox') { t.button.setAttribute('aria-controls', 'gviews'); $('#tablist').append(gvBox); markGView(); }
   t.el = h('div', { class: 'view', id: 'view-' + t.id, role: 'tabpanel', 'aria-labelledby': 'tabbtn-' + t.id, hidden: true });
   $('#main').append(t.el);
 }
@@ -2278,8 +3241,10 @@ function goTo(id) {
   if (!next || (id === 'code' && !advanced)) return;
   const prev = tabs.find(t => t.id === ui.tab);
   try { if (prev && prev !== next && prev.mounted && prev.hide) prev.hide(); } catch (e) { console.warn(e); }
-  if (prev && prev !== next) endHeldNotes();
+  if (prev && prev !== next) { priseKeep(); endHeldNotes(); releaseHolds(); }
   ui.tab = id;
+  gvBox.hidden = !(id === 'groovebox' && gvOpen);
+  $('#tabbtn-groovebox').setAttribute('aria-expanded', String(!gvBox.hidden));
   for (const t of tabs) { t.el.hidden = t !== next; t.button.setAttribute('aria-selected', t === next ? 'true' : 'false'); }
   try {
     if (!next.mounted) { next.mounted = true; next.mount(next.el, app); }
@@ -2318,10 +3283,107 @@ function strudelNote() {
     $('#main').prepend(bar);
   }
   bar.firstChild.textContent = 'Du code Strudel appliqué joue avec ce morceau' + (s.solo ? ', et la groovebox est coupée tant qu\u2019il joue' : '') +
-    '. Il est repris dans le WAV, pas dans les pistes séparées ni le MIDI.';
+    '. Il est repris dans le WAV et le MP3, pas dans les pistes séparées ni le MIDI.';
 }
 
-/* ---------- Réglages, projets, remarque, aide ---------- */
+/* ---------- Menu du nom du morceau ---------- */
+async function saveProjectAs(raw) {
+  const n = raw.trim();
+  if (!n) { toast('Donnez un nom au projet.'); return false; }
+  if (S.listSaved().some(x => x.name === n) && !await confirmBox('Remplacer le projet « ' + n + ' » ?', 'Remplacer')) return false;
+  commit('Nommer le projet', p => { p.name = n; });
+  try { S.saveAs(n, P()); toast('Projet « ' + n + ' » enregistré.'); }
+  catch (e) { toast((e && e.message) || 'Enregistrement impossible : enregistrez le morceau sur l\u2019ordinateur (Ctrl+S).'); return false; }
+  return true;
+}
+/* Avant de remplacer le travail en cours : le ranger dans les projets s'il n'y est pas déjà.
+   Renvoie false si l'on renonce ; sinon '' ou le nom sous lequel il a été rangé. */
+async function secureWork() {
+  if (isFresh(P())) return '';
+  const now = S.serialize(S.normalize(P()));
+  try {
+    if (S.listSaved().some(x => { try { return S.serialize(S.openSaved(x.id)) === now; } catch (e) { return false; } })) return '';
+    return keepWork('avant de changer de projet');
+  } catch (e) {
+    return await confirmBox('Votre travail actuel ne peut pas être conservé. ' + e.message +
+      ' Continuer quand même ? Le bouton Annuler ne le rétablira que tant que la page reste ouverte.', 'Continuer quand même') ? '' : false;
+  }
+}
+/* Tout remplacement de projet passe par ici : false si l'on renonce, sinon la mention du rangement. */
+async function switchProject(p, label) {
+  const kept = await secureWork();
+  if (kept === false) return false;
+  replaceProject(p, label);
+  return { note: kept ? ' Le précédent est rangé sous « ' + kept + ' ».' : '' };
+}
+async function newProject() {
+  if (!await confirmBox('Commencer un nouveau projet ? Votre travail actuel est d\u2019abord rangé dans les projets.', 'Nouveau projet')) return false;
+  const done = await switchProject(S.create(), 'Nouveau projet');
+  if (done && done.note) toast('Nouveau projet.' + done.note);
+  return !!done;
+}
+async function openSavedProject(id, name) {
+  let next;
+  try { next = S.openSaved(id); } catch (e) { toast(e.message || 'Projet illisible.'); return false; }
+  const done = await switchProject(next, 'Ouvrir un projet');
+  if (done) toast('Projet « ' + name + ' » ouvert.' + done.note);
+  return !!done;
+}
+function openDialog() {
+  dialog('Ouvrir un morceau', (body, d) => {
+    const list = h('ul', { class: 'list', id: 'openlist' });
+    const fill = () => {
+      list.textContent = '';
+      for (const item of S.listSaved()) list.append(h('li', null, h('span', { text: item.name }),
+        h('span', { class: 'lbl', text: item.date ? new Date(item.date).toLocaleDateString('fr-FR') : '' }),
+        btn('Ouvrir', { onclick: async () => { if (await openSavedProject(item.id, item.name)) d.close(); } }),
+        btn('Supprimer', { 'aria-label': 'Supprimer : ' + item.name, onclick: async () => { if (!await confirmBox('Supprimer le projet « ' + item.name + ' » ?', 'Supprimer')) return; S.removeSaved(item.id); fill(); } })));
+      if (!list.children.length) list.append(h('li', { text: 'Aucun morceau enregistré dans ce navigateur.' }));
+    };
+    fill();
+    const read = async (file, handle) => { if (await openFile(file, handle) && d.open) d.close(); };
+    const input = h('input', { type: 'file', id: 'openfile', accept: '.zik,.json,application/json', hidden: true, onchange: () => {
+      const f = input.files[0]; input.value = ''; if (f) read(f);
+    } });
+    const pick = async () => {
+      if (desktop('ouvrir')) { d.close(); desktop('ouvrir').click(); return; }
+      if (!canPick('showOpenFilePicker')) { input.click(); return; }
+      try { const [handle] = await window.showOpenFilePicker({ types: FILE_TYPES }); await read(await handle.getFile(), handle); }
+      catch (e) { if (!e || e.name !== 'AbortError') { console.warn(e); input.click(); } }
+    };
+    body.append(h('section', null, h('h3', { text: 'Sur l\u2019ordinateur' }), h('div', { class: 'row' }, btn('Choisir un fichier…', { id: 'openpick', onclick: pick }), input)),
+      h('section', null, h('h3', { text: 'Dans ce navigateur' }), list));
+  });
+}
+function saveAsDialog() {
+  dialog('Enregistrer dans ce navigateur', (body, d) => {
+    const input = h('input', { class: 'field', id: 'saveasname', maxlength: 60, value: P().name || '', 'aria-label': 'Nom sous lequel enregistrer' });
+    const ok = async () => { if (await saveProjectAs(input.value)) d.close(); };
+    input.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); ok(); } });
+    body.append(input, h('div', { class: 'row' }, btn('Enregistrer', { class: 'btn accent', id: 'saveasok', onclick: ok })));
+  });
+}
+/* Cliquer le nom ouvre la liste, et le champ garde le curseur : taper renomme tout de suite. */
+function buildNameMenu() {
+  const input = $('#pname'), more = $('#pmore'), wrap = input.parentElement;
+  const box = h('div', { class: 'popbox', id: 'namemenu' },
+    btn('Nouveau', { id: 'nm-new', onclick: newProject }),
+    btn('Ouvrir…', { id: 'nm-open', onclick: openDialog }),
+    btn('Enregistrer sur l\u2019ordinateur…', { id: 'nm-disk', onclick: () => saveToDisk({ as: true }) }),
+    btn('Enregistrer dans ce navigateur…', { id: 'nm-save', onclick: saveAsDialog }),
+    btn('Renommer', { id: 'nm-rename', onclick: () => setTimeout(() => { input.focus(); input.select(); }, 0) }),
+    h('p', { class: 'popnote', text: 'Votre travail est gardé automatiquement dans ce navigateur.' }),
+    h('p', { class: 'popnote', id: 'nm-file', role: 'status' }));
+  wrap.append(box);
+  paintFile();
+  const set = popMenu(wrap, [more, input], box);
+  more.addEventListener('click', () => { paintFile(); set(box.hidden); });
+  input.addEventListener('click', () => { paintFile(); set(true); });
+  input.addEventListener('input', () => set(false));
+  input.addEventListener('keydown', e => { if (e.key === 'Enter') set(false); else if (e.key === 'ArrowDown') { e.preventDefault(); set(true); box.querySelector('button').focus(); } });
+}
+
+/* ---------- Réglages, projets, aide ---------- */
 const SKINS = [['acier', 'Acier'], ['nuit', 'Nuit bleue'], ['sable', 'Sable'], ['foret', 'Forêt'], ['craie', 'Craie, contraste fort']];
 const darkQuery = matchMedia('(prefers-color-scheme: dark)');
 /* les dessins sur canevas relisent les variables CSS après chaque changement */
@@ -2330,13 +3392,13 @@ function applyTheme() {
   if (t === 'light' || t === 'dark') root.dataset.theme = t; else delete root.dataset.theme;
   if (s !== 'acier' && SKINS.some(x => x[0] === s)) root.dataset.skin = s; else delete root.dataset.skin;
   root.dataset.shade = t === 'light' || t === 'dark' ? t : darkQuery.matches ? 'dark' : 'light';
-  if (engine && audioReady) drawMeter();
+  if (engine && audioReady) drawMeter(); else paintMeter(null);
 }
 applyTheme();
 darkQuery.addEventListener('change', applyTheme);
 function replaceProject(p, label) {
   stop();
-  ui.slot = 0; ui.bar = 0; ui.sel = null; ui.solo = null; ui.style = null;
+  ui.slot = 0; ui.bar = 0; ui.sel = null; ui.box = null; ui.solo = null; ui.style = null;
   commit(label, d => { for (const k of Object.keys(d)) delete d[k]; Object.assign(d, clone(p)); }, { raw: true });
   loadSounds(P());
 }
@@ -2357,15 +3419,69 @@ function creditSections() {
   const ext = (href, text) => h('a', { href, target: '_blank', rel: 'noopener noreferrer', text });
   return [
     h('section', null, h('h3', { text: 'Crédits des sons' }), credits),
+    ...(Zik.visu ? Zik.visu.credits(h, ext) : []),
     h('section', null, h('h3', { text: 'Logiciels libres' }),
       h('p', null, 'Zik byMdS est sous licence AGPL 3.0. Son code source est public : ', ext('https://github.com/michelcarreras/zik', 'github.com/michelcarreras/zik'), '.'),
       h('p', null, 'Le langage Strudel et le moteur de son superdough (AGPL 3.0 ou ultérieure) sont l\u2019œuvre des contributeurs de Strudel : ',
-        ext('https://codeberg.org/uzu/strudel', 'codeberg.org/uzu/strudel'), '.'),
+        ext('https://codeberg.org/uzu/strudel', 'codeberg.org/uzu/strudel'), '. Son éditeur utilise CodeMirror (MIT, Marijn Haverbeke et contributeurs) : ',
+        ext('https://codemirror.net', 'codemirror.net'), '.'),
+      h('p', null, 'Export MP3 : lamejs, portage en JavaScript de LAME (LGPL 3.0), version entretenue @breezystack/lamejs : ',
+        ext('https://github.com/shijinyu/lamejs', 'code source'), ', ', ext('https://lame.sourceforge.net', 'lame.sourceforge.net'), ', ', ext('vendor/lamejs/LICENSE.txt', 'texte de la licence'), '.'),
       h('p', { class: 'lbl', text: 'Aussi : VexFlow (MIT), police Bravura (SIL OFL), acorn, tonal, fraction.js et nanostores (MIT), chord-voicings (ISC).' }),
       h('p', { class: 'lbl' }, 'Polices Inter et Inter Tight, des auteurs du projet Inter (SIL OFL 1.1) : ', ext('fonts/LICENSE.txt', 'texte de la licence'), '.'))
   ];
 }
 function creditsPanel() { dialog('Crédits', body => body.append(...creditSections())); }
+/* La liste « Ordre des cadres » : glisser à la souris, ou Monter et Descendre (clavier, doigt). */
+function framesEditor() {
+  const list = h('ul', { class: 'list', id: 'cadres' });
+  const ids = () => Array.from(list.children, li => li.dataset.cadre);
+  const changed = (order, off) => { saveLayout(order, off); if (R.built) { render(); renderRoll(true); if (shownIn('melodie')) scrollRoll(); } };
+  const move = (id, d) => {
+    const { order, off } = layout(), i = order.indexOf(id);
+    order.splice(i, 1); order.splice(i + d, 0, id);
+    changed(order, off); fill();
+    const b = list.querySelector('[data-cadre="' + id + '"] [data-move="' + d + '"]');
+    (b.disabled ? list.querySelector('[data-cadre="' + id + '"] [data-move="' + -d + '"]') : b).focus();
+  };
+  const drag = (li, e) => {
+    if (e.pointerType === 'touch' || e.button !== 0 || e.target.closest('button,input')) return;
+    e.preventDefault();
+    const over = ev => {
+      const next = Array.from(list.children).find(x => { if (x === li) return false; const r = x.getBoundingClientRect(); return ev.clientY < r.top + r.height / 2; });
+      if (next !== li.nextElementSibling) list.insertBefore(li, next || null);
+    };
+    const end = () => {
+      window.removeEventListener('pointermove', over); window.removeEventListener('pointerup', end); window.removeEventListener('pointercancel', end);
+      li.classList.remove('drag');
+      changed(ids(), layout().off); fill();
+    };
+    li.classList.add('drag');
+    window.addEventListener('pointermove', over); window.addEventListener('pointerup', end); window.addEventListener('pointercancel', end);
+  };
+  const fill = () => {
+    const { order, off } = layout();
+    list.textContent = '';
+    order.forEach((id, i) => {
+      const name = FRAMES.find(f => f[0] === id)[1];
+      const box = h('input', { type: 'checkbox', checked: !off.includes(id), 'aria-label': 'Afficher : ' + name, onchange: () => {
+        const now = layout();
+        changed(now.order, box.checked ? now.off.filter(x => x !== id) : now.off.concat(id));
+      } });
+      const li = h('li', { 'data-cadre': id }, h('label', { class: 'check' }, box), h('span', { class: 'cadre-name', text: name }),
+        btn('Monter', { 'data-move': '-1', 'aria-label': 'Monter : ' + name, disabled: i === 0, onclick: () => move(id, -1) }),
+        btn('Descendre', { 'data-move': '1', 'aria-label': 'Descendre : ' + name, disabled: i === order.length - 1, onclick: () => move(id, 1) }));
+      li.addEventListener('pointerdown', e => drag(li, e));
+      list.append(li);
+    });
+  };
+  fill();
+  return h('section', { id: 'layout' }, h('h3', { text: 'Ordre des cadres' }),
+    h('p', { class: 'lbl', text: 'Ceux de la Groovebox. La barre Motif reste en haut. Décochez un cadre pour le masquer.' }), list,
+    h('div', { class: 'row' }, btn('Remettre par défaut', { id: 'defaultlayout', title: 'Ordre et cadres de départ, panneaux réduits rouverts',
+      onclick: () => { resetLayout(); fill(); toast('Disposition par défaut rétablie.'); } })));
+}
+const SETTABS = [['sauvegarde', 'Sauvegarde'], ['son', 'Son et MIDI'], ['apparence', 'Apparence'], ['apropos', 'À propos']];
 function settingsPanel() {
   dialog('Réglages', (body, d) => {
     const theme = h('select', { class: 'select', id: 'theme', onchange: () => { store.set('zik.theme', theme.value); applyTheme(); } },
@@ -2381,80 +3497,52 @@ function settingsPanel() {
     const ctx = engine && (engine.ctx || engine.context);
     const latency = ctx && audioReady ? 'Latence annoncée par le navigateur : ' + Math.round(((ctx.baseLatency || 0) + (ctx.outputLatency || 0)) * 1000) + ' ms, à ' + (ctx.sampleRate / 1000) + ' kHz.'
       : 'La latence s\u2019affiche après le premier son. Un casque Bluetooth ajoute souvent un retard sensible.';
-    const list = h('ul', { class: 'list', id: 'projects' });
-    const pname = h('input', { class: 'field grow', id: 'saveas', value: P().name || '', maxlength: 60, 'aria-label': 'Nom sous lequel enregistrer' });
-    const fill = () => {
-      list.textContent = '';
-      for (const item of S.listSaved()) {
-        list.append(h('li', null, h('span', { text: item.name }),
-          h('span', { class: 'lbl', text: item.date ? new Date(item.date).toLocaleDateString('fr-FR') : '' }),
-          btn('Ouvrir', { onclick: () => {
-            try { replaceProject(S.openSaved(item.id), 'Ouvrir un projet'); d.close(); toast('Projet « ' + item.name + ' » ouvert.'); }
-            catch (e) { toast(e.message || 'Projet illisible.'); }
-          } }),
-          btn('Supprimer', { onclick: async () => { if (!await confirmBox('Supprimer le projet « ' + item.name + ' » ?', 'Supprimer')) return; S.removeSaved(item.id); fill(); } })));
-      }
-      if (!list.children.length) list.append(h('li', { text: 'Aucun projet enregistré.' }));
-    };
-    const saveAs = async () => {
-      const n = pname.value.trim(); if (!n) return toast('Donnez un nom au projet.');
-      if (S.listSaved().some(x => x.name === n) && !await confirmBox('Remplacer le projet « ' + n + ' » ?', 'Remplacer')) return;
-      commit('Nommer le projet', p => { p.name = n; });
-      try { S.saveAs(n, P()); toast('Projet « ' + n + ' » enregistré.'); }
-      catch (e) { toast((e && e.message) || 'Enregistrement impossible : exportez le projet en .json.'); }
-      fill();
-    };
-    const imp = h('input', { type: 'file', id: 'importjson', accept: '.json,application/json', hidden: true, onchange: async () => {
-      const f = imp.files[0]; if (!f) return;
-      try { replaceProject(await importProject(await f.text()), 'Importer un projet'); d.close(); toast('Projet importé.'); }
-      catch (e) { toast(e.message || 'Ce fichier n\u2019est pas un projet Zik byMdS.'); }
-    } });
     const bak = h('input', { type: 'file', id: 'restorefile', accept: '.zip,application/zip', hidden: true, onchange: () => {
       const f = bak.files[0]; bak.value = ''; if (!f) return;
       d.close(); Zik.backup.restoreFile(f);
     } });
-    body.append(
-      h('section', null, h('h3', { text: 'Projets' }),
-        h('div', { class: 'row' }, btn('Nouveau', { id: 'newproj', onclick: async () => {
-          if (!await confirmBox('Commencer un nouveau projet ? Le projet actuel reste récupérable avec Annuler.', 'Nouveau projet')) return;
-          replaceProject(S.create(), 'Nouveau projet'); d.close();
-        } }), btn('Exporter en .json', { onclick: exportJson }), btn('Importer un .json', { onclick: () => imp.click() }), imp),
-        h('div', { class: 'row' }, pname, btn('Enregistrer sous', { id: 'dosave', onclick: saveAs })), list),
-      Zik.backup && h('section', { id: 'backup' }, h('h3', { text: 'Sauvegarde complète' }),
-        h('div', { class: 'row' }, btn('Tout sauvegarder', { id: 'backupall', onclick: () => { d.close(); Zik.backup.saveAll(); } }),
-          btn('Tout restaurer', { id: 'restoreall', onclick: () => bak.click() }), bak),
-        h('p', { class: 'lbl', text: 'Un fichier .zip avec vos projets, vos sons, vos kits et vos réglages, pour les retrouver sur un autre ordinateur. Restaurer ajoute sans rien écraser.' })),
-      Zik.midi && Zik.midi.panel(() => d.close()),
-      h('section', { id: 'appearance' }, h('h3', { text: 'Apparence' }), h('div', { class: 'row' }, h('label', { class: 'lbl', for: 'theme', text: 'Clair ou sombre' }), theme),
-        h('span', { class: 'lbl', text: 'Couleurs' }), skins),
-      Zik.perf && Zik.perf.panel(),
-      h('section', null, h('h3', { text: 'Audio' }), h('p', { text: latency }),
-        h('div', { class: 'row' }, btn('Relancer l\u2019audio', { onclick: () => { d.close(); resetAudio(); } }), btn('Aide et raccourcis', { onclick: () => { d.close(); helpPanel(); } }))),
-      ...creditSections());
-    fill();
-  });
-}
-function remarkPanel() {
-  dialog('Une remarque ?', body => {
-    const area = h('textarea', { class: 'field', id: 'remarktext', 'aria-label': 'Votre remarque', placeholder: 'Ce qui vous gêne, ce qui manque, ce qui sonne mal' });
-    const out = h('textarea', { class: 'field', readonly: true, hidden: true, 'aria-label': 'Texte à copier' });
-    const msg = h('p', { class: 'lbl', role: 'status' });
-    const summary = () => {
-      const p = P(), st = G.STYLES.find(s => s.id === p.style), tab = tabs.find(t => t.id === ui.tab);
-      return 'Zik byMdS : onglet ' + (tab ? tab.name : ui.tab) + ', style ' + (st ? st.name : p.style) + ', kit ' + kitName(p.kit) + ', tempo ' + p.bpm +
-        ', fenêtre ' + innerWidth + ' x ' + innerHeight + ', navigateur ' + navigator.userAgent;
+    const pages = {
+      sauvegarde: [
+        Zik.backup && h('section', { id: 'backup' }, h('h3', { text: 'Sauvegarde complète' }),
+          h('div', { class: 'row' }, btn('Tout sauvegarder', { id: 'backupall', onclick: () => { d.close(); Zik.backup.saveAll(); } }),
+            btn('Tout restaurer', { id: 'restoreall', onclick: () => bak.click() }), bak),
+          h('p', { class: 'lbl', text: 'Un fichier .zip avec vos projets, vos sons, vos kits et vos réglages, pour les retrouver sur un autre ordinateur. Restaurer ajoute sans rien écraser.' })),
+        h('section', null, h('h3', { text: 'Morceaux' }),
+          h('p', { class: 'lbl', text: 'Nouveau, ouvrir, supprimer, enregistrer : par le nom du morceau, ' + (Zik.phone && Zik.phone() ? 'dans le menu.' : 'en haut.') }))],
+      son: [
+        h('section', null, h('h3', { text: 'Audio' }), h('p', { text: latency }),
+          h('div', { class: 'row' }, btn('Relancer l\u2019audio', { onclick: () => { d.close(); resetAudio(); } }))),
+        Zik.perf && Zik.perf.panel(),
+        Zik.midi && Zik.midi.panel(() => d.close())],
+      apparence: [
+        h('section', { id: 'appearance' }, h('h3', { text: 'Couleurs' }), h('div', { class: 'row' }, h('label', { class: 'lbl', for: 'theme', text: 'Clair ou sombre' }), theme), skins),
+        framesEditor()],
+      apropos: [
+        h('section', null, h('h3', { text: 'Aide' }), h('div', { class: 'row' }, btn('Aide et raccourcis', { onclick: () => { d.close(); helpPanel(); } }))),
+        ...creditSections()]
     };
-    body.append(h('p', { text: 'Rien n\u2019est envoyé automatiquement. Le bouton copie votre texte, à coller ensuite dans la conversation.' }), area,
-      h('div', { class: 'row' }, btn('Copier', { class: 'btn on', id: 'copyremark', onclick: async () => {
-        const text = area.value.trim() + '\n\n' + summary();
-        try { await navigator.clipboard.writeText(text); msg.textContent = 'Copié. Collez-le dans la conversation.'; }
-        catch (e) {
-          out.hidden = false; out.value = text; out.select();
-          let ok = false;
-          try { ok = document.execCommand('copy'); } catch (err) { /* copie manuelle */ }
-          msg.textContent = ok ? 'Copié. Collez-le dans la conversation.' : 'Copie automatique refusée : le texte est sélectionné, copiez-le à la main.';
-        }
-      } })), msg, out);
+    const bar = h('div', { class: 'set-tabs', role: 'tablist', 'aria-label': 'Rubriques des réglages' });
+    const show = id => {
+      for (const [k] of SETTABS) {
+        const t = bar.querySelector('#set-tab-' + k);
+        t.setAttribute('aria-selected', String(k === id));
+        t.tabIndex = k === id ? 0 : -1;
+        body.querySelector('#set-' + k).hidden = k !== id;
+      }
+      store.set('zik.reglages', id);
+    };
+    for (const [id, name] of SETTABS) bar.append(btn(name, { class: 'set-tab', role: 'tab', id: 'set-tab-' + id, 'aria-controls': 'set-' + id, onclick: () => show(id) }));
+    bar.addEventListener('keydown', e => {
+      const n = SETTABS.length, i = SETTABS.findIndex(t => 'set-tab-' + t[0] === e.target.id);
+      const to = { ArrowRight: i + 1, ArrowLeft: i - 1 + n, Home: 0, End: n - 1 }[e.key];
+      if (i < 0 || to === undefined) return;
+      e.preventDefault();
+      const id = SETTABS[to % n][0];
+      show(id); bar.querySelector('#set-tab-' + id).focus();
+    });
+    body.append(bar, ...SETTABS.map(([id]) => h('div', { class: 'set-page', role: 'tabpanel', id: 'set-' + id, 'aria-labelledby': 'set-tab-' + id }, pages[id].filter(Boolean))));
+    const last = store.get('zik.reglages');
+    show(SETTABS.some(t => t[0] === last) ? last : 'sauvegarde');
   });
 }
 /* ---------- Aide ---------- */
@@ -2462,22 +3550,33 @@ const firstSteps = () => [
   h('p', null, h('strong', { text: 'Pour commencer : ' }), Zik.phone && Zik.phone() ? 'choisissez Style pour obtenir une boucle, puis appuyez sur le bouton de lecture en bas à droite. Dans Batterie, touchez les cases pour ajouter ou enlever des coups.' : 'appuyez sur Lecture (ou Espace), puis cliquez les cases de la grille pour ajouter ou enlever des coups.'),
   h('p', null, h('strong', { text: 'Motif' }), ' : une boucle de 1, 2 ou 4 mesures (A à P). ', h('strong', { text: 'Morceau' }), ' : les motifs mis bout à bout.'),
   h('p', null, h('strong', { text: 'Swing' }), ' : retarde un coup sur deux, pour balancer. ', h('strong', { text: 'Bloquer' }), ' : garde une partie telle quelle quand vous relancez.'),
-  h('p', null, h('strong', { text: 'Partager' }), ' : un lien qui contient le morceau ; son contenu ne passe pas par le serveur.')
+  h('p', null, h('strong', { text: 'Créer' }), ' (barre Motif, à côté du style) : réécrit le motif affiché (parties non bloquées), sans toucher au tempo, à la tonalité, aux sons ni au morceau ; sur un projet neuf ou vide, installe le style en entier. ', h('strong', { text: 'Nouveau morceau dans ce style' }), ' (▾) : remplace tout, après avoir rangé votre travail dans les projets.'),
+  h('p', null, h('strong', { text: 'Bloquer' }), ' et ', h('strong', { text: 'Relancer' }), ' : au-dessus de la batterie pour le kick et les autres percussions, dans les notes pour la basse, les accords et la mélodie. ', h('strong', { text: 'Kit' }), ' : au-dessus de la batterie.'),
+  h('p', null, h('strong', { text: 'Longueur' }), ' : la durée du motif. ', h('strong', { text: 'Voir' }), ' : les mesures affichées dans la grille. ', h('strong', { text: 'Écouter' }), ', en haut : le motif affiché ou le morceau entier.'),
+  h('p', null, Zik.touch() ? 'En touchant le ' : 'Un clic sur le ', h('strong', { text: 'nom du morceau' }), Zik.phone && Zik.phone() ? ' (dans le menu) : nouveau,' : ' : nouveau, ouvrir, enregistrer, renommer. Votre travail est gardé automatiquement dans ce navigateur. ', h('strong', { text: 'Enregistrer sur l\u2019ordinateur' }), Zik.phone && Zik.phone() ? ' : télécharge un fichier avec vos sons, à rouvrir par Ouvrir.' : ' : un fichier avec vos sons, où vous voulez (Ctrl+S le réécrit) ; Ouvrir le relit.'),
+  h('p', null, h('strong', { text: 'Enregistrer' }), ' (le rond rouge, à gauche des motifs A, B, C, D) : quatre temps de décompte avec le métronome, puis tout ce que vous jouez s\u2019écrit dans le motif, chacun dans sa partie : piano ' + (Zik.touch() ? 'à l\u2019écran' : 'à l\u2019écran, clavier de l\u2019ordinateur') + ', clavier MIDI, pads et noms des voix. Vous pouvez changer de piste ou passer de la batterie aux notes sans arrêter. La prise s\u2019arrête à la fin du motif, ou continue avec ', h('strong', { text: 'En boucle' }), ' (coché d\u2019avance depuis la batterie) jusqu\u2019au carré ou Stop, puis se rejoue. Choisissez alors le calage (au départ : double croche pour la batterie, croche pour les notes), au besoin ', h('strong', { text: 'Rester dans la gamme' }), ', puis ', h('strong', { text: 'Garder' }), ', ', h('strong', { text: 'Refaire' }), ' ou ', h('strong', { text: 'Annuler' }), '. Changer de motif, de morceau ou d\u2019onglet garde la prise ; le bouton Annuler d\u2019en haut la retire.'),
+  h('p', null, h('strong', { text: 'Export' }), Zik.phone && Zik.phone() ? ' : dans le menu. WAV, MP3, MIDI, fichier du morceau, pistes séparées ou lien.' : ' : en haut. WAV, MP3, MIDI, fichier du morceau, pistes séparées ou lien.'),
+  h('p', null, h('strong', { text: 'Partager' }), ' : un lien qui contient le morceau ; son contenu ne passe pas par le serveur.'),
+  !(Zik.phone && Zik.phone()) && h('p', null, h('strong', { text: 'Groovebox' }), ' : ' + (Zik.touch() ? 'touchez' : 'cliquez') + ' son onglet, à gauche, pour n\u2019afficher que le rythme, la mélodie, l\u2019arrangement ou le mixage. Dans la frise, ' + (Zik.touch() ? 'toucher deux fois' : 'un double-clic sur') + ' un bloc ouvre son motif dans Rythme.')
 ];
 const SHORTCUTS = [
   ['Partout', [
-    ['Espace', 'lecture ou arrêt'], ['Ctrl ou Cmd + Z', 'annuler'], ['Ctrl ou Cmd + Maj + Z, ou + Y', 'rétablir'], ['?', 'afficher cette aide'], ['Échap', 'fermer la fenêtre'],
+    ['Espace', 'lecture ou arrêt'], ['Ctrl ou Cmd + S', 'enregistrer sur l\u2019ordinateur (avec Maj : dans un autre fichier)'], ['Ctrl ou Cmd + Z', 'annuler'], ['Ctrl ou Cmd + Maj + Z, ou + Y', 'rétablir'], ['?', 'afficher cette aide'], ['Échap', 'fermer la fenêtre'],
     ['Flèches, Début, Fin, Page haut et bas', 'tourner le bouton rond sélectionné']
   ]],
   ['Groovebox', [
-    ['Flèches', 'se déplacer dans la grille'], ['Entrée', 'allumer ou éteindre le pas'], ['1 à 9, 0', 'force du coup survolé ou sélectionné, 0 l\u2019efface'],
+    ['Flèches', 'se déplacer dans la grille'], ['Entrée', 'allumer ou éteindre le pas'],
+    ['Maj + clic, Maj + glisser, Maj + flèches', 'sélectionner un bloc de cases de la batterie'], ['Suppr', 'vider les cases sélectionnées'],
+    ['Ctrl ou Cmd + C, X, V', 'copier, couper, coller les cases'], ['Échap', 'désélectionner'], ['Ctrl + molette sur la grille', 'afficher 1, 2 ou 4 mesures'], ['Ctrl + molette sur la frise', 'zoomer le morceau'], ['1 à 9, 0', 'force du coup survolé ou sélectionné, 0 l\u2019efface'],
     ['P, R, C', 'sur un coup : probabilité, répétition, condition'], ['P, C', 'sur une note : probabilité, condition (hors mode clavier)'],
     ['1 à 9', 'sur la ligne des tranches : choisir la tranche'], ['Suppr, double-clic, clic droit', 'effacer la note'],
-    ['Mode clavier : rangées Q et Z', 'jouer la piste choisie'], ['Mode clavier : W et X', 'octave plus bas, plus haut']
+    ['Mode clavier : rangées Q et Z', 'jouer la piste choisie'], ['Mode clavier : W et X', 'octave plus bas, plus haut'],
+    ['V, B, N, virgule (maintenues)', 'En direct : Roll 1/8, Roll 1/16, Réverbe, Délai'],
+    ['Point-virgule, deux-points, !, ù (maintenues)', 'En direct : Sans grave, Arrêt de bande, Hachoir, Écrasé']
   ]],
   ['Frise du morceau', [
     ['Flèches gauche et droite, Début, Fin', 'changer de bloc, avec Maj pour en prendre plusieurs'], ['Alt + flèches gauche et droite', 'déplacer les blocs'],
-    ['Entrée', 'ouvrir le motif du bloc'], ['Ctrl ou Cmd + D', 'répéter les blocs'], ['Inser', 'insérer un bloc'], ['Suppr', 'retirer les blocs'],
+    ['Entrée, double-clic', 'ouvrir le motif du bloc dans la vue Rythme'], ['Ctrl ou Cmd + D', 'répéter les blocs'], ['Inser', 'insérer un bloc'], ['Suppr', 'retirer les blocs'],
     ['Sur les mesures : flèches, Page haut et bas', 'changer de mesure'], ['Sur un point de courbe : flèches, Suppr', 'le déplacer (Maj : plus finement), le retirer']
   ]],
   ['Partition', [
@@ -2494,8 +3593,9 @@ const SHORTCUTS = [
 ];
 function helpPanel() {
   const phone = Zik.phone && Zik.phone();
-  dialog(phone ? 'Aide' : 'Aide et raccourcis clavier', body => {
-    body.append(h('section', { id: 'helpsteps' }, h('h3', { text: 'Premiers pas' }), firstSteps()));
+  dialog(phone ? 'Aide' : 'Aide et raccourcis clavier', (body, d) => {
+    body.append(h('section', { id: 'helpsteps' }, h('h3', { text: 'Premiers pas' }), firstSteps(),
+      Zik.pages && h('p', null, btn('Une remarque, un bug ?', { class: 'link', id: 'helpcontact', onclick: () => { d.close(); Zik.pages.contact(); } }))));
     if (!phone) body.append(h('section', { id: 'helpkeys' }, h('h3', { text: 'Raccourcis clavier' }),
       SHORTCUTS.map(([title, list, cls]) => h('div', { class: cls }, h('h4', { text: title }), h('ul', { class: 'list' },
         list.map(([k, v]) => h('li', null, h('strong', { text: k }), h('span', { text: v }))))))));
@@ -2516,9 +3616,9 @@ function showIntro() {
 /* Deux onglets ont divergé : rien n'est écrasé tant que l'on n'a pas choisi. */
 function conflictBanner() {
   if (!S.conflict) return;
-  const run = fn => { try { fn(); } catch (e) { toast((e && e.message) || 'Enregistrement impossible : exportez le projet en .json.'); } };
+  const run = fn => { try { fn(); } catch (e) { toast((e && e.message) || 'Enregistrement impossible : enregistrez le morceau sur l\u2019ordinateur (Ctrl+S).'); } };
   const bar = h('div', { class: 'banner', id: 'conflict', role: 'alert', hidden: true },
-    h('p', { text: 'Ce morceau a changé dans un autre onglet. Rien n\u2019est écrasé : choisissez la version à garder. L\u2019autre sera rangée dans Réglages, Projets.' }),
+    h('p', { text: 'Ce morceau a changé dans un autre onglet. Rien n\u2019est écrasé : choisissez la version à garder. L\u2019autre sera rangée avec vos morceaux (nom du morceau, Ouvrir).' }),
     btn('Charger l\u2019autre version', { id: 'loadother', onclick: () => run(() => {
       const r = S.conflict.loadOther();
       replaceProject(r.project, 'Charger l\u2019autre version');
@@ -2535,13 +3635,15 @@ function conflictBanner() {
 /* ---------- Branchements ---------- */
 NOTES.forEach((n, i) => $('#root').append(opt(i, n)));
 for (const k in S.SCALES || SCALE_FR) $('#scale').append(opt(k, SCALE_FR[k] || k));
-$('#metro').addEventListener('click', () => setMetro({ on: !metro.on }));
+$('#metro').addEventListener('click', () => {
+  if (prise && prise.click) { prise.click = false; applyMetro(); return; }   // coupé pour cette prise seulement
+  setMetro({ on: !metro.on });
+});
 const metroBox = show => { $('#metrobox').hidden = !show; $('#metromore').setAttribute('aria-expanded', String(show)); };
 $('#metromore').addEventListener('click', () => metroBox($('#metrobox').hidden));
 document.addEventListener('pointerdown', e => { if (!e.target.closest('#metrobox,#metromore')) metroBox(false); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#metrobox').hidden) { metroBox(false); $('#metromore').focus(); } });
 $('#metrovol').addEventListener('input', e => setMetro({ vol: +e.target.value }));
-$('#countin').addEventListener('change', e => setMetro({ countIn: e.target.checked }));
 applyMetro();
 $('#play').addEventListener('click', togglePlay);
 $('#play2').addEventListener('click', togglePlay);
@@ -2578,7 +3680,6 @@ const undo = () => { draft = null; history.undo(); };
 const redo = () => { draft = null; history.redo(); };
 $('#undo').addEventListener('click', undo);
 $('#redo').addEventListener('click', redo);
-$('#remark').addEventListener('click', remarkPanel);
 $('#settings').addEventListener('click', settingsPanel);
 $('#help').addEventListener('click', helpPanel);
 $('#advanced').addEventListener('click', toggleAdvanced);
@@ -2613,10 +3714,16 @@ const NAV_KEYS = ['Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Hom
 document.addEventListener('pointerdown', () => document.documentElement.classList.add('souris'), true);
 document.addEventListener('keydown', e => { if (NAV_KEYS.includes(e.key)) document.documentElement.classList.remove('souris'); }, true);
 document.addEventListener('keydown', e => {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey || e.key.toLowerCase() !== 's') return;
+  e.preventDefault();                                   // jamais « Enregistrer la page » du navigateur
+  if (!e.repeat && !document.querySelector('dialog[open]')) saveToDisk({ as: e.shiftKey });
+});
+document.addEventListener('keydown', e => {
   if (e.defaultPrevented || document.querySelector('dialog[open]')) return;
   const mod = e.ctrlKey || e.metaKey, key = e.key.toLowerCase();
   /* dans un champ de nombre, Espace ne s'écrit pas : il lance la lecture */
   if (typing(e.target) && !(e.target.type === 'number' && e.code === 'Space' && !mod)) return;
+  if (ui.tab === 'groovebox' && R.built && boxKey(e)) { e.preventDefault(); return; }
   if (mod) {
     if (key === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo(); }
     else if (key === 'y') { e.preventDefault(); redo(); }
@@ -2626,37 +3733,54 @@ document.addEventListener('keydown', e => {
   if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) togglePlay(); return; }
   if (e.key === '?') { e.preventDefault(); helpPanel(); return; }
   if (ui.tab !== 'groovebox') return;
-  if (ui.kbd) {
+  if (ui.kbd && shownIn('melodie')) {
     if (e.code in KEYMAP) { e.preventDefault(); if (!e.repeat) noteStart(e.code, baseNote() + KEYMAP[e.code]); return; }
     if (e.code === 'KeyZ' || e.code === 'KeyX') { e.preventDefault(); R.shiftOct(e.code === 'KeyZ' ? -1 : 1); return; }
   }
   if ((e.key === 'Delete' || e.key === 'Backspace') && ui.sel && ui.zone === 'melo') { e.preventDefault(); deleteSelected(false); return; }
   /* le reste (flèches, lettres, chiffres) appartient à la liste qui a le focus */
   if (e.target.tagName === 'SELECT') return;
+  /* En direct : seulement si le bouton est à l'écran (vue, cadre masqué ou réduit) */
+  const hb = holds.get(e.code);
+  if (hb && shownIn('mixage') && hb.getClientRects().length) { e.preventDefault(); if (!e.repeat) hb.start('key'); return; }
   if (cellKey(e)) e.preventDefault();
 });
 /* Espace ne doit pas en plus « cliquer » le bouton qui a le focus. */
 document.addEventListener('keyup', e => {
   if (e.code === 'Space' && !typing(e.target) && !document.querySelector('dialog[open]')) e.preventDefault();
   noteEnd(e.code);
+  const hb = holds.get(e.code);
+  if (hb) hb.end('key');
 });
 /* la fenêtre perd le focus : les touches de l'ordinateur ne reviendront pas, le clavier MIDI oui */
 window.addEventListener('blur', () => { for (const id of Array.from(held.keys())) if (!String(id).startsWith('midi:')) noteEnd(id); });
+/* aucun effet maintenu ne reste coincé : fenêtre quittée, onglet caché, touche Cmd (les relâchements se perdent) */
+window.addEventListener('blur', releaseHolds);
+document.addEventListener('visibilitychange', () => { if (document.hidden) releaseHolds(); });
+document.addEventListener('keydown', e => { if (e.key === 'Meta') releaseHolds(); });
 
+buildNameMenu();
+$('#export').addEventListener('click', () => exportDialog());
 if (Zik.share) $('#share').addEventListener('click', () => Zik.share.open());
 
-history.on(() => {
+history.on((p, info) => {
   draft = null;
   checkTrack();
+  if (link && REPLACES.includes(info.label.replace(/ \d+$/, ''))) setLink(null);     // un autre morceau : ne plus réécrire ce fichier
+  else if (link) paintFile();
   ui.slot = Math.min(ui.slot, P().patterns.length - 1);      // annuler peut retirer un motif
   push(P());
   render();
 });
 if (Zik.library && Zik.library.on) Zik.library.on(() => refreshSounds());
 let small = matchMedia('(max-width:759px)');
-small.addEventListener('change', () => { if (R.built) { renderRoll(true); renderKeyboard(true); paintHead(); } });
-const top = $('#top');
-if (window.ResizeObserver) new ResizeObserver(() => document.documentElement.style.setProperty('--toph', top.offsetHeight + 'px')).observe(top);
+small.addEventListener('change', () => { if (R.built) { render(); renderRoll(true); renderKeyboard(true); paintHead(); } });
+const top = $('#top'), list = $('#tablist');
+/* « Importer » et « Partager » restent collés sous les onglets, sous-liste comprise */
+if (window.ResizeObserver) {
+  new ResizeObserver(() => document.documentElement.style.setProperty('--toph', top.offsetHeight + 'px')).observe(top);
+  new ResizeObserver(() => document.documentElement.style.setProperty('--tabsh', list.offsetHeight + 'px')).observe(list);
+}
 
 ui.slot = clamp(ui.slot | 0, 0, P().patterns.length - 1);
 checkTrack();
@@ -2673,7 +3797,7 @@ Zik.app = Object.assign(app, { ui, play, stop, setSlot, render, countIn: wantsCo
 
 /* en dernier : un lien reçu s'ouvre une fois l'interface prête */
 if (Zik.share) Zik.share.init({
-  h, btn, dialog, toast, confirm: confirmBox, current: () => P(), exportFile: exportJson,
+  h, btn, dialog, toast, confirm: confirmBox, current: () => P(), exportFile: () => saveToDisk({ as: true }),
   closeDialogs: () => $$('dialog[open]').forEach(d => d.close()),
   load(p) {
     if (Zik.strudel) Zik.strudel.stop();             // le code Strudel d'avant ne continue pas sur le morceau reçu

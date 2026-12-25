@@ -5,6 +5,9 @@
   /* écran tactile et étroit (ou bas, téléphone couché) : une fenêtre d'ordinateur réduite garde sa mise en page */
   const mq = window.matchMedia('(pointer:coarse) and (max-width:759px), (pointer:coarse) and (max-height:500px)');
   Zik.phone = () => mq.matches;
+  /* au doigt (téléphone ou tablette) : les textes ne parlent ni de clavier ni de souris */
+  const coarse = window.matchMedia('(pointer:coarse)');
+  Zik.touch = () => coarse.matches;
 
   const $ = s => document.querySelector(s);
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
@@ -25,6 +28,7 @@
     if (menuBtn) menuBtn.setAttribute('aria-expanded', String(!!on));
     if (menu) menu.hidden = !on;
   }
+  const closeMenu = () => openMenu(false);
   function buildMenu() {
     menu = el('div', 'm-menu'); menu.id = 'mmenu'; menu.hidden = true;
     menuBtn = button('Menu', 'btn m-menubtn', () => openMenu(menu.hidden));
@@ -44,6 +48,7 @@
     move($('#swing').closest('.top-g'), menu);
     move($('#root').closest('.top-g'), menu);
     move($('.top-end'), menu);
+    $('#export').addEventListener('click', closeMenu);
     move($('#importbtn'), menu);
     move($('#share'), menu);
     move($('.tabs .foot'), menu);
@@ -87,7 +92,13 @@
     const view = $('#view-groovebox'), drums = $('#drums');
     if (!root.classList.contains('phone') || !view || !drums || view.querySelector('.m-nav')) return;
     const mark = (node, list) => { if (node) node.dataset.msec = list; };
-    mark(view.querySelector('.gen'), 'style');
+    /* le style et les parties, répartis sur ordinateur, forment ici l'écran « Style » */
+    const gen = el('section', 'panel row gen m-only'); gen.setAttribute('aria-label', 'Style');
+    gen.append(el('h2', '', 'Style'));
+    view.prepend(gen);
+    move($('#stylebox'), gen);
+    view.querySelectorAll('.part').forEach(p => move(p, gen));
+    mark(gen, 'style');
     mark(view.querySelector('[aria-label="Motifs"]'), 'drums notes song');
     mark(view.querySelector('.arr'), 'song');
     mark(drums, 'drums');
@@ -131,7 +142,7 @@
     if (mq.addEventListener) mq.addEventListener('change', change);
     $('#tablist').addEventListener('click', () => { openMenu(false); setTimeout(() => { if (mq.matches) sections(); }, 0); });
     document.addEventListener('pointerdown', e => { if (menu && !menu.hidden && !e.target.closest('#mmenu,#menubtn,dialog')) openMenu(false); });
-    document.addEventListener('click', e => { if (e.target.closest('#help,#remark,#settings,#importbtn,#share,#mmenu .link')) openMenu(false); });
+    document.addEventListener('click', e => { if (e.target.closest('#help,#settings,#importbtn,#share,#mmenu .link')) openMenu(false); });
     document.addEventListener('keydown', e => { if (e.key === 'Escape') openMenu(false); });
   });
 })();

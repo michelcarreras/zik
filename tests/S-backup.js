@@ -58,8 +58,9 @@ fs.mkdirSync(SHOTS, { recursive: true });
     const kit = await Zik.banks.createKit('Kit maison', new Map([[kitSound, 'snare']]), 'neuf');
     const p = structuredClone(Zik.app.history.get());
     p.voices.kick.sample = 'user:' + kickId; p.kit = kit.id; p.bpm = 101;
-    Zik.state.saveAs('Premier', p);
-    Zik.state.saveAs('Second', Object.assign(structuredClone(p), { bpm: 102 }));
+    /* dates distinctes : l'ordre de restauration (le plus récent d'abord) ne dépend pas de la milliseconde */
+    Zik.state.saveAs('Premier', p, Date.now() - 2000);
+    Zik.state.saveAs('Second', Object.assign(structuredClone(p), { bpm: 102 }), Date.now() - 1000);
     Zik.app.history.commit('essai', d => { d.name = 'En chantier'; d.bpm = 133; d.voices.kick.sample = 'user:' + kickId; d.kit = kit.id; });
     for (const [k, v] of Object.entries({ 'zik.theme': 'dark', 'zik.skin': 'sable', 'zik.synthview': 'cables', 'zik.miditarget': 'drums', 'zik.avance': '1', 'zik.mididevices': '[{"k":"ab12","id":"in-0","name":"Clavier","maker":"","target":"bass"}]' })) localStorage.setItem(k, v);
     localStorage.setItem('zik.metro', JSON.stringify({ on: true, vol: 0.25, countIn: true }));
@@ -210,10 +211,10 @@ fs.mkdirSync(SHOTS, { recursive: true });
   const head = await N.evaluate(() => {
     const top = document.getElementById('top'), b = document.querySelector('.brand');
     const mids = [...top.children].map(c => { const r = c.getBoundingClientRect(); return r.top + r.height / 2; });
-    return { title: document.title, brand: b.textContent, lines: Math.max(...mids) - Math.min(...mids), h: top.offsetHeight, over: document.documentElement.scrollWidth - innerWidth, sign: !!document.querySelector('.sign') };
+    return { title: document.title, brand: b.textContent, lines: Math.max(...mids) - Math.min(...mids), h: top.offsetHeight, over: document.documentElement.scrollWidth - innerWidth, sign: !document.querySelector('.foot .sign') };
   });
   await N.screenshot({ path: path.join(SHOTS, 'entete.png') });
-  ok(head.title === 'Zik byMdS' && head.brand === 'Zik byMdS' && head.sign, 'nom du site : titre, en-tête et signature en bas à gauche');
+  ok(head.title === 'Zik byMdS' && head.brand === 'Zik byMdS' && head.sign, 'nom du site : titre et en-tête, pas de second byMdS en bas');
   ok(head.lines < 6 && head.over <= 0, 'en-tête sur une ligne à 1280 px : ' + JSON.stringify(head));
   await settings(N);
   await N.screenshot({ path: path.join(SHOTS, 'reglages.png') });

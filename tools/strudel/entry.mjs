@@ -4,7 +4,7 @@ import * as pattern from '@strudel/pattern';
 import * as controls from '@strudel/core/controls.mjs';
 import * as mini from '@strudel/mini';
 import * as tonal from '@strudel/tonal';
-import { superdough, registerSound, soundMap, setSuperdoughAudioController } from 'superdough/superdough.mjs';
+import { superdough, registerSound, soundMap, setSuperdoughAudioController, getAnalyserById } from 'superdough/superdough.mjs';
 import { setAudioContext } from 'superdough/audioContext.mjs';
 import { SuperdoughAudioController } from 'superdough/superdoughoutput.mjs';
 import { registerSynthSounds } from 'superdough/synth.mjs';
@@ -15,5 +15,5 @@ import { parse } from 'acorn';
 
 const sd = { superdough, registerSound, soundMap, setSuperdoughAudioController, setAudioContext, SuperdoughAudioController,
   registerSynthSounds, registerZZFXSounds, setLogger, getADSRValues, getParamADSR, getPitchEnvelope, getVibratoOscillator,
-  onceEnded, releaseAudioNode };
+  onceEnded, releaseAudioNode, getAnalyserById };
 export { pattern, controls, mini, tonal, sd, parse };

@@ -1,4 +1,4 @@
-Zik byMdS pour Windows, étape 5
+Zik byMdS pour Windows, étape 6
 
 1. Deux façons de l'avoir. Zik-byMdS-installer.exe installe le programme pour votre compte, sans
    droits d'administrateur, avec un raccourci et une désinstallation (Paramètres > Applications).
@@ -27,5 +27,9 @@ Zik byMdS pour Windows, étape 5
     accords, avec un son du site ou un VST. Cliquez sur une piste pour voir sa grille et ses réglages.
 12. Effets : à droite, « Ajouter un effet » (égaliseur, compresseur, filtre, saturation, chorus,
     phaser, délai, réverbe, ou votre VST). Ils s'enchaînent dans l'ordre affiché.
-13. Le site ne connaît pas les pistes en plus, les effets ni les VST : « Partager » le signale.
+13. Nouveau dans cette version, comme sur le site : le rond rouge à gauche de A B C D enregistre ce
+    que vous jouez ; les effets « En direct » (Sans grave, Arrêt de bande, Hachoir, Écrasé) et
+    l'enregistrement des gestes dans la frise ; la visualisation (un clic sur le vumètre) ; les vues
+    de la Groovebox ; les Réglages en onglets ; les glissières et les dessins de Strudel.
+14. Le site ne connaît pas les pistes en plus, les effets ni les VST : « Partager » le signale.
     L'onglet Code, la partition et les claviers MIDI ne pilotent que les pistes de départ.

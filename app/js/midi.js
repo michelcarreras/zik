@@ -378,25 +378,48 @@
     for (const p of Array.from(pedals)) if (!alive.has(p.slice(0, p.lastIndexOf(':')))) pedals.delete(p);
     changed();
   }
+  /* Demande sans réponse : au bout de quelques secondes, dire où regarder. */
+  const STALL = {
+    prompt: 'Toujours pas de réponse. Le navigateur attend votre accord : cherchez une icône dans la barre d\u2019adresse, à gauche ou à droite, et autorisez le MIDI.',
+    denied: 'L\u2019accès MIDI est bloqué pour ce site. Autorisez-le de nouveau dans les réglages du site, dans le navigateur, puis réessayez.',
+    granted: 'L\u2019accès est autorisé, mais le système MIDI ne répond pas. Redémarrez le navigateur, rebranchez le clavier, puis réessayez.',
+    other: 'Le navigateur ne répond pas. Regardez si une demande attend dans la barre d\u2019adresse, sinon redémarrez le navigateur, puis réessayez.'
+  };
+  let attempt = 0, stall = null, stallTimer = 0;
+
+  function stalled(n) {
+    const show = text => { if (n === attempt && state === 'waiting') { stall = text; changed(); } };
+    show(STALL.other);
+    try { navigator.permissions.query({ name: 'midi' }).then(p => show(STALL[p.state] || STALL.other), () => {}); } catch (e) { /* non géré : message générique */ }
+  }
+
   /* à appeler seulement depuis un clic */
   function request() {
     if (typeof navigator.requestMIDIAccess !== 'function') { state = 'unsupported'; changed(); return Promise.resolve(false); }
+    const n = ++attempt;
+    clearTimeout(stallTimer); stall = null;
     state = 'waiting'; changed();
+    stallTimer = setTimeout(() => stalled(n), 4000);
     let ask;
     try { ask = navigator.requestMIDIAccess({ sysex: false }); } catch (e) { ask = Promise.reject(e); }
     return Promise.resolve(ask).then(a => {
+      clearTimeout(stallTimer);
       access = a; state = 'ready';
       access.onstatechange = bind;
       bind();
       return true;
-    }, () => { state = 'refused'; changed(); return false; });
+    }, () => {
+      // un refus tardif d'une demande remplacée ne compte plus
+      if (n === attempt && state !== 'ready') { clearTimeout(stallTimer); state = 'refused'; changed(); }
+      return false;
+    });
   }
 
   function statusText() {
     if (state === 'idle' && typeof navigator.requestMIDIAccess !== 'function') return UNSUPPORTED;
     if (state === 'unsupported') return UNSUPPORTED;
     if (state === 'refused') return REFUSED;
-    if (state === 'waiting') return 'Le navigateur demande votre accord.';
+    if (state === 'waiting') return stall || 'Le navigateur demande votre accord.';
     if (state === 'ready') {
       const n = inputs().length;
       return n ? (n > 1 ? n + ' entrées branchées. Jouez.' : 'Une entrée branchée. Jouez.') : 'Accès autorisé, aucun clavier détecté. Branchez-en un : il sera reconnu tout seul.';
@@ -461,7 +484,7 @@
       section.replaceChildren(...[
         el('h3', { text: 'Clavier MIDI' }),
         el('p', { id: 'midistatus', role: 'status', text: statusText() }),
-        can ? el('div', { class: 'row' }, el('button', { type: 'button', class: 'btn on', id: 'midiallow', text: 'Autoriser le clavier MIDI', onclick: () => request() })) : null,
+        can ? el('div', { class: 'row' }, el('button', { type: 'button', class: 'btn on', id: 'midiallow', text: state === 'waiting' && stall ? 'Réessayer' : 'Autoriser le clavier MIDI', onclick: () => request() })) : null,
         state === 'ready' && inputs().length ? el('ul', { class: 'list', id: 'midiinputs' }, ...rows) : null,
         state === 'ready' ? el('div', { class: 'row' }, el('label', { class: 'lbl', for: 'miditarget', text: 'Un nouveau clavier joue' }), select) : null,
         state === 'ready' ? el('div', { class: 'row' }, el('button', { type: 'button', class: 'btn', id: 'midilearn', text: 'Associer un bouton', onclick: () => { close(); learn(); } })) : null,

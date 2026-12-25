@@ -12,7 +12,7 @@ Un studio de création musicale dans le navigateur, surtout pour l'électro, mai
 - **Synthé** : fabriquer un son, au choix sur une façade à potentiomètres, en tirant des courbes, en enchaînant des
   effets, en mélangeant quatre sons dans un carré ou en branchant des câbles.
 - **Code** : écrire la musique en petites lignes, au choix dans le langage de Zik ou en [Strudel](https://strudel.cc/learn),
-  joué avec les sons du site, au même tempo que la groovebox et repris dans l'export WAV.
+  joué avec les sons du site, au même tempo que la groovebox et repris dans les exports WAV et MP3.
 
 Sur chaque pas : une chance de jouer, un roulement, « une fois sur ». Un clavier MIDI peut jouer le site
 (Réglages ; Chrome, Edge ou Firefox, pas Safari) ; avec deux claviers branchés, chacun peut jouer sa piste.
@@ -24,17 +24,19 @@ désactiver. « à confirmer » : les valeurs ne viennent pas du fabricant (sour
 « Qualité du son » (Réglages) : Automatique, Léger ou Complet. Léger saccade moins sur un téléphone ou un ordinateur modeste
 (aigus un peu moins ouverts, réverbe plus courte, son moins large) ; les exports restent en pleine qualité.
 
+Un morceau s’enregistre aussi sur l’ordinateur, dans un fichier `.zik.json` qui emporte ses sons et kits (menu du nom du morceau, ou Ctrl+S) et se rouvre par « Ouvrir… » ou en le glissant sur la page.
+
 Dans Réglages, « Tout sauvegarder » réunit projets, travail en cours, sons, kits et réglages dans un .zip ; « Tout restaurer » les ajoute sur un autre
 ordinateur sans rien écraser (les réglages, eux, sont remplacés).
 
 L'interrupteur « Avancé », en haut à droite, ajoute l'onglet Code et les câbles du synthé.
 
-Export en WAV, MIDI, SVG et MusicXML. « Boucle exacte » donne un WAV de motif à la mesure près, prêt à boucler ;
+Export en WAV, MP3 (stéréo, 44,1 kHz, 128, 192 ou 320 kbit/s, avec le titre du morceau), MIDI, SVG et MusicXML. « Boucle exacte » donne un WAV de motif à la mesure près, prêt à boucler ;
 « Pistes séparées » donne un .zip avec un WAV par piste (sans compresseur ni limiteur généraux ; Strudel n'y est pas).
 
 ## Partager un morceau
 
-Le bouton « Partager » crée un lien qui contient tout le morceau, compressé après le signe # : rien n'est envoyé ni gardé sur le serveur. Les sons personnels n'y tiennent pas (envoyer alors le fichier du projet), et le code Strudel reçu n'est jamais lancé sans la personne.
+Le bouton « Partager » crée un lien qui contient tout le morceau, compressé après le signe # : rien n'est envoyé ni gardé sur le serveur. Les sons personnels n'y tiennent pas (envoyer alors le fichier du morceau), et le code Strudel reçu n'est jamais lancé sans la personne.
 
 ## Lancer le site
 
@@ -71,6 +73,9 @@ Le code est sous licence AGPL 3.0 (voir `LICENSE`).
 | Kits Huit, Neuf, Acier, Velours, Trap et réverbérations | Fabriqués pour Zik byMdS (`tools/render_electronic.py`) | AGPL 3.0 |
 | Langage Strudel et moteur de son superdough (`app/vendor/strudel/`) | [Strudel](https://codeberg.org/uzu/strudel), contributeurs de Strudel | AGPL 3.0 ou ultérieure |
 | Embarqués avec Strudel | acorn, @tonaljs/tonal, fraction.js, nanostores ; chord-voicings | MIT ; ISC |
+| Éditeur de l'onglet Code, côté Strudel (`app/vendor/codemirror/`, voir `tools/build-codemirror.md`) | [CodeMirror](https://codemirror.net) 6, Marijn Haverbeke et contributeurs | MIT (`app/vendor/codemirror/LICENSE.txt`) |
+| Encodeur MP3 (`app/vendor/lamejs/`, produit par `tools/build_lame.py`) | [@breezystack/lamejs](https://github.com/shijinyu/lamejs) 1.2.7, version entretenue de lamejs, portage de [LAME](https://lame.sourceforge.net) | LGPL 3.0 (`app/vendor/lamejs/LICENSE.txt`) |
+| Visualisation (`app/vendor/butterchurn/`, produit par `tools/build_visu.py`) | [Butterchurn](https://github.com/jberg/butterchurn) 2.6.7 (MilkDrop pour le navigateur) et des visuels de [butterchurn-presets](https://github.com/jberg/butterchurn-presets) 2.4.7 | MIT (`app/vendor/butterchurn/LICENSE.txt`). Les visuels sont des réglages MilkDrop partagés par leurs auteurs, sans licence individuelle. |
 | Gravure musicale | [VexFlow](https://github.com/0xfe/vexflow), police Bravura | MIT, SIL OFL |
 | Polices de l'interface (`app/fonts/`) | [Inter](https://github.com/rsms/inter) et [Inter Tight](https://github.com/rsms/inter-tight), The Inter Project Authors, fichiers des paquets @fontsource | SIL OFL 1.1 (`app/fonts/LICENSE.txt`) |
 

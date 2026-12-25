@@ -71,6 +71,8 @@ haut.after(console_);
 const generateur = vue.querySelector('.panel.gen');
 if (generateur) console_.after(generateur);
 ancienne.hidden = true;
+/* ordre et masquage des cadres (Réglages, Apparence) : la grille et les notes partagent un bloc */
+app.cadres({ batterie: haut, notes: haut, console: console_ });
 
 function choisir(id) {
   choisie = id; ajoutEffet = false;
@@ -316,6 +318,12 @@ function dessiner() {
 }
 
 app.history.on(() => { brouillon = null; dessiner(); });
+/* vues Rythme et Mélodie : la grille montrée est celle de la piste choisie */
+new MutationObserver(() => {
+  const v = vue.dataset.gv;
+  if (v === 'rythme' && choisie !== 'drums') choisir('drums');
+  else if (v === 'melodie' && !estMelodie(choisie)) choisir(app.ui.track);
+}).observe(vue, { attributes: true, attributeFilter: ['data-gv'] });
 /* les noms des kits et des instruments arrivent après le premier dessin ; les VST aussi changent l'écran */
 setTimeout(dessiner, 600);
 if (app.engine) app.engine.loadManifest().then((m) => { manifeste = m; dessiner(); });

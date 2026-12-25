@@ -87,6 +87,156 @@ impl Hp {
     }
 }
 
+/// Effets maintenus « En direct » (port de la classe Jeu de worklets.js) : Sans grave, Arrêt de bande,
+/// Hachoir, Écrasé, à l'entrée du maître. Au repos rien n'est calculé et le son passe sans être touché.
+const LOWCUT: f64 = 220.0;
+const CRUSH_RATE: f64 = 7500.0;
+const CRUSH_STEPS: f64 = 24.0;
+
+/// Les paramètres fx* de zik-master pour un bloc (une valeur par bloc ou par échantillon).
+pub struct Gestes<'a> {
+    pub low: &'a [f32],
+    pub stop: &'a [f32],
+    pub chop: &'a [f32],
+    pub crush: &'a [f32],
+    /// durée de l'arrêt de bande, période et phase du hachoir, en secondes
+    pub stop_dur: f64,
+    pub chop_per: f64,
+    pub chop_off: f64,
+    /// numéro du premier échantillon du bloc depuis le début du contexte
+    pub trame: u64,
+}
+
+/// vers 0 ou 1 en `temps` secondes
+fn vers(v: f64, haut: bool, temps: f64, sr: f64) -> f64 {
+    let pas = 1.0 / (temps * sr);
+    if haut { (v + pas).min(1.0) } else { (v - pas).max(0.0) }
+}
+
+struct Jeu {
+    sr: f64,
+    masque: usize,
+    tl: Vec<f32>,
+    tr: Vec<f32>,
+    low: f64,
+    chop: f64,
+    crush: f64,
+    stop: f64,
+    bande: bool,
+    // écrasé
+    ph: f64, ms_d: f64, ms_w: f64, cg: f64, cg_t: f64, cn: u32, hl: f64, hr: f64,
+    passe_haut: Option<[Hp; 4]>,
+    // arrêt de bande
+    w: usize, rd: f64, x: f64, longueur: f64,
+}
+
+impl Jeu {
+    fn nouveau(sr: f64) -> Jeu {
+        let mut taille = 1usize;
+        while (taille as f64) < sr * 0.75 {
+            taille <<= 1;
+        }
+        Jeu {
+            sr, masque: taille - 1, tl: vec![0.0; taille], tr: vec![0.0; taille], low: 0.0, chop: 0.0, crush: 0.0, stop: 0.0, bande: false,
+            ph: 0.0, ms_d: 0.0, ms_w: 0.0, cg: 1.0, cg_t: 1.0, cn: 0, hl: 0.0, hr: 0.0, passe_haut: None, w: 0, rd: 0.0, x: 0.0, longueur: 1.0,
+        }
+    }
+
+    /// vrai s'il y a quelque chose à faire dans ce bloc
+    fn utile(&self, p: &Gestes) -> bool {
+        self.low > 0.0 || self.chop > 0.0 || self.crush > 0.0 || self.bande
+            || [p.low, p.stop, p.chop, p.crush].iter().any(|a| a.first().is_some_and(|x| *x > 0.5) || a.last().is_some_and(|x| *x > 0.5))
+    }
+
+    fn run(&mut self, p: &Gestes, i: usize, mut l: f64, mut r: f64) -> (f64, f64) {
+        let sr = self.sr;
+        let tenu = |a: &[f32]| a.get(if a.len() > 1 { i } else { 0 }).is_some_and(|x| *x > 0.5);
+
+        // Écrasé : échantillonneur-bloqueur et quantification, niveau efficace rendu égal à celui de l'entrée
+        let crush = tenu(p.crush);
+        if crush || self.crush > 0.0 {
+            if self.crush == 0.0 {
+                (self.ph, self.ms_d, self.ms_w, self.cg, self.cg_t, self.cn, self.hl, self.hr) = (1.0, 0.0, 0.0, 1.0, 1.0, 0, 0.0, 0.0);
+            }
+            self.crush = vers(self.crush, crush, 0.008, sr);
+            self.ph += CRUSH_RATE / sr;
+            if self.ph >= 1.0 {
+                self.ph %= 1.0;
+                // comme Math.round : la moitié va vers le haut
+                self.hl = (l * CRUSH_STEPS + 0.5).floor() / CRUSH_STEPS;
+                self.hr = (r * CRUSH_STEPS + 0.5).floor() / CRUSH_STEPS;
+            }
+            let k = 30.0 / sr;
+            self.ms_d += (l * l + r * r - self.ms_d) * k;
+            self.ms_w += (self.hl * self.hl + self.hr * self.hr - self.ms_w) * k;
+            if self.cn & 31 == 0 {
+                self.cg_t = if self.ms_w > 1e-9 { (self.ms_d / self.ms_w).sqrt().clamp(0.6, 1.5) } else { 1.0 };
+            }
+            self.cn = self.cn.wrapping_add(1);
+            self.cg += (self.cg_t - self.cg) * 0.004;
+            l += self.crush * (self.hl * self.cg - l);
+            r += self.crush * (self.hr * self.cg - r);
+        }
+
+        // Sans grave : passe-haut à 24 dB par octave sur tout le mixage
+        let low = tenu(p.low);
+        if low || self.low > 0.0 {
+            if self.low == 0.0 {
+                self.passe_haut = Some(std::array::from_fn(|_| Hp::nouveau(LOWCUT, sr)));
+            }
+            self.low = vers(self.low, low, 0.025, sr);
+            if let Some([a, b, c, d]) = self.passe_haut.as_mut() {
+                l += self.low * (b.run(a.run(l)) - l);
+                r += self.low * (d.run(c.run(r)) - r);
+            }
+        }
+
+        // Arrêt de bande : on enregistre depuis l'appui et on relit de plus en plus lentement ; au relâchement,
+        // fondu vers le direct, qui n'a jamais cessé d'avancer : le morceau revient en mesure
+        let stop = tenu(p.stop);
+        if stop && !self.bande {
+            (self.bande, self.stop, self.w, self.rd, self.x) = (true, 1.0, 0, 0.0, 0.0);
+            self.longueur = (p.stop_dur * sr).min(self.masque as f64 * 1.8);
+        }
+        if self.bande {
+            self.stop = if stop { 1.0 } else { vers(self.stop, false, 0.015, sr) };
+            let m = self.masque;
+            self.tl[self.w & m] = l as f32;
+            self.tr[self.w & m] = r as f32;
+            self.w += 1;
+            let v = (1.0 - self.x / self.longueur).max(0.0);
+            self.x += 1.0;
+            let g = (v / 0.3).min(1.0);
+            let a = self.rd.floor() as usize;
+            let f = self.rd - a as f64;
+            let lire = |t: &[f32]| g * (t[a & m] as f64 * (1.0 - f) + if f != 0.0 { t[(a + 1) & m] as f64 * f } else { 0.0 });
+            let (yl, yr) = (lire(&self.tl), lire(&self.tr));
+            self.rd += v;
+            l += self.stop * (yl - l);
+            r += self.stop * (yr - r);
+            if self.stop == 0.0 {
+                self.bande = false;
+            }
+        }
+
+        // Hachoir : ouvert la première moitié de chaque double croche, calé sur la grille
+        let chop = tenu(p.chop);
+        if chop || self.chop > 0.0 {
+            self.chop = vers(self.chop, chop, 0.005, sr);
+            let per = p.chop_per;
+            let mut at = ((p.trame + i as u64) as f64 / sr - p.chop_off) % per;
+            if at < 0.0 {
+                at += per;
+            }
+            let g = (at / 0.002).min((per * 0.5 - at) / 0.005).clamp(0.0, 1.0);
+            let k = 1.0 - self.chop * (1.0 - g);
+            l *= k;
+            r *= k;
+        }
+        (l, r)
+    }
+}
+
 const TP_T: usize = 48;
 const TP_D: usize = 24;
 fn filtres_cretes() -> [[f64; TP_T]; 7] {
@@ -122,6 +272,7 @@ pub struct Maitre {
     vumetre: bool,
     hpl: Hp, hpr: Hp, hps: Hp, hps2: Hp,
     comp: Comp,
+    jeu: Jeu,
     vol: f64,
     glue: f64,
     ceil: f64,
@@ -168,7 +319,7 @@ impl Maitre {
         let mut m = Maitre {
             sr, p_glue: o.glue, p_vol: o.vol, vumetre: o.vumetre,
             hpl: Hp::nouveau(30.0, sr), hpr: Hp::nouveau(30.0, sr), hps: Hp::nouveau(120.0, sr), hps2: Hp::nouveau(120.0, sr),
-            comp: Comp::nouveau(sr), vol: o.vol, glue: o.glue, ceil: 10f64.powf(-1.15 / 20.0), w, d, mask: size - 1,
+            comp: Comp::nouveau(sr), jeu: Jeu::nouveau(sr), vol: o.vol, glue: o.glue, ceil: 10f64.powf(-1.15 / 20.0), w, d, mask: size - 1,
             dl: vec![0.0; size], dr: vec![0.0; size], n: 0, prev_tp: 0.0, pk_now: 0.0, pk_old: 0.0,
             qv: vec![0.0; w + 1], qt: vec![0; w + 1], qh: 0, qn: 0, boite: vec![1.0; w], bi: 0, somme: w as f64,
             env: 1.0, hold: 0, hold_n: (0.022 * sr).round() as u32, rel: 1.0 - (-1.0 / (0.11 * sr)).exp(),
@@ -188,7 +339,7 @@ impl Maitre {
     }
 
     /// `level` : volume imposé par l'automation (une valeur par bloc ou par échantillon), négatif = console.
-    pub fn traiter(&mut self, level: &[f32], il: Option<&[f32]>, ir: Option<&[f32]>, ol: &mut [f32], or: &mut [f32]) -> Option<Niveaux> {
+    pub fn traiter(&mut self, level: &[f32], gestes: Option<&Gestes>, il: Option<&[f32]>, ir: Option<&[f32]>, ol: &mut [f32], or: &mut [f32]) -> Option<Niveaux> {
                 if self.n == 0 && level[0] >= 0.0 {
             self.vol = level[0] as f64;
         }
@@ -199,6 +350,7 @@ impl Maitre {
             self.regler_glue();
         }
         let vs = 1.0 - (-1.0 / (0.015 * self.sr)).exp();
+        let gestes = gestes.filter(|p| self.jeu.utile(p));
         for i in 0..ol.len() {
             let mut l = il.map_or(0.0, |c| c[i]) as f64;
             let mut r = ir.map_or(0.0, |c| c[i]) as f64;
@@ -207,6 +359,9 @@ impl Maitre {
             }
             if !r.is_finite() {
                 r = 0.0;
+            }
+            if let Some(p) = gestes {
+                (l, r) = self.jeu.run(p, i, l, r);
             }
             l = self.hpl.run(l);
             r = self.hpr.run(r);

@@ -96,7 +96,7 @@ impl Fichiers {
     fn traiter(&mut self, message: &str, fenetre: &Window) -> Option<Value> {
         let m: Value = serde_json::from_str(message).ok()?;
         let texte = |cle: &str| m.get(cle).and_then(Value::as_str).unwrap_or("");
-        let morceau = || FileDialog::new().set_parent(fenetre).add_filter("Morceau Zik", &["json"]);
+        let morceau = || FileDialog::new().set_parent(fenetre).add_filter("Morceau Zik", &["json", "zik"]);
         match texte("t") {
             "ouvrir" => {
                 let chemin = morceau().pick_file()?;

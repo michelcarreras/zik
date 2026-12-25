@@ -1,0 +1,19 @@
+/* Visualisation (js/visu.js) : par-dessus la page, sous la barre du haut. */
+#visubtn{display:flex;padding:0;border:0;background:none;cursor:pointer;min-width:0}
+#visubtn[aria-pressed="true"] #meter{border-color:var(--ink)}
+#visuword{display:none}
+.visu{position:fixed;left:0;right:0;bottom:0;z-index:19;display:flex;flex-direction:column;background:var(--bg);border-top:1px solid var(--line)}
+.visu[hidden]{display:none}
+.visu:focus{outline:none}
+.visu-image{flex:1;min-height:0;position:relative}
+.visu-image canvas{position:absolute;inset:0;width:100%;height:100%}
+.visu[data-mode="barres"] .visu-formes,.visu[data-mode="formes"] .visu-barres{display:none}
+.visu[data-mode="formes"] .visu-image{background:#000}
+.visu-barre{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:6px 10px;background:var(--panel);border-top:1px solid var(--line)}
+.visu-nav{display:flex;align-items:center;gap:6px;min-width:0}
+.visu[data-mode="barres"] .visu-nav{display:none}
+.visu-titre{width:22ch;max-width:40vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:center}
+.visu-note{color:var(--ink2);font-size:.9em;margin-right:auto}
+@media (max-width:759px){ #visubtn{display:none} #visuword{display:inline-flex} }
+html.phone #visubtn{display:none}
+html.phone #visuword{display:inline-flex}

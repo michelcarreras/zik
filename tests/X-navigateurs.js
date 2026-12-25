@@ -427,20 +427,20 @@ async function realDrag(js, from, to) {
     return x1 !== x2 ? true : { ko: true, x1, x2 };
   });
   await step('métronome et décompte', async () => {
-    await click('#metro'); await click('#metromore'); await click('#countin'); await click('#metromore');
     await click('#rec');
     await waitFor(() => window.__eng.playing);
     const n = await js(() => window.__eng.countingIn());
     await js(() => Zik.app.stop());
-    await click('#rec'); await click('#metro'); await click('#metromore'); await click('#countin'); await click('#metromore');
     await js(() => Zik.app.stop());
     return n > 0.5 ? { decompte_s: +n.toFixed(2) } : { ko: true, decompte: n };
   });
 
+  await click('#export'); await click('#exppat');
   await step('export WAV', async () => { const d = await download(() => click('#expwav'), '.wav'); let m = 0; for (let i = 44; i + 2 < d.length; i += 3 * 97) m = Math.max(m, Math.abs(d.readIntLE(i, 3)) / 8388608); return d.slice(0, 4).toString() === 'RIFF' && m > 0.05 ? { octets: d.length, crete: +m.toFixed(2) } : { ko: true, m }; });
   await step('pistes séparées (.zip)', async () => { const d = await download(() => click('#expstems'), '.zip'); return d.slice(0, 2).toString() === 'PK' ? { octets: d.length } : false; });
   await step('export MIDI', async () => (await download(() => click('#expmidi'), '.mid')).slice(0, 4).toString() === 'MThd');
   await step('export du projet .json', async () => !!JSON.parse(String(await download(() => click('#expjson'), '.json'))));
+  await click('#expdlg .dlg-head .btn');
 
   await step('import de sons : wav, mp3, zip et SoundFont', async () => {
     const dir = path.join(DIST, 'samples', 'packs'), index = JSON.parse(fs.readFileSync(path.join(dir, 'index.json')));
@@ -499,7 +499,7 @@ async function realDrag(js, from, to) {
   await closeDialogs();
 
   await step('thèmes : clair, sombre et toutes les couleurs', async () => {
-    await click('#tabbtn-groovebox'); await click('#settings');
+    await click('#tabbtn-groovebox'); await click('#settings'); await click('#set-tab-apparence');
     const skins = await js(() => [...document.querySelectorAll('.skin')].map(e => e.dataset.skinChoice));
     for (const t of ['dark', 'light']) {
       await js(v => { const s = document.querySelector('#theme'); s.value = v; s.dispatchEvent(new Event('change')); }, t);
@@ -556,7 +556,9 @@ async function realDrag(js, from, to) {
     const v = await level();
     await shot('strudel');
     await click('#tabbtn-groovebox');
+    await click('#export'); await click('#exppat');
     const d = await download(() => click('#expwav'), '.wav');
+    await click('#expdlg .dlg-head .btn');
     await click('#tabbtn-code'); await click('.st-stop'); await click('[data-lang=zik]');
     return v > 0.05 && d.length > 1000 ? { niveau: +v.toFixed(3) } : { ko: true, v };
   });
@@ -571,9 +573,10 @@ async function realDrag(js, from, to) {
 
   await step('sauvegarde complète, stockage vidé, restauration complète', async () => {
     await click('#tabbtn-groovebox');
-    await click('#settings');
-    await click('#saveas'); await b.key('a', ['Control']); await b.type('Essai X');
-    await click('#dosave'); await sleep(400);
+    await click('#pmore'); await click('#nm-save');
+    await click('#saveasname'); await b.key('a', ['Control']); await b.type('Essai X');
+    await click('#saveasok'); await sleep(400);
+    await click('#settings'); await click('#set-tab-sauvegarde');
     const before = (await library()).sort();
     const data = await download(() => click('#backupall'), '.zip');
     const file = write('sauvegarde.zip', data);

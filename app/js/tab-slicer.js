@@ -1082,7 +1082,7 @@
       h('h2', { text: 'Source' }),
       h('div', { class: 'row sl-wrap' }, [btn('Choisir un fichier', function () { file.click(); }), els.lib, btn('Enregistrer au micro', openMic), drum1,
         app.resample ? btn('Réenregistrer la boucle', function () { app.resample(); }, { id: 'sl-resample' }) : null, file]),
-      h('p', { class: 'sl-hint sl-drophint', text: 'Ou déposez un fichier audio ici.' }),
+      h('p', { class: 'sl-hint sl-drophint', text: (Zik.touch && Zik.touch()) ? '' : 'Ou déposez un fichier audio ici.' }),
       els.recBox, els.status
     ]);
 
@@ -1145,7 +1145,7 @@
     parts.value = 16;
     els.partsSel = parts;
     els.partsBox = h('div', {}, parts);
-    els.manualHint = h('p', { class: 'sl-hint', text: 'Double-clic sur l\'onde pour couper. Glissez un repère pour le déplacer.' });
+    els.manualHint = h('p', { class: 'sl-hint', text: ((Zik.touch && Zik.touch()) ? 'Touchez deux fois' : 'Double-clic sur') + ' l\'onde pour couper. Glissez un repère pour le déplacer.' });
 
     els.bpm = h('input', { type: 'number', class: 'field sl-bpm', min: 40, max: 240, step: 0.01, 'aria-label': 'Tempo du son, en BPM', placeholder: '?' });
     els.bpm.addEventListener('change', function () {
@@ -1277,6 +1277,8 @@
     ]);
 
     root.append(source, els.empty, els.waveBox, els.padBox, els.seqBox);
+    if (Zik.fold) [[source, 'source', 'Source'], [els.waveBox, 'onde', 'Forme d\u2019onde'], [els.padBox, 'pads', 'Pads'], [els.seqBox, 'sequence', 'Séquence']]
+      .forEach(function (x) { Zik.fold(x[0], 'decoupe-' + x[1], x[2]); });
     showCutControls();
 
     // glisser-déposer sur tout l'onglet

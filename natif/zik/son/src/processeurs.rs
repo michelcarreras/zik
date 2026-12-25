@@ -21,22 +21,30 @@ fn entree<'a>(inputs: &'a [&[&[f32]]]) -> (Option<&'a [f32]>, Option<&'a [f32]>)
 pub struct Synthe {
     case: Arc<Case>,
     peloton: Arc<Peloton>,
+    fini: bool,
 }
+/// message « dispose » de la page : le processeur peut être retiré
+pub struct Arret;
 impl AudioWorkletProcessor for Synthe {
     /// réglages et notes en JSON, fréquence, peloton du contexte
     type ProcessorOptions = (String, String, f64, Arc<Peloton>);
     fn constructor((params, events, sample_rate, peloton): Self::ProcessorOptions) -> Self {
         let lire = |s: &str| serde_json::from_str(s).unwrap_or(Value::Null);
         let synthe = synthe::Synthe::nouveau(synthe::Options { params: lire(&params), events: lire(&events), sample_rate });
-        Synthe { case: Case::nouvelle(synthe), peloton }
+        Synthe { case: Case::nouvelle(synthe), peloton, fini: false }
     }
     fn process<'a, 'b>(&mut self, _inputs: &'b [&'a [&'a [f32]]], outputs: &'b mut [&'a mut [&'a mut [f32]]], _p: AudioParamValues<'b>, scope: &'b AudioWorkletGlobalScope) -> bool {
         if let Some([l, r, ..]) = outputs.first_mut().map(|o| &mut **o) {
-            self.peloton.tirer(&self.case, scope.current_frame, l, r);
+            if !self.fini {
+                self.peloton.tirer(&self.case, scope.current_frame, l, r);
+            }
         }
-        true
+        !self.fini
     }
     fn onmessage(&mut self, msg: &mut dyn Any) {
+        if msg.is::<Arret>() {
+            self.fini = true;
+        }
         if let Some(m) = msg.downcast_ref::<synthe::Message>() {
             self.case.synthe().message(m);
         }
@@ -132,18 +140,23 @@ impl AudioWorkletProcessor for Vu {
     }
 }
 
-pub struct Glue(maitre::Glue);
+pub struct Glue(maitre::Glue, bool);
 impl AudioWorkletProcessor for Glue {
     type ProcessorOptions = f64;
     fn constructor(sr: f64) -> Self {
-        Glue(maitre::Glue::nouveau(sr))
+        Glue(maitre::Glue::nouveau(sr), false)
     }
     fn process<'a, 'b>(&mut self, inputs: &'b [&'a [&'a [f32]]], outputs: &'b mut [&'a mut [&'a mut [f32]]], _p: AudioParamValues<'b>, _s: &'b AudioWorkletGlobalScope) -> bool {
         let (il, ir) = entree(inputs);
         if let Some([ol, or, ..]) = outputs.first_mut().map(|o| &mut **o) {
             self.0.traiter(il, ir, ol, or);
         }
-        true
+        !self.1
+    }
+    fn onmessage(&mut self, msg: &mut dyn Any) {
+        if msg.is::<Arret>() {
+            self.1 = true;
+        }
     }
 }
 
@@ -160,13 +173,23 @@ impl AudioWorkletProcessor for Maitre {
         Maitre(maitre::Maitre::nouveau(o))
     }
     fn parameter_descriptors() -> Vec<AudioParamDescriptor> {
-        vec![AudioParamDescriptor { name: "level".into(), default_value: -1.0, min_value: f32::MIN, max_value: f32::MAX, automation_rate: AutomationRate::A }]
+        // mêmes paramètres que zik-master dans worklets.js
+        let p = |nom: &str, defaut: f32, automation_rate: AutomationRate| AudioParamDescriptor { name: nom.into(), default_value: defaut, min_value: f32::MIN, max_value: f32::MAX, automation_rate };
+        use AutomationRate::{A, K};
+        vec![p("level", -1.0, A), p("fxLow", 0.0, A), p("fxStop", 0.0, A), p("fxChop", 0.0, A), p("fxCrush", 0.0, A),
+            p("fxStopDur", 0.5, K), p("fxChopPer", 0.125, K), p("fxChopOff", 0.0, K)]
     }
     fn process<'a, 'b>(&mut self, inputs: &'b [&'a [&'a [f32]]], outputs: &'b mut [&'a mut [&'a mut [f32]]], params: AudioParamValues<'b>, scope: &'b AudioWorkletGlobalScope) -> bool {
         let level = params.get("level");
+        let (low, stop, chop, crush) = (params.get("fxLow"), params.get("fxStop"), params.get("fxChop"), params.get("fxCrush"));
+        let un = |nom: &str| params.get(nom).first().copied().unwrap_or(0.0) as f64;
+        let gestes = maitre::Gestes {
+            low: &low, stop: &stop, chop: &chop, crush: &crush,
+            stop_dur: un("fxStopDur"), chop_per: un("fxChopPer"), chop_off: un("fxChopOff"), trame: scope.current_frame,
+        };
         let (il, ir) = entree(inputs);
         if let Some([ol, or, ..]) = outputs.first_mut().map(|o| &mut **o) {
-            if let Some(n) = self.0.traiter(&level, il, ir, ol, or) {
+            if let Some(n) = self.0.traiter(&level, Some(&gestes), il, ir, ol, or) {
                 scope.post_message(Box::new(n));
             }
         }

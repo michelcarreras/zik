@@ -4,7 +4,7 @@ name: zik-windows
 
 on:
   push:
-    branches: [claude/project-thread-ff8pyg]
+    branches: [claude/project-thread-i9b9zs]
     paths: ['natif/zik/**', 'app/**', '.github/workflows/windows.yml']
   workflow_dispatch:
 
@@ -117,7 +117,7 @@ jobs:
           Get-ChildItem "$vst3"
 
       - name: Essayer
-        timeout-minutes: 20
+        timeout-minutes: 25
         working-directory: natif/zik/essai
         run: |
           npm install --no-save --no-audit --no-fund playwright-core@1.56.1
@@ -161,10 +161,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           DEPOT: ${{ github.repository }}
         run: |
-          cd livraison && zip -9 ../Zik-Windows-etape5.zip Zik.exe LISEZMOI.txt && cd ..
-          if gh release view windows-etape5 -R "$DEPOT" >/dev/null 2>&1; then
-            gh release upload windows-etape5 Zik-Windows-etape5.zip livraison/Zik-byMdS-installer.exe --clobber -R "$DEPOT"
+          cd livraison && zip -9 ../Zik-Windows-etape6.zip Zik.exe LISEZMOI.txt && cd ..
+          if gh release view windows-etape6 -R "$DEPOT" >/dev/null 2>&1; then
+            gh release upload windows-etape6 Zik-Windows-etape6.zip livraison/Zik-byMdS-installer.exe --clobber -R "$DEPOT"
           else
-            gh release create windows-etape5 Zik-Windows-etape5.zip livraison/Zik-byMdS-installer.exe -R "$DEPOT" --target "$GITHUB_SHA" --prerelease \
-              --title "Zik pour Windows, étape 5 (essai)" --notes "Zik pour Windows avec les claviers MIDI, les VST3, les pistes et effets. Installateur (sans droits d'administrateur) ou zip à décompresser."
+            gh release create windows-etape6 Zik-Windows-etape6.zip livraison/Zik-byMdS-installer.exe -R "$DEPOT" --target "$GITHUB_SHA" --prerelease \
+              --title "Zik pour Windows, étape 6 (essai)" --notes "Zik pour Windows avec les nouveautés du site du 25 décembre, les claviers MIDI, les VST3, les pistes et effets. Installateur (sans droits d'administrateur) ou zip à décompresser."
           fi

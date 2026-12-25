@@ -66,9 +66,11 @@
   const edit = (label, i, fn) => commit(label, p => fn(p.patterns[i][opt.track], p.patterns[i].bars * 16, p));
   const event = (midi, len, old) => Object.assign({ v: 0.8 }, old, { n: midi, len }, opt.track === 'bass' && !(old && 'slide' in old) ? { slide: false } : {});
 
-  function listen(midi) {
-    if (midi == null) return;
-    app.ensureAudio().then(() => app.engine.preview(opt.track, [midi], 0.8, 0.35)).catch(() => {});
+  /* muette pendant la lecture : la boucle joue déjà les notes (pas de doublon) */
+  function listen(midi, v = 0.8) {
+    const track = opt.track;
+    if (midi == null || (app.engine.playing && !app.trackOff(track))) return;
+    app.ensureAudio().then(() => app.engine.preview(track, [midi], v, 0.35)).catch(() => {});
   }
 
   /* ---------- Chargement de VexFlow ---------- */
@@ -381,7 +383,7 @@
     R.hint.hidden = !empty;
     R.info.textContent = e
       ? S().nameFr(e.n, keyNow()) + ', ' + S().durationFr(e.s, e.len) + ' (motif ' + LETTERS[sel.slot] + ', mesure ' + (Math.floor(e.s / 16) + 1) + ', temps ' + temps(e.s) + ')'
-      : empty ? '' : 'Cliquez la portée pour écrire.';
+      : empty ? '' : (Zik.touch() ? 'Touchez' : 'Cliquez') + ' la portée pour écrire.';
   }
   function select(slotIndex, s, explicit) {
     sel = { slot: slotIndex, s, explicit };
@@ -431,7 +433,7 @@
     midi = fit(midi, e.n);
     if (midi === e.n) return;
     modify('Changer la hauteur', (a, total, e) => { a[e.s] = Object.assign({}, a[e.s], { n: midi }); });
-    listen(midi);
+    listen(midi, e.v);
   }
   function move(dir, chromatic, octave) {
     const e = sel && noteAt(sel.slot, sel.s);
@@ -444,14 +446,14 @@
   }
   function neighbour(dir) {
     const all = [];
-    for (const i of slots()) for (const e of notesOf(i)) all.push({ slot: i, s: e.s, n: e.n });
+    for (const i of slots()) for (const e of notesOf(i)) all.push({ slot: i, s: e.s, n: e.n, v: e.v });
     if (!all.length) return;
     const at = sel || caret;
     const pos = at ? at.slot * 64 + (sel ? sel.s : caret.step - (dir > 0 ? 0.5 : 0)) : dir > 0 ? -1 : 1e9;
     const next = dir > 0 ? all.find(e => e.slot * 64 + e.s > pos) : all.filter(e => e.slot * 64 + e.s < pos).pop();
     if (!next) return;
     select(next.slot, next.s, true);
-    listen(next.n);
+    listen(next.n, next.v);
     reveal(next.slot, next.s);
   }
   function reveal(i, step) {
@@ -461,7 +463,7 @@
   /* saisie au clavier : la note la plus proche de la précédente */
   function type(letter) {
     if (!caret) caret = sel ? { slot: sel.slot, step: sel.s } : { slot: slots()[0], step: 0 };
-    if (caret.step >= totalOf(caret.slot)) { app.toast('Fin du motif. Allongez-le avec « Mesures », ou revenez en arrière avec la flèche gauche.'); return; }
+    if (caret.step >= totalOf(caret.slot)) { app.toast('Fin du motif. Allongez-le avec « Mesures », ou revenez en arrière avec ' + (Zik.touch() ? '« Précédente ».' : 'la flèche gauche.')); return; }
     const key = keyNow(), before = notesOf(caret.slot).filter(e => e.s < caret.step).pop();
     const ref = before ? diatOf(before.n) : clef() === 'bass' ? 22 : 34;
     let octave = Math.floor(ref / 7);
@@ -534,9 +536,8 @@
       const ev = noteAt(hit.slot, hit.s);
       gesture.ev = ev;
       gesture.offset = p.x - hit.x;
-      const again = sel && sel.slot === hit.slot && sel.s === hit.s;
       select(hit.slot, hit.s, true);
-      if (ev && !again) listen(ev.n);
+      if (ev && !touch) listen(ev.n, ev.v);   // au doigt : au lever, voir onUp
       try { R.paper.setPointerCapture(e.pointerId); } catch (err) { /* sans capture */ }
     }
   }
@@ -573,7 +574,7 @@
     let midi = diat === from ? g.ev.n : S().midiOf(letter, key.sig[letter], Math.floor(diat / 7)) - shift();
     const fitted = fit(midi, g.ev.n);
     if (fitted !== midi) { midi = fitted; diat = diatOf(midi); }
-    if (g.to && g.to.midi !== midi) listen(midi);
+    if (midi !== (g.to ? g.to.midi : g.ev.n)) listen(midi, g.ev.v);
     g.to = { slot: at.bar.slot, step, midi };
     ghost({ sys: at.sys, bar: at.bar, slot: at.bar.slot, step, diat, midi }, g.ev.len);
   }
@@ -586,6 +587,7 @@
       if (tool === 'erase') { if (!g.moved) { sel = { slot: g.hit.slot, s: g.hit.s }; remove(); } return; }
       if (tool === 'rest') { if (!g.moved) rest(g.hit.slot, g.hit.start); return; }
       const to = g.to, ev = g.ev;
+      if (g.touch && !g.moved && ev) listen(ev.n, ev.v);
       if (!to || !ev || (to.slot === g.hit.slot && to.step === ev.s && to.midi === ev.n)) return;
       sel = { slot: to.slot, s: to.step, explicit: true };
       if (caret) caret = { slot: to.slot, step: to.step };
@@ -868,7 +870,7 @@
     R.accs = [[1, tile('\uE262', 'dièse', { onclick: () => accidental(1) })], [-1, tile('\uE260', 'bémol', { onclick: () => accidental(-1) })], [0, tile('\uE261', 'bécarre', { onclick: () => accidental(0) })]];
     R.tie = btn('Liaison', { id: 'sc-tie', class: 'btn sc-tile', title: 'Prolonge la note choisie de la durée sélectionnée (L)', onclick: tie });
     R.erase = btn('Gomme', { id: 'sc-erase', class: 'btn sc-tile', onclick: () => setTool('erase') });
-    R.entry = btn('Saisie au clavier', { id: 'sc-entry', onclick: () => { opt.entry = !opt.entry; if (!opt.entry) caret = null; remember(); update(); } });
+    R.entry = btn(Zik.touch() ? 'Saisie pas à pas' : 'Saisie au clavier', { id: 'sc-entry', onclick: () => { opt.entry = !opt.entry; if (!opt.entry) caret = null; remember(); update(); } });
     R.names = btn('Noms des notes', { id: 'sc-names', onclick: () => { opt.names = !opt.names; remember(); update(); } });
     const palette = el('div', { class: 'panel row sc-palette', role: 'toolbar', 'aria-label': 'Durées et signes' },
       el('span', { class: 'sc-group' }, R.durs.map(x => x[1]), R.dot, R.rest),
@@ -878,10 +880,12 @@
     R.paper = el('div', { class: 'sc-paper' });
     R.paper.textContent = 'Chargement de la partition';
     R.hint = el('p', { class: 'sc-hint', text: 'La partition est vide : choisissez une durée puis touchez la portée, ou tapez les lettres A à G au clavier (A = la).' });
+    if (Zik.touch()) R.hint.textContent = 'La partition est vide : choisissez une durée puis touchez la portée.';
     R.info = el('span', { class: 'sc-info', role: 'status' });
     R.live = el('span', { class: 'lbl sc-live', 'aria-hidden': 'true' });
     R.del = btn('Supprimer', { id: 'sc-del', onclick: remove });
-    const help = el('p', { class: 'drop-note sc-help', text: 'Clic sur une note : la choisir. Glisser : la déplacer. Double-clic, clic droit ou Suppr : l\u2019effacer. Une note commence sur un multiple de sa durée (Alt : à la double croche près).' +
+    const help = el('p', { class: 'drop-note sc-help', text: (Zik.touch() ? 'Touchez une note pour la choisir, puis « Supprimer » pour l\u2019effacer. Glissez-la pour la déplacer. Une note commence sur un multiple de sa durée.'
+      : 'Clic sur une note : la choisir. Glisser : la déplacer. Double-clic, clic droit ou Suppr : l\u2019effacer. Une note commence sur un multiple de sa durée (Alt : à la double croche près).') +
       ' La basse s\u2019écrit une octave au-dessus de ce qu\u2019on entend (8vb).' });
     R.keys = el('div', { class: 'panel sc-keys', role: 'toolbar', 'aria-label': 'Saisie des notes' },
       ['do', 'ré', 'mi', 'fa', 'sol', 'la', 'si'].map((n, i) => btn(n, { 'data-letter': i, onclick: () => type(i) })),

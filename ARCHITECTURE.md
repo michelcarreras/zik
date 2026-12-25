@@ -99,8 +99,26 @@ Le projet précédent de l'utilisateur a déçu par le son. C'est LA priorité.
 
 ## Interface
 Sobre, comme une vraie machine : aplat gris acier clair #d5dbe0, noir #111, blanc, un seul accent rouge #e8251a. Inter Tight 600 pour les titres et Inter pour le texte (Google Fonts, avec repli). Pas de dégradés, pas de cartes arrondies, pas d'icônes décoratives, pas de texte marketing, pas de capitales espacées. Rayons 2 px max. Thème sombre #16191c selon prefers-color-scheme et `data-theme` sur la racine.
-Conçu d'abord pour l'ordinateur (la version téléphone est abandonnée). Onglets en colonne à gauche. Réglages en haut à droite. Bouton « Une remarque ? ». Signature « byMdS » discrète en bas à gauche, à côté des mentions légales, des crédits et du contact.
+Conçu d'abord pour l'ordinateur (la version téléphone est abandonnée). Onglets en colonne à gauche. Réglages en haut à droite. Aide « ? » avec un lien vers le formulaire de contact. Panneaux réductibles à leur titre (`Zik.fold`, `zik.replie`). Signature « byMdS » discrète en bas à gauche, à côté des mentions légales, des crédits et du contact.
 La liste des onglets est donnée plus bas. Rien pour les fonctions non codées.
+
+## Jeu en direct (cadre « En direct »)
+- `engine.gesture(name, value, t)` : `t` = instant du contexte audio (absent ou passé : tout de suite). Noms dans `Zik.Engine.GESTURES` : `roll` (2 = 1/8, 4 = 1/16, null), `rev`, `dly`, `low`, `stop`, `chop`, `crush` (vrai = tenu), `dj` (-1 à 1, null = réglage du projet).
+- Rendu hors ligne : `engine.render(projet, { gestures: [{ t, name, value }] })`, `t` en secondes depuis le début. Même code que le direct (`Graph.gesture`) ; le roll réécrit les pas du séquenceur. Sans `gestures`, le rendu est inchangé ; les exports n'en passent pas (les gestes enregistrés viennent du projet, voir plus bas). Les pistes séparées ignorent `low`, `stop`, `chop`, `crush` (effets du maître). Ils ne sont pas enregistrés : c'est la section suivante.
+- `low`, `stop`, `chop`, `crush` sont dans `zik-master` (classe `Jeu`, avant le limiteur), pilotés par les paramètres `fxLow`, `fxStop`, `fxChop`, `fxCrush`, `fxStopDur`, `fxChopPer`, `fxChopOff`. Au repos, rien n'est calculé et aucun nœud n'est ajouté. Ordre : Écrasé, Sans grave, Arrêt de bande, Hachoir.
+  - Sans grave : passe-haut 220 Hz, 24 dB par octave, sur tout le mixage (boucles et Strudel compris), fondu 25 ms.
+  - Arrêt de bande : vitesse de 1 à 0 en ligne droite sur un temps (0,35 à 1 s), volume baissé sous 30 % de la vitesse, silence tant que tenu ; au relâchement, fondu de 15 ms vers le direct qui n'a pas cessé d'avancer.
+  - Hachoir : double croche, ouvert la première moitié (2 ms d'ouverture, 5 ms de fermeture), calé sur la grille sans swing.
+  - Écrasé : 7500 Hz, pas de 1/24, niveau efficace ramené à celui de l'entrée (gain borné 0,6 à 1,5).
+
+### Gestes enregistrés dans le morceau
+- Format : `project.gestes` (absent s'il n'y en a pas, les anciens projets ne changent pas) = `[{ n, at, len, pts? }]`, trié par `at` ; `n` : `roll2`, `roll4`, `rev`, `dly`, `low`, `stop`, `chop`, `crush`, `dj` ; `at`, `len` en mesures depuis le début du morceau ; `pts` (filtre seulement) = `[[mesure depuis le début du bloc, -1..1]]`. Jamais de chevauchement sur une même ligne (les deux rolls n'en font qu'une). Bornes : 512 blocs, 256 points par courbe, 4096 en tout. Nettoyage : `tidyGestes` (state.js), appelé par `normalize`.
+- Aides pures (`Zik.song`) : `GESTES` (noms), `laneOf`, `setGestes`, `addGeste(p, g)` (remplace sur sa seule durée ; replie au début ce qui dépasse la fin), `moveGeste(p, i, at, len)` (étire la courbe), `gestesAt(p, x, avant)`. `setChain` et un changement de longueur de motif font suivre les gestes aux blocs, comme les courbes.
+- Lecture et rendu, mode Morceau seulement : `songFx` (engine.js) compare à chaque double croche ce qui doit être actif à ce qui est engagé, et envoie `Graph.gesture` à l'instant exact : un effet commencé avant le départ est repris, et un tour de boucle aussi (l'Arrêt de bande repart alors du début de son ralentissement). Un roll vaut à partir du premier pas couvert. Le filtre est suivi comme une automation de `dj` (`curveValue` : geste, sinon courbe, sinon console).
+- La main a la priorité : `engine.gesture` retient les effets tenus ; le morceau ne les relâche pas, et `'dj'` tenu suspend la courbe (`graph.handDj`). `stop` et les départs déplacés (`play`) annulent ce qui était programmé.
+- Enregistrement (`ui.js`, « Enregistrer les gestes », ordinateur seulement) : `engine.songBar(roll)` donne la mesure depuis le départ, boucles comprises (`roll` : prochain pas, sinon l'instant présent) ; évènements `stop` et `seek` de `onTransport` avec `bar` et `next`. Une prise = une annulation. Pendant qu'il enregistre, le filtre ne change pas `master.dj`.
+- Frise (`arrange.js`) : piste « Gestes » (déplacer, retailler, retirer, « Effacer les gestes ») ; cachée au téléphone, où les gestes sont rejoués.
+- Limites : les points d'une courbe ne se retouchent pas un à un (rejouer le passage) ; MIDI et export de la boucle seule sans gestes ; pistes séparées sans les effets du maître.
 
 # Révision 2 : les cinq outils dans la même version (prime sur ce qui précède en cas d'écart)
 
@@ -170,7 +188,9 @@ app/js/strudel-run.js        Zik.strudelRun : acorn + interprète à liste blanc
 app/js/strudel-examples.js   Zik.strudelExamples
 app/js/strudel-play.js       Zik.strudel : sons de Zik dans superdough, synchronisation, export
 app/js/tab-strudel.js        Zik.strudelUI : éditeur, monté par tab-code.js (interrupteur Zik / Strudel)
-tests/L-strudel.js
+app/js/strudel-editor.js     Zik.strudelEditor : CodeMirror (app/vendor/codemirror/), glissières, sons encadrés, dessins
+app/js/strudel-draw.js       Zik.strudelDraw : les dessins (canvas)
+tests/L-strudel.js, tests/AO-strudel-editeur.js
 ```
 Projet : `strudel: string` (20 000 caractères au plus). Un tour Strudel = une mesure ; le tour 0 tombe au départ de la lecture.
 Câblage : superdough construit ses nœuds dans le contexte du moteur et sort sur `externalInput('strudel')`,
@@ -184,6 +204,12 @@ engine.setExternalSolo(on)          // coupe les pistes de la groovebox sans tou
 engine.render(projet, {…, external:{solo, prepare(ctx, entrée), step(index, temps, durée), finish()}})
 Zik.addWorklet(ctx, url)            // addModule à trois essais
 ```
+Glissières et dessins : l'interprète repère `slider(nombre, min, max, pas)` et les dessins par leur place dans le texte
+(`program.sliders`, `program.visuals`). La valeur d'une glissière est relue à chaque note (`ref`) ; la bouger réécrit le
+nombre seul, sans réappliquer (sauf `setcpm(slider(…))`). Les notes d'un dessin portent `context.zikViz` ; la mini-notation
+garde ses places (`mini.m`), d'où les sons encadrés (`Zik.strudel.live()`). Onde et spectre passent par un analyseur de
+superdough (`analyze`), en direct seulement : les exports ne changent pas.
+
 Sécurité : le morceau n'est jamais évalué. Seuls les noms de la liste blanche sont visibles, `constructor`, `__proto__`,
 `prototype` sont refusés, `Function.prototype.constructor` est masqué pendant l'exécution, et un budget d'étapes coupe les
 récursions. Aucun son distant (`fetch` est neutralisé dans le paquet). Limite connue : un motif volontairement démesuré
@@ -200,7 +226,7 @@ Ordre de chargement actuel (index.html) : state, library, banks, sf2, import-ui,
 Code Zik : lignes `pas <piste> <pas 1..64>=60%,x3+50,2:4 …` (aller-retour complet).
 
 ## Clavier MIDI (app/js/midi.js, Zik.midi)
-Accès demandé sur clic seulement. Mélodie vers la piste affichée ; pads General MIDI (note 36+) pour la batterie et les tranches ; pédale (CC64), molette de hauteur (±2 demi-tons, `engine.bend(piste, demiTons)`), molette CC1 vers le filtre, association d'un CC à un potentiomètre (`localStorage` zik.midimap, zik.miditarget). L'enregistrement passe par le même chemin que le bouton Enregistrer.
+Accès demandé sur clic seulement. Mélodie vers la piste affichée ; pads General MIDI (note 36+) pour la batterie et les tranches ; pédale (CC64), molette de hauteur (±2 demi-tons, `engine.bend(piste, demiTons)`), molette CC1 vers le filtre, association d'un CC à un potentiomètre (`localStorage` zik.midimap, zik.miditarget). L'enregistrement passe par le même chemin que le rond d'enregistrement.
 
 ## Calage sans changement de hauteur (app/js/stretch.js, Zik.stretch)
 Code maison dans un Worker Blob (repli sur le fil principal). `run(canaux, sr, {ratio, pitch, mode:'perc'|'melo'})`, ratio 0,5..2 (rapport des durées), hauteur en demi-tons. Percussif : attaques recopiées et WSOLA ; mélodique : vocodeur de phase à verrouillage d'identité, attaques préservées. Les canaux partagent les mêmes décisions.
@@ -229,7 +255,7 @@ Ordre : synth-model, synth-views avant tab-modular. Essai : tests/G-views.js.
 - Instrument : `{id:'ui-…', type:'inst', name, gain, zones:[{ref, lo, hi, vlo, vhi, root, tune (cents), gain, a, h, d, s, r, ls, le}]}`.
 - `Zik.banks.merge(manifest)` ajoute les uns et les autres au manifeste (`user:true`) : le projet les désigne par `kit:'uk-…'` et `smp:ui-…`.
   Dans un manifeste, un fichier peut être `user:…` : passer par `Zik.refOf`.
-- Projet `.json` : `defs` accompagne `sounds` (8 Mo par son, 24 Mo et 200 sons au plus) ; un kit trop gros est laissé entier de côté, avec un message.
+- Fichier de morceau `.zik.json` (anciens `.json` lus de même) : le projet, plus `sounds` (base64) et `defs` qu'il utilise (30 Mo par son, 42 Mo et 200 sons au plus, 64 Mo pour le fichier) ; un kit trop gros est laissé entier de côté, avec un message. Relu par `Zik.state.parseFile`, donnée non fiable.
   Le paquet `.zikpack` ne contient que des sons, pas les définitions.
 
 ## SoundFont (`app/js/sf2.js`)
@@ -244,7 +270,8 @@ Analyseur maison (RIFF, phdr à shdr), tout est borné. Repris : notes et forces
 - `engine.play({mode, slot, bar, countIn})`, `engine.countingIn()`, `engine.metronome = {on, vol}` (clics en direct seulement, branchés après le limiteur), `engine.dropSlot(i)`.
 - `engine.render(p, {stem:{track?, voice?}})` : sans `zik-master` ni saturation générale ; `track` isole une piste (les autres restent calculées pour la pompe et les tirages), `voice` une voix de batterie.
 - `Zik.export.stems(engine, p, {mode, slot, loops, voices, exact, tail})` -> `{stems:[{name, buffer}], gain}` (gain commun : ni piste ni somme au-dessus de -1 dBFS) ; `foldTail(buffer, n)` (boucle exacte) ; `zip([{name, data}])`.
-- Interface : `app/js/arrange.js` (`Zik.arrange`, frise et courbes), `app/arrange.css` ; métronome et décompte : `localStorage` `zik.metro`.
+- Interface : `app/js/arrange.js` (`Zik.arrange`, frise et courbes), `app/arrange.css` ; métronome : `localStorage` `zik.metro`.
+- Enregistrement de ce qu'on joue (`ui.js`, « Prise ») : chaque évènement porte sa partie (`key`), son instant brut et s'il a été joué en boucle ; le calage se choisit par partie tant que `quant` est vide. `engine.heardStep()` (doubles croches entendues depuis le premier pas, négatif au décompte) ; `history.commit(.., { take })` regroupe les écritures en une entrée, `history.squash` la clôt, `history.guard` la fait garder avant tout autre changement du motif.
 - Limites : la somme des pistes par voix diffère du mixage (compression et saturation du bus batterie, non linéaires) ; la saturation générale, la compression et le limiteur ne sont pas dans les pistes ; Strudel non plus.
 - Essai : `tests/R-song.js` (référence du son d'un projet d'avant : `tests/fixtures/`).
 

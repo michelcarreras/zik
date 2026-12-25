@@ -70,3 +70,4 @@
 @media (prefers-reduced-motion: reduce) { .sl-root * { transition: none !important; animation: none !important; } }
 .sl-stretch .sl-range input { width: 180px; }
 .sl-stretch .sl-range { flex-wrap: wrap; }
+@media (pointer: coarse) { .sl-pad kbd { display: none; } }

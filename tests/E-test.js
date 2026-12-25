@@ -52,9 +52,9 @@ function wavFile() {
   check(await P('p.patterns[0].drums.tom[3]') > 0, 'flèches et Entrée dans la grille');
 
   /* motifs et morceau */
-  await page.click('#copy'); await page.click('.slot >> nth=2'); await page.click('#paste');
+  await page.click('#patmore'); await page.click('#copy'); await page.click('.slot >> nth=2'); await page.click('#patmore'); await page.click('#paste');
   check(await P('JSON.stringify(p.patterns[2]) === JSON.stringify(p.patterns[0])'), 'copier coller un motif');
-  await page.click('#clear');
+  await page.click('#patmore'); await page.click('#clear');
   check(await P('p.patterns[2].drums.kick.every(v => !v) && p.patterns[2].bass.every(v => !v)'), 'vider un motif');
   await page.click('.slot >> nth=0');
   const n0 = await P('p.chain.length');
@@ -158,13 +158,12 @@ function wavFile() {
   check(await page.evaluate(() => Zik.app.engine.playing), 'lecture');
   check(await page.locator('.cell.ph').count() > 0, 'tête de lecture');
   await page.screenshot({ path: '/tmp/E-shots/lecture.png' });
-  await page.click('#kbdmode');
-  await page.click('#rec');
+  await page.click('#rec');                                // prise : le clavier de l'ordinateur s'active seul
+  await page.waitForFunction(() => Zik.app.engine.heardStep() >= 0);
   await page.keyboard.down('a'); await page.waitForTimeout(300); await page.keyboard.up('a');
   await page.waitForTimeout(100);
   check(await P('p.patterns[0].chords.filter(Boolean).length') >= 1, 'jeu au clavier avec enregistrement');
-  await page.click('#rec'); await page.click('#kbdmode');
-  await page.click('#play');
+  await page.click('#rec'); await page.click('#takekeep');
   await page.keyboard.press('Space'); await page.waitForTimeout(200);
   check(await page.evaluate(() => Zik.app.engine.playing), 'espace lance la lecture');
   await page.keyboard.press('Space');
@@ -173,25 +172,33 @@ function wavFile() {
   await page.click('h2 >> text=Console');
 
   /* export */
+  await page.click('#export'); await page.check('#exppat');
   for (const [id, ext] of [['#expwav', '.wav'], ['#expmidi', '.mid'], ['#expjson', '.json']]) {
     const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 60000 }).catch(() => null), page.click(id)]);
     const size = dl ? fs.statSync(await dl.path()).size : 0;
     check(dl && dl.suggestedFilename().endsWith(ext) && size > 100, 'export ' + ext, { size, msg: await page.textContent('#expmsg') });
   }
+  await page.click('#expdlg .dlg-head .btn');
 
   /* réglages, projets, remarque */
   await page.click('#settings');
   check((await page.locator('#credits li').count()) > 3, 'crédits des sons');
   check((await page.textContent('#credits')).includes('CC BY'), 'ligne CC BY');
-  await page.fill('#saveas', 'Essai un'); await page.click('#dosave');
-  check((await page.textContent('#projects')).includes('Essai un'), 'enregistrer sous');
+  await page.click('dialog >> text=Fermer');
+  await page.click('#pmore'); await page.click('#nm-save'); await page.fill('#saveasname', 'Essai un'); await page.click('#saveasok');
+  await page.click('#pmore'); await page.click('#nm-open');
+  check((await page.textContent('#openlist')).includes('Essai un'), 'enregistrer sous');
+  await page.click('dialog >> text=Fermer');
+  await page.click('#settings'); await page.click('#set-tab-apparence');
   await page.selectOption('#theme', 'dark');
   check(await page.evaluate(() => document.documentElement.dataset.theme) === 'dark', 'thème sombre');
   await page.selectOption('#theme', 'auto');
   await page.click('dialog >> text=Fermer');
-  await page.click('#remark'); await page.fill('#remarktext', 'Le kick'); await page.click('#copyremark'); await page.waitForTimeout(200);
-  const clip = await page.evaluate(() => navigator.clipboard.readText());
-  check(clip.includes('Le kick') && clip.includes('tempo') && clip.includes('kit'), 'remarque copiée', clip);
+  check(!await page.locator('#remark').count(), 'plus de bouton « Une remarque ? »');
+  await page.route('**/contact.php', r => r.fulfill({ contentType: 'application/json', body: '{"zik":"contact","ok":false,"message":"Indisponible."}' }));
+  await page.click('#help'); await page.click('#helpcontact');
+  await page.locator('dialog[open] #contactbox').waitFor();
+  check(await page.locator('dialog[open]').count() === 1, 'aide : « Une remarque, un bug ? » ouvre le contact');
   await page.click('dialog >> text=Fermer');
 
   /* onglets */
@@ -224,7 +231,7 @@ function wavFile() {
   await page.click('.slot >> nth=0');
   await page.locator('.slice-cell').nth(3).click();
   check(await P('p.patterns[0].slices[3] && p.patterns[0].slices[3].s === 0'), 'placer une tranche');
-  await page.click('#settings'); await page.click('dialog >> text=Relancer l’audio'); await page.waitForTimeout(3000);
+  await page.click('#settings'); await page.click('#set-tab-son'); await page.click('dialog >> text=Relancer l’audio'); await page.waitForTimeout(3000);
   await page.click('#play'); await page.waitForTimeout(800);
   check(await page.evaluate(() => Zik.app.engine.playing && Zik.app.engine.ctx.state === 'running'), 'lecture après relance de l’audio');
   await page.click('#play');

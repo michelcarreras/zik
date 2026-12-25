@@ -40,6 +40,25 @@ p{margin:0 0 8px}
 .btn.accent{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
 .field,.select{font:500 13px var(--font);color:var(--ink);background:var(--panel2);border:1px solid var(--line);border-radius:2px;min-height:28px;padding:0 6px;min-width:0;max-width:100%}
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:2px;padding:8px 10px;min-width:0}
+/* icônes au trait (boutons Annuler, Rétablir) */
+.btn.ico{min-width:32px;padding:0}
+.i-line,.fold-btn path{fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+/* Panneaux repliables : flèche en haut à gauche (vers le haut : réduire ; vers le bas : rouvrir) */
+.fold-title{display:none}
+.has-fold{position:relative}
+.fold-btn{position:absolute;left:3px;top:5px;width:20px;height:24px;padding:0;border:0;border-radius:2px;background:none;color:var(--ink2);cursor:pointer;display:flex;align-items:center;justify-content:center}
+.fold-btn.low{top:9px}
+.fold-btn:hover{color:var(--ink);background:var(--panel2)}
+.fold-btn[aria-expanded="false"] svg{transform:rotate(180deg)}
+html:not(.phone) .fold-row{padding-left:18px}
+html:not(.phone) .panel.row.fold-row{padding-left:28px}
+html:not(.phone) .panel.folded>:not(.fold-btn):not(.fold-title):not(.rec){display:none!important}
+html:not(.phone) .panel.folded>.fold-title{display:block;font:600 14px/24px var(--font-title);padding-left:18px}
+html:not(.phone) .panel.row.folded>.fold-title{padding-left:0}
+html:not(.phone) .panel.folded{padding-top:5px;padding-bottom:5px}
+html:not(.phone) .panel.folded>.fold-btn{top:5px}
+html:not(.phone) .fx-wrap>.folded{align-self:start}
+html.phone .fold-btn{display:none}
 .row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;min-width:0}
 .seg{display:inline-flex}
 .seg .btn{border-radius:0;margin-left:-1px}
@@ -86,7 +105,6 @@ progress{height:6px;width:100%;accent-color:var(--ink)}
 .adv[aria-checked="true"] i::after{left:13px;background:var(--panel2)}
 html:not(.avance) :is(#tabbtn-code,[data-view="cables"],.adv-only){display:none!important}
 html.avance .simple-only{display:none!important}
-html:not(.avance) #importbtn{top:calc(var(--toph,49px) + 268px)}
 #scale{width:104px}
 .num{width:54px;-moz-appearance:textfield}   /* Firefox : sinon les flèches, toujours affichées, cachent le dernier chiffre */
 #swing{width:64px}
@@ -107,27 +125,48 @@ html:not(.avance) #importbtn{top:calc(var(--toph,49px) + 268px)}
 .tab{font:600 12px var(--font-title);color:var(--ink);background:transparent;border:0;border-bottom:1px solid var(--line);min-height:52px;padding:4px;cursor:pointer}
 .tab[aria-selected="true"]{background:var(--ink);color:var(--panel2)}
 .play-m{display:none}
-#importbtn{position:sticky;top:calc(var(--toph,49px) + 320px);margin:8px 4px;min-height:44px;white-space:normal;text-align:center;line-height:1.2;padding:4px}
+/* Vues de la Groovebox : sous-liste en retrait sous son onglet */
+.gviews{display:flex;flex-direction:column;padding:3px 0 3px 4px;border-bottom:1px solid var(--line)}
+.gview{font:500 12px/1 var(--font);color:var(--ink2);background:none;border:0;border-left:2px solid var(--hair);min-height:25px;padding:0 0 0 4px;text-align:left;cursor:pointer}
+.gview:hover{color:var(--ink);background:var(--panel2)}
+.gview[aria-current]{color:var(--ink);font-weight:700;border-left-color:var(--accent);background:var(--panel2)}
+html.phone .gviews{display:none}
+html:not(.phone) #view-groovebox[data-gv="rythme"]>:not([aria-label="Motifs"],#cadresvides,#takebar,#drums),
+html:not(.phone) #view-groovebox[data-gv="melodie"]>:not([aria-label="Motifs"],#cadresvides,#takebar,.melo-wrap),
+html:not(.phone) #view-groovebox[data-gv="morceau"]>:not([aria-label="Motifs"],#cadresvides,.arr),
+html:not(.phone) #view-groovebox[data-gv="mixage"]>:not([aria-label="Motifs"],#cadresvides,[aria-label="Console"],.fx-wrap){display:none!important}
+/* « Régler une case » : au doigt seulement */
+html:not(.phone) #stepmode{display:none}
+#importbtn{position:sticky;top:calc(var(--toph,49px) + var(--tabsh,312px) + 8px);margin:8px 4px;min-height:44px;white-space:normal;text-align:center;line-height:1.2;padding:4px}
 /* « Partager » suit « Importer des sons » dans la colonne des onglets (l'en-tête n'a plus de place à 1280) */
-#share{position:sticky;top:calc(var(--toph,49px) + 380px);margin:0 4px 8px;min-height:44px;padding:4px}
-html:not(.avance) #share{top:calc(var(--toph,49px) + 328px)}
+#share{position:sticky;top:calc(var(--toph,49px) + var(--tabsh,312px) + 60px);margin:0 4px 8px;min-height:44px;padding:4px}
 .foot{margin-top:auto;position:sticky;bottom:0;display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 4px;background:var(--panel)}
 .link{font:500 11px/1.2 var(--font);color:var(--ink2);background:none;border:0;padding:3px 0;cursor:pointer;text-align:center;text-decoration:underline;text-underline-offset:2px}
 .link:hover{color:var(--ink)}
-.sign{font-size:11px;font-weight:600;color:var(--ink2);padding-top:4px}
 main{grid-area:main;padding:8px;min-width:0}
 .view{display:flex;flex-direction:column;gap:8px;min-width:0}
 
-/* Générateur et motifs */
-.gen .part{display:inline-flex;align-items:center;gap:0}
-.gen .part>span{font-weight:600;margin-right:6px}
-.gen .part .btn{border-radius:0;margin-left:-1px}
-.gen{column-gap:8px}
-.gen .btn{padding:0 6px}
-.gen h2+.lbl{margin-left:2px}
-.gen .select{max-width:150px}
-.gen .part>span{margin-right:4px}
-.gen .lock{min-width:54px}
+/* Motifs, style, parties */
+.part{display:inline-flex;align-items:center;gap:0}
+.part>span{font-weight:600;margin-right:6px}
+.part .btn{border-radius:0;margin-left:-1px;padding:0 6px}
+.part .lock{min-width:54px}
+#stylebox{flex-wrap:nowrap}
+#style{max-width:130px}
+[aria-label="Motifs"] .btn{padding-left:8px;padding-right:8px}
+[aria-label="Motifs"] .slot{padding:0}
+/* petits menus : nom du morceau, Plus, autres créations */
+.pop{position:relative;display:inline-flex}
+.popbox{position:absolute;top:calc(100% + 4px);left:0;z-index:30;display:flex;flex-direction:column;align-items:stretch;gap:4px;width:max-content;min-width:150px;max-width:280px;padding:6px;background:var(--panel);border:1px solid var(--line);border-radius:2px}
+.popbox p{margin:0;max-width:230px}
+.popnote{font-size:12px;line-height:1.35;color:var(--ink2);overflow-wrap:anywhere}
+.popbox .btn{justify-content:flex-start;text-align:left}
+#stylebox .popbox{left:auto;right:0}
+.namewrap #pmore{margin-left:-1px;padding:0 4px;min-width:0;position:relative}
+/* fichier sur l'ordinateur avec des changements non enregistrés */
+.namewrap.dirty #pmore::after{content:'';position:absolute;top:2px;right:2px;width:5px;height:5px;border-radius:50%;background:var(--accent)}
+.listen{white-space:nowrap}
+@media (max-width:1279px){.listen{display:none}}
 .slot{min-width:34px;font-size:13px}
 .slot.playing{box-shadow:inset 0 -4px 0 var(--accent)}
 /* Premiers pas et onglets en désaccord */
@@ -135,7 +174,6 @@ main{grid-area:main;padding:8px;min-width:0}
 .intro p{margin:0 0 2px}
 .banner{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 10px;margin-bottom:8px;background:var(--panel2);border:2px solid var(--accent);border-radius:2px;position:sticky;top:var(--toph,49px);z-index:19}
 .banner p{margin:0;flex:1 1 320px;font-weight:600}
-#stylenote{flex-basis:100%;margin:0}
 
 /* Grille de batterie */
 .drums{padding:6px 10px 8px}
@@ -162,13 +200,60 @@ main{grid-area:main;padding:8px;min-width:0}
 .ruler span.ph{background:var(--accent);color:var(--accent-ink)}
 .slice-cell.filled{background:var(--ink);color:var(--panel2);border-color:var(--line);touch-action:none}
 .slice-cell.filled.ph{background:var(--accent);color:var(--accent-ink)}
+/* bloc de cases sélectionné */
+.cell.sel:not(.ph){border-color:var(--ink);box-shadow:0 0 0 2px var(--ink)}
+.cell.sel:not([data-l]):not(.filled){background:color-mix(in srgb,var(--ink) 32%,var(--cell))}
+.box-bar .mono{font-weight:600}
+/* 2 ou 4 mesures affichées : cases serrées, défilement si elles passaient sous 14 px */
+.drums.multi{overflow-x:auto}
+.drums.multi .steps{display:flex;gap:1px}
+.drums.multi .steps>*{flex:1 1 0;min-width:14px}
+.drums.multi .steps>*:nth-child(4n+1):not(:first-child){margin-left:2px}
+.drums.multi .steps>*:nth-child(16n+1):not(:first-child){margin-left:7px}
+.drums.multi .dhead{position:sticky;left:0;z-index:2;background:var(--panel)}
+.drums.multi .ruler span,.barno{white-space:nowrap}
+.barno{border:0;background:none;padding:0 0 0 1px;text-align:left;font:600 11px var(--font);color:var(--ink);cursor:pointer;width:0;min-width:100%}
+.barno[aria-pressed="true"]{text-decoration:underline;text-underline-offset:2px}
+.barno.ph{background:var(--accent);color:var(--accent-ink)}
+.drums.v4 .drow{grid-template-columns:154px minmax(0,1fr);gap:6px}
+.drums.v4 .dhead{gap:2px}
+.drums.v4 .dhead input[type=range]{display:none}
+.drums.v4 .dhead .name{width:58px;padding:0 4px}
+.drums.v4 .dhead .mini{min-width:22px}
+.drums.v4 .dhead .son{padding:0 3px;font-size:11px}
 
 /* Détails des pas : roulement (traits), chance (contour en tirets), une fois sur (texte) */
-.drum-tools{margin-bottom:6px}
+.off-sign{color:var(--accent);border-color:var(--accent);white-space:nowrap}
+/* prise : le rond (carré à l'arrêt) dans la barre Motif, le choix posé en bas de la fenêtre, décompte en grand au milieu */
+.rec{width:34px;flex:none;padding:0;justify-content:center}
+[aria-label="Motifs"] .rec{padding:0}
+.rec i{width:12px;height:12px;border-radius:50%;background:var(--accent)}
+.rec.on{background:var(--accent);border-color:var(--accent)}
+.rec.on i{width:11px;height:11px;border-radius:0;background:var(--accent-ink)}
+.rec:disabled i{opacity:.4}
+html:not(.phone) #view-groovebox:is([data-gv="morceau"],[data-gv="mixage"]) #rec{display:none}
+.take-bar{position:fixed;left:50%;bottom:12px;transform:translateX(-50%);z-index:31;justify-content:center;width:max-content;max-width:calc(100vw - 24px);
+  padding:8px 12px;background:var(--panel);border:1px solid var(--line);border-radius:2px}
+.take-bar[hidden]{display:none}
+#view-groovebox:has(>.take-bar:not([hidden])){padding-bottom:130px}
+#view-groovebox :is(#drums,.kbd){scroll-margin:var(--toph,49px) 0 110px}
+.oct-grp{display:inline-flex;align-items:center;gap:8px}
+.take-bar .take-cal,.take-bar .take-end{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap}
+.take-bar [hidden]{display:none}
+.take-count{position:fixed;left:50%;top:45%;transform:translate(-50%,-50%);z-index:60;pointer-events:none;min-width:1.6em;text-align:center;
+  font:700 120px/1.4 var(--font);color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:4px}
+.drum-tools{margin-bottom:6px;column-gap:8px}
+.drum-tools h2{margin-right:4px}
+.drum-tools .sep{margin:0}
+#drumkit{max-width:150px}
+/* pendant une sélection de cases, sa barre prend la place des parties : la grille ne bouge pas */
+html:not(.phone) .drum-tools:has(>#boxbar:not([hidden]))>:is(.part,.sep){display:none}
+.note-parts{gap:6px 14px}
 .rhead{display:flex;align-items:center;gap:10px;min-width:0}
 .rhead .mono{font-weight:600}
 .rhead .beats{margin-left:auto}
-.drum-tools .btn{min-height:44px}
+html.phone .drum-tools .btn{min-height:44px}
+html.phone .drum-tools h2,html.phone .drum-tools .sep{display:none}
 .detail-mode .cell[data-v],.detail-mode .slice-cell{cursor:help}
 .cell{-webkit-touch-callout:none}
 .cell.prob{border:2px dashed var(--line)}
@@ -205,9 +290,10 @@ main{grid-area:main;padding:8px;min-width:0}
 .rollbox{overflow:auto;max-height:340px;border:1px solid var(--line);background:var(--cell)}
 .roll{display:grid;grid-template-columns:44px minmax(0,1fr);min-width:100%}
 .keys-col{position:sticky;left:0;z-index:3;background:var(--panel)}
-.keys-col div{height:var(--rh);font-size:10px;line-height:var(--rh);padding-left:4px;border-bottom:1px solid var(--hair);border-right:1px solid var(--line);white-space:nowrap}
-.keys-col div.blk{background:var(--cell-beat)}
-.keys-col div.tonic{font-weight:600;background:var(--ink);color:var(--panel2)}
+.keys-col button{display:block;width:100%;margin:0;min-height:0;border:0;border-radius:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer;padding:0;height:var(--rh);font-size:10px;line-height:var(--rh);padding-left:4px;border-bottom:1px solid var(--hair);border-right:1px solid var(--line);white-space:nowrap}
+.keys-col button:focus-visible{outline-offset:-2px}
+.keys-col button.blk{background:var(--cell-beat)}
+.keys-col button.tonic{font-weight:600;background:var(--ink);color:var(--panel2)}
 .lane{position:relative;cursor:crosshair;touch-action:none}
 .lane .lr{height:var(--rh);border-bottom:1px solid var(--hair)}
 .lane .lr.blk{background:var(--tone)}
@@ -247,14 +333,45 @@ main{grid-area:main;padding:8px;min-width:0}
 .ch .vol output{font-size:11px;width:40px;text-align:right}
 .ch .knobs{grid-template-columns:repeat(auto-fill,minmax(56px,1fr))}
 .ch .knob{width:56px}
-.fx-wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
+.fx-wrap{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
 .dj{width:100%!important;height:44px}
 .dj::-webkit-slider-runnable-track{height:8px}
 .dj::-webkit-slider-thumb{width:26px;height:40px;margin-top:-17px;background:var(--ink)}
 .dj::-moz-range-thumb{width:24px;height:38px;background:var(--ink)}
 .djl{display:flex;justify-content:space-between;font-size:11px;color:var(--ink2)}
-.hold{min-height:44px;min-width:76px;touch-action:none}
+.live{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:flex-end}
+.live-dj{width:100%;display:flex;flex-direction:column;gap:4px}
+.live-dj>.btn{align-self:center}
+.holds{display:grid;grid-template-columns:repeat(4,auto);gap:8px}
+.gest-bar{margin:2px 0 8px}
+#gesterec.on{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+html.phone .gest-bar{display:none}
+@media (max-width:759px){.holds{grid-template-columns:repeat(2,minmax(0,1fr));width:100%}}
+/* le cadre se limite à son contenu, avec un curseur court */
+@media (min-width:760px){
+  html:not(.phone) .fx-wrap{justify-items:start}
+  html:not(.phone) .fx-wrap>*{max-width:100%}
+  html:not(.phone) .live-dj{width:400px;max-width:100%}
+}
+#view-groovebox>.cadre-off{display:none!important}
+.hold{display:inline-flex;flex-direction:column;align-items:center;justify-content:center;min-height:44px;min-width:76px;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+/* la touche du clavier, discrète ; inutile au doigt */
+.hold::after{content:attr(data-key);font-size:10px;line-height:1.1;color:var(--ink2)}
+.hold.on::after{color:inherit}
+@media (pointer:coarse){.hold::after{display:none}}
+html.phone .hold::after{display:none}
 .hold.on{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+
+/* Réglages : onglets et ordre des cadres */
+.set-tabs{display:flex;flex-wrap:wrap;border-bottom:1px solid var(--line)}
+.set-tab{flex:1 1 auto;min-height:36px;padding:4px 8px;border:0;border-bottom:3px solid transparent;background:none;color:var(--ink2);font:600 13px var(--font);cursor:pointer}
+.set-tab[aria-selected="true"]{color:var(--ink);border-bottom-color:var(--accent)}
+.set-page{display:flex;flex-direction:column;gap:12px}
+.set-page[hidden]{display:none}
+#cadres li{user-select:none;-webkit-user-select:none}
+#cadres li>.cadre-name{flex:1 1 90px;cursor:grab;align-self:stretch;display:flex;align-items:center}
+#cadres li.drag{background:var(--panel2)}
+html.phone .set-tab{min-height:44px}
 
 /* Écoute des sons */
 .kit{display:flex;flex-direction:column;gap:6px}
@@ -295,14 +412,12 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
   .top .btn{padding-left:6px;padding-right:6px}
   .top label[for="pname"],.top label[for="root"],#swingv{display:none}
   #pname{width:104px}
-  #meter{width:32px}
 }
 /* à 1280, barre de défilement comprise, l'en-tête doit encore tenir avec l'interrupteur */
 @media (min-width:760px) and (max-width:1360px){
   #pname{width:102px}
   #scale{width:96px}
   #swing{width:48px}
-  #meter{width:24px}
   .play{min-width:74px}
   .top .btn,.adv{font-size:11.5px}
   .top .btn{padding-left:5px;padding-right:5px}
@@ -312,6 +427,10 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
   .adv i{width:24px}
   .adv[aria-checked="true"] i::after{left:11px}
   .top .play{font-size:12px}
+}
+/* seul cas trop serré pour le vumètre entier */
+@media (min-width:760px) and (max-width:1150px){
+  #meter{width:28px}
 }
 @media (max-width:1100px){
   .drow{grid-template-columns:206px minmax(0,1fr)}
@@ -332,9 +451,13 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
   #tablist{position:static;flex-direction:row;flex:1;min-width:0}
   .tab{flex:1 1 0;min-width:0;border-bottom:0;border-right:1px solid var(--line);height:55px;padding:0;font-size:11px}
   #importbtn,#share{display:none}
+  /* fenêtre étroite : les vues passent en ligne au-dessus des liens */
+  .gviews{position:fixed;left:0;right:0;bottom:80px;flex-direction:row;padding:2px 4px;background:var(--panel);border-top:1px solid var(--line)}
+  .gview{flex:1 1 0;min-height:32px;border-left:0;border-bottom:2px solid var(--hair);padding:0;text-align:center}
+  .gview[aria-current]{border-bottom-color:var(--accent)}
+  body:has(.gviews:not([hidden])){padding-bottom:118px}
   .play-m{display:inline-flex;min-width:54px;width:54px;height:55px;border-width:0;border-radius:0}
   .foot{position:fixed;left:0;right:0;bottom:56px;flex-direction:row;justify-content:center;gap:14px;padding:2px 4px;border-top:1px solid var(--hair)}
-  .sign{padding:0}
   main{padding:6px 6px 22px}
   .panel{padding:8px}
   .drow{grid-template-columns:minmax(0,1fr);gap:3px;padding:4px 0;border-bottom:1px solid var(--hair)}
@@ -348,10 +471,8 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
   .steps>*:nth-child(8n+5){margin-left:5px}
   .cell{height:34px}
   .drow.ruler{display:none}
-  .gen .part{width:100%}
-  .gen .part>span{margin-right:auto}
-  .gen{row-gap:4px}
-  .gen .btn,.gen .select{min-height:32px}
+  .namewrap{flex:1}
+  #stylebox{flex-wrap:wrap}
   .sep{display:none}
   .melo-wrap,.strips{grid-template-columns:minmax(0,1fr)}
   .ch{border-left:0;padding:0 0 10px;border-bottom:1px solid var(--hair)}
@@ -360,6 +481,7 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
   .velo .bars{min-width:0}
   .pads{grid-template-columns:repeat(4,minmax(0,1fr))}
   .toast{bottom:70px}
+  html:not(.phone) .take-bar{bottom:124px}
 }
 @media (pointer:coarse){
   .btn{min-height:40px}
@@ -395,3 +517,6 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
 
 /* proposition du mode Léger (perf.js) */
 .perf-offre { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 30; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center; max-width: calc(100% - 24px); width: max-content; }
+.drums.v4 .rhead{gap:6px;font-size:12px}
+.drums.v4 .rhead .beats{display:none}
+.drums.v4 .rhead h2{display:none}

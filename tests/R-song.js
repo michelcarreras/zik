@@ -269,7 +269,7 @@ function curves(S, So, G) {
     check(Math.max(...widths) - Math.min(...widths) < 1, 'largeur proportionnelle aux mesures');
     await page.click('#patadd'); await page.click('#patdup');
     check(await P('p.patterns.length') === 6 && await page.locator('#view-groovebox .slot').count() === 6, 'motifs ajoutés et dupliqués');
-    await page.click('#patname'); await page.fill('#patnametext', 'Refrain'); await page.click('#patnameok');
+    await page.click('#patmore'); await page.click('#patname'); await page.fill('#patnametext', 'Refrain'); await page.click('#patnameok');
     check(await P('p.patterns[5].name') === 'Refrain', 'motif nommé');
     await page.click(blocks + ' >> nth=1');
     await page.click('#view-groovebox .slot >> nth=5');
@@ -298,7 +298,7 @@ function curves(S, So, G) {
     await page.click('#view-groovebox .slot >> nth=1');
     await page.click('#patadd');
     await P('Zik.app.history.commit("essai", q => { q.chain = [0, 6, 1, 6]; })');
-    await page.click('#patdel');
+    await page.click('#patmore'); await page.click('#patdel');
     check(await page.locator('dialog').count() === 1, 'supprimer un motif utilisé demande confirmation');
     await page.click('dialog button:text-is("Supprimer")');
     await page.waitForFunction(() => Zik.app.history.get().patterns.length === 6, null, { timeout: 3000 }).catch(() => {});
@@ -362,10 +362,11 @@ function curves(S, So, G) {
     /* décompte : rien ne s'enregistre avant le premier temps */
     await page.click('[data-mode="pattern"]');
     await page.click('#view-groovebox .slot >> nth=10');
-    await page.click('#metro'); await page.click('#metromore'); await page.check('#countin');
+    await page.click('#metromore');
     await page.screenshot({ path: '/tmp/R-metro.png' });
     await page.click('#metromore');
     await page.click('#rec');
+    await page.check('#takeloop');
     await page.waitForTimeout(300);
     check(await page.evaluate(() => Zik.app.engine.countingIn() > 1), 'Enregistrer démarre avec le décompte');
     const kbd = page.locator('.kbd button').first();
@@ -374,10 +375,11 @@ function curves(S, So, G) {
     await page.waitForTimeout(2600);
     await kbd.dispatchEvent('keydown', { key: 'Enter' }); await page.waitForTimeout(100); await kbd.dispatchEvent('keyup', { key: 'Enter' });
     check(await P('p.patterns[10].bass.some(x => x)'), 'après le décompte, elle l’est');
-    await page.click('#rec'); await page.click('#play');
+    await page.click('#rec'); await page.click('#takekeep');
 
     /* export : boucle exacte et pistes séparées */
     await page.click('#view-groovebox .slot >> nth=0');
+    await page.click('#export'); await page.check('#exppat');
     await page.fill('#loops', '1'); await page.dispatchEvent('#loops', 'change');
     await page.check('#expexact');
     const bytes = async id => { const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 120000 }), page.click(id)]); return { name: dl.suggestedFilename(), data: fs.readFileSync(await dl.path()) }; };
@@ -391,6 +393,7 @@ function curves(S, So, G) {
     check(/pistes\.zip$/.test(zip.name) && names.length >= 3 && new Set(sizes).size === 1 && (sizes[0] - 44) / 6 === want, 'un .zip de pistes de même longueur', [zip.name, names, sizes[0]]);
     await page.locator('#expstems').scrollIntoViewIfNeeded();
     await page.screenshot({ path: '/tmp/R-export.png' });
+    await page.click('#expdlg .dlg-head .btn');
     for (const tab of ['partition', 'decoupe', 'code']) {
       await page.click('#view-groovebox .slot >> nth=0').catch(() => {});
       await page.click('#tabbtn-groovebox'); await page.click('#view-groovebox .slot >> nth=13');

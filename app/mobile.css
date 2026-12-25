@@ -29,6 +29,8 @@ html.phone .m-menu .top-transport #play,html.phone .m-menu .top-transport>.seg:n
 html.phone .m-menu .top-end{margin:0}
 html.phone .m-menu .lbl{position:static;width:64px;height:auto;clip-path:none;overflow:visible;display:block}
 html.phone .m-menu #pname{flex:1;width:auto}
+html.phone .namewrap{flex:1}
+html.phone .listen{display:none}
 html.phone .m-menu #swing{flex:1;width:auto}
 html.phone .m-menu #swingv{display:block;width:40px}
 html.phone .m-menu #scale{width:auto;flex:1}
@@ -43,7 +45,9 @@ html.phone .tabs{position:fixed;left:0;right:0;bottom:0;z-index:30;display:flex;
 html.phone #tablist{position:static;flex-direction:row;flex:1;min-width:0}
 html.phone .tab{flex:1 1 0;min-width:0;min-height:0;height:55px;padding:0;font-size:11px;border-bottom:0;border-right:1px solid var(--line)}
 html.phone .play-m{display:inline-flex;width:64px;min-width:64px;height:55px;border-width:0;border-radius:0}
-html.phone .toast{bottom:calc(64px + env(safe-area-inset-bottom))}
+/* les bulles sortent sous la barre du haut : en bas elles cachaient les boutons, et le doigt les traverse */
+html.phone .toast{top:calc(var(--toph,57px) + 6px);bottom:auto;pointer-events:none}
+html.phone .top>.co-topapply{padding:0 8px}
 html.phone .banner{position:static}
 
 /* Groovebox : sous-navigation et parties */
@@ -56,19 +60,38 @@ html.phone #view-groovebox[data-m="notes"]>[data-msec]:not([data-msec~="notes"])
 html.phone #view-groovebox[data-m="song"]>[data-msec]:not([data-msec~="song"]),
 html.phone #view-groovebox[data-m="mix"]>[data-msec]:not([data-msec~="mix"]){display:none!important}
 /* en Batterie et en Notes, le bandeau des motifs se réduit au choix et à la mesure */
-html.phone #view-groovebox:is([data-m="drums"],[data-m="notes"]) section[aria-label="Motifs"]>:not(.slots):not(.row){display:none}
+html.phone #view-groovebox:is([data-m="drums"],[data-m="notes"]) section[aria-label="Motifs"]>:not(.slots):not(.row):not(.rec){display:none}
 html.phone section[aria-label="Motifs"] .check{display:none}
 html.phone .gen .select{max-width:none;flex:1;min-width:130px}
 html.phone .gen .part{width:100%}
 html.phone .gen .part>span{margin-right:auto}
 html.phone .gen .lock{min-width:80px}
+/* au téléphone, pas de petits menus dans la groovebox : tout est à plat */
+html.phone .gen :is(#stylebox,.pop,.popbox),html.phone [aria-label="Motifs"] :is(.pop,.popbox){display:contents!important}
+html.phone :is(.gen,[aria-label="Motifs"]) .poptoggle,html.phone .gen #stylebox>label{display:none}
+html.phone #view-groovebox:is([data-m="drums"],[data-m="notes"]) [aria-label="Motifs"] .pop{display:none!important}
+html.phone .gen #stylenote{order:1;flex-basis:100%;margin:0}
+
+/* prise : pas d'enregistrement dans Morceau ; le choix se pose au-dessus de la barre du bas */
+html.phone #view-groovebox[data-m="song"] #rec{display:none}
+html.phone .rec{width:34px;min-width:34px}
+/* le rond, A à D et la mesure tiennent sur une ligne dès 360 px */
+html.phone #view-groovebox:is([data-m="drums"],[data-m="notes"]) section[aria-label="Motifs"]{padding-left:6px;padding-right:6px;column-gap:4px}
+html.phone #view-groovebox:is([data-m="drums"],[data-m="notes"]) section[aria-label="Motifs"]>.row{column-gap:3px}
+html.phone .take-bar{bottom:calc(62px + env(safe-area-inset-bottom));width:calc(100vw - 12px);max-height:45dvh;overflow:auto;padding:6px}
+html.phone #view-groovebox:has(>.take-bar:not([hidden])){padding-bottom:200px}
+html.phone #view-groovebox :is(.m-pads,.kbd){scroll-margin:calc(var(--toph,57px) + 56px) 0 calc(250px + env(safe-area-inset-bottom))}
+@media (orientation:landscape){
+  html.phone .take-bar{bottom:calc(50px + env(safe-area-inset-bottom))}
+  html.phone #view-groovebox :is(.m-pads,.kbd){scroll-margin:56px 0 150px}
+}
 
 /* Batterie : huit pads, puis les 16 cases de la voix choisie */
 html.phone .m-pads{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-bottom:8px}
 html.phone .m-pad{height:52px;border:1px solid var(--line);border-radius:2px;background:var(--panel2);color:var(--ink);font:600 12px var(--font);touch-action:manipulation;user-select:none;-webkit-user-select:none}
 html.phone .m-pad.on{background:var(--ink);color:var(--panel2)}
 html.phone .m-pad:active{background:var(--accent);color:var(--accent-ink)}
-html.phone .drums .drop-note,html.phone .drow.ruler{display:none}
+html.phone .view-ctl,html.phone .drums .drop-note,html.phone .drow.ruler{display:none}
 html.phone .drow[data-row]:not(.m-cur){display:none}
 html.phone .drow{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;padding:0;border:0}
 html.phone .dhead{flex-wrap:nowrap;gap:6px}
@@ -103,7 +126,7 @@ html.phone .ch{border-left:0;padding:0 0 10px!important;border-bottom:1px solid 
 html.phone .ch .chead .btn{min-width:48px}
 html.phone .fx-wrap{grid-template-columns:minmax(0,1fr)}
 html.phone:not(.m-fine) #view-groovebox .knobs{display:none}
-html.phone .hold{flex:1 1 40%}
+html.phone .holds{grid-template-columns:repeat(2,minmax(0,1fr));width:100%}
 
 /* la consigne à la souris est remplacée par celle au doigt, au-dessus de la grille */
 html.phone .insp>.lbl:only-child{display:none}
@@ -120,3 +143,12 @@ html.phone .insp>.lbl:only-child{display:none}
 
 /* l'offre du mode Léger reste au-dessus de la barre du bas */
 html.phone .perf-offre{bottom:calc(64px + env(safe-area-inset-bottom))}
+
+/* signe « Muette » : la rangée se resserre plutôt que d'en prendre une de plus */
+html.phone .melo>.row:has(>.off-sign:not([hidden])){column-gap:4px}
+html.phone .melo>.row:has(>.off-sign:not([hidden]))>.grow{display:none}
+html.phone .melo>.row:has(>.off-sign:not([hidden])) .seg .btn{padding:0 7px}
+html.phone .melo>.row:has(>.off-sign:not([hidden]))>.check{flex:1 1 0;min-width:72px;column-gap:4px}
+html.phone .melo>.row>.off-sign{padding:0 5px}
+/* accords : la liste occupe déjà la première ligne ; le signe (44 px au toucher) tient sur celle de « Toutes les notes » */
+html.phone .melo>.row:has(>select:not([hidden]))>.off-sign{order:1;margin:-8px 0}

@@ -74,6 +74,17 @@ const morceaux = await page.evaluate((fixture) => {
   chanson.chain = [0, 0];
   chanson.auto = { dj: [[0, -0.8], [2, 0.5]], vol: [[0, 0.3], [1, 0.8]], 'bass.cut': [[0, 0.2], [2, 1]] };
   liste.push(['chanson avec automation', chanson, 'song']);
+  /* les gestes « En direct » enregistrés dans la frise : les quatre effets, les envois, le roll et le filtre */
+  const gestes = JSON.parse(JSON.stringify(charge));
+  gestes.chain = [0, 0, 0, 0];
+  gestes.auto = {};
+  gestes.gestes = [
+    { n: 'low', at: 0.25, len: 0.5 }, { n: 'stop', at: 1.25, len: 0.5 }, { n: 'chop', at: 2, len: 0.5 }, { n: 'crush', at: 2.5, len: 0.5 },
+    { n: 'rev', at: 0.75, len: 0.25 }, { n: 'dly', at: 1.75, len: 0.25 }, { n: 'roll4', at: 3, len: 0.25 },
+    { n: 'dj', at: 3.25, len: 0.5, pts: [[0, 0], [0.5, -0.8]] }
+  ];
+  if (S.normalize(gestes).gestes.length !== 8) throw new Error('gestes refusés par state.js');
+  liste.push(['gestes « En direct »', gestes, 'song']);
   return liste.map(([nom, p, mode]) => [nom, JSON.stringify(p), mode || 'pattern']);
 }, fixture);
 

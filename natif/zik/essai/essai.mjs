@@ -415,6 +415,111 @@ try {
   fs.writeFileSync(copie, JSON.stringify({ date: Date.now() + 60000, texte: JSON.stringify(morceau) }));
   ({ nav, page } = await ouvrirZik());
   verifier('travail perdu par le navigateur : repris depuis la copie', await attendre(async () => await page.inputValue('#bpm') === '99'), await page.inputValue('#bpm'));
+
+  /* ---------- les nouveautés du site (étape 6) ---------- */
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.evaluate(() => document.querySelectorAll('dialog[open]').forEach((d) => d.close()));
+  const morceauActuel = () => page.evaluate(() => Zik.app.history.get());
+  const niveauSon = async (ms = 2000) => {
+    let max = 0;
+    for (let t = 0; t < ms; t += 150) { max = Math.max(max, await page.evaluate(() => Math.max(...Zik.app.engine.scope(new Float32Array(2048)).map(Math.abs)))); await pause(150); }
+    return max;
+  };
+  const lecture = async (oui) => { if (await page.evaluate(() => Zik.app.engine.playing) !== oui) await page.click('#play'); };
+
+  /* « Nouveau » puis Ctrl+S ne doit pas réécrire le fichier du morceau précédent */
+  await page.keyboard.press('Control+o');
+  await dialogue(un);
+  await attendre(async () => await page.inputValue('#bpm') === '112');
+  const avantNouveau = fs.readFileSync(un, 'utf8');
+  await page.click('#pmore');
+  await page.click('#nm-new');
+  await page.locator('dialog[open] button', { hasText: 'Nouveau projet' }).click();
+  await pause(1500);
+  const neuf = path.join(sortie, 'neuf.zik.json');
+  await page.keyboard.press('Control+s');
+  await pause(2000);
+  await dialogue(neuf);
+  verifier('« Nouveau » puis Ctrl+S demande un autre fichier', await attendre(() => fs.existsSync(neuf)) && fs.readFileSync(un, 'utf8') === avantNouveau);
+
+  /* les gestes d'un morceau fait sur le site sont gardés */
+  const duSite = JSON.parse(fs.readFileSync(neuf, 'utf8'));
+  duSite.chain = [0, 0];
+  duSite.gestes = [{ n: 'low', at: 0.25, len: 0.5 }, { n: 'stop', at: 1, len: 0.25 }];
+  const gestes = path.join(sortie, 'gestes.zik.json'), gestes2 = path.join(sortie, 'gestes2.zik.json');
+  fs.writeFileSync(gestes, JSON.stringify(duSite));
+  await page.keyboard.press('Control+o');
+  await dialogue(gestes);
+  await attendre(async () => (await morceauActuel()).gestes?.length === 2);
+  await page.keyboard.press('Control+Shift+s');
+  await dialogue(gestes2);
+  verifier('gestes ouverts puis réenregistrés', await attendre(() => fs.existsSync(gestes2) && JSON.parse(fs.readFileSync(gestes2)).gestes?.length === 2));
+
+  await lecture(true);
+  await pause(3000);
+  const avantEffet = await niveauSon();
+  const arret = page.locator('button', { hasText: 'Arrêt de bande' }).first();
+  await arret.scrollIntoViewIfNeeded();
+  const b = await arret.boundingBox();
+  await page.mouse.move(b.x + 5, b.y + 5);
+  await page.mouse.down();
+  await pause(2500);
+  const pendant = await niveauSon(1000);
+  await page.mouse.up();
+  await pause(1000);
+  const apresEffet = await niveauSon();
+  verifier('arrêt de bande : le son s’éteint puis revient', avantEffet > 0.05 && pendant < avantEffet * 0.3 && apresEffet > 0.05, [avantEffet, pendant, apresEffet].map((x) => x.toFixed(3)).join(' '));
+
+  await page.click('#visubtn');
+  await pause(1500);
+  const onde = () => page.evaluate(() => { const o = new Uint8Array(1024); Zik.app.engine.graph.analyser.getByteTimeDomainData(o); return Math.max(...o.map((x) => Math.abs(x - 128))); });
+  verifier('la visualisation reçoit le son du moteur', await attendre(async () => await onde() > 3, 10000));
+  await page.click('[data-visu="formes"]');
+  await pause(6000);
+  await page.screenshot({ path: path.join(sortie, 'visu.png') });
+  console.log('visualisation : ' + await page.evaluate(() => Zik.visu.mode + ' ' + document.querySelector('.visu-titre').textContent + ' ' + document.querySelector('.visu-note').textContent));
+  await page.click('[data-visu="barres"]');
+  await page.keyboard.press('Escape');
+
+  await lecture(false);
+  await page.evaluate(() => Zik.app.history.commit('essai', (d) => { d.mix.lead.mute = true; }, { raw: true }));
+  await pause(1000);
+  await page.evaluate(() => Zik.app.engine.noteOn('lead', 72, 0.9));
+  const aLaMain = await niveauSon(1500);
+  await page.evaluate(() => Zik.app.engine.noteOff('lead', 72));
+  verifier('piste muette : le jeu à la main s’entend', aLaMain > 0.02, aLaMain.toFixed(3));
+  await page.evaluate(() => Zik.app.history.commit('essai', (d) => { d.mix.lead.mute = false; }, { raw: true }));
+
+  /* le rond rouge : deux touches au clavier de l'ordinateur pendant la prise */
+  await page.evaluate(() => Zik.ecran.choisir('lead'));
+  const notesAvant = JSON.stringify((await morceauActuel()).patterns[0].lead);
+  await page.click('#rec');
+  await attendre(() => page.evaluate(() => Zik.app.engine.heardStep() >= 1), 30000);
+  for (const t of ['KeyA', 'KeyD']) { await page.keyboard.down(t); await pause(250); await page.keyboard.up(t); await pause(400); }
+  await page.locator('#takekeep').waitFor({ state: 'visible', timeout: 60000 });
+  verifier('le rond rouge écrit la prise', JSON.stringify((await morceauActuel()).patterns[0].lead) !== notesAvant);
+  await page.click('#takekeep');
+  await lecture(false);
+
+  for (const vue of ['melodie', 'mixage', 'tout']) {
+    if (!await page.locator('#gviews').isVisible()) await page.click('#tabbtn-groovebox');
+    await page.click(`[data-gview="${vue}"]`);
+    await pause(800);
+    await page.screenshot({ path: path.join(sortie, `vue-${vue}.png`) });
+  }
+
+  await page.evaluate(() => { localStorage.setItem('zik.avance', '1'); localStorage.setItem('zik.strudel', '{"lang":"strudel"}'); });
+  await page.reload();
+  await page.waitForSelector('#enregistrer');
+  await pause(3000);
+  await page.click('#tabbtn-code');
+  await pause(1500);
+  await page.evaluate(() => Zik.strudelUI.editor.replaceAll('note("c3 e3 g3").s("sawtooth").lpf(slider(700, 100, 4000))._pianoroll()'));
+  await page.click('.co-lang:not([hidden]) .co-apply');
+  verifier('Strudel joue, avec le son de la fenêtre', await attendre(() => page.evaluate(() => !!Zik.strudel.active && !Zik.natif)));
+  await pause(4000);
+  verifier('glissière et dessin de Strudel', await page.locator('.cm-slider').count() === 1 && await page.locator('.cm-viz canvas').count() === 1);
+  await page.screenshot({ path: path.join(sortie, 'strudel.png') });
   await fermerZik(nav);
 } catch (e) {
   verifier('essai interrompu', false, String(e.stack || e));

@@ -174,7 +174,7 @@ function rack() {
   console.log('-- choix et travail');
   await low.click('#drums .cell >> nth=3');
   const project = await low.evaluate(() => Zik.state.serialize(Zik.app.history.get()));
-  await low.click('#settings');
+  await low.click('#settings'); await low.click('#set-tab-son');
   check(await low.locator('#qualite').inputValue() === 'leger', 'choix affiché dans les Réglages');
   await low.selectOption('#qualite', 'complet');
   await low.waitForFunction(() => window.__eng.ctx && window.__eng.light === false && window.__eng.graph);

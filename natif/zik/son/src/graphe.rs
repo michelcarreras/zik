@@ -18,7 +18,7 @@ use zik_calcul::synthe;
 
 use crate::notes;
 use crate::peloton::{self, Peloton};
-use crate::processeurs::{Crete, Forme, Fx, Glue, Maitre, Reglage, ReglagesFx, Saturation, Synthe, Vu};
+use crate::processeurs::{Arret, Crete, Forme, Fx, Glue, Maitre, Reglage, ReglagesFx, Saturation, Synthe, Vu};
 use crate::vst;
 
 pub enum Contexte {
@@ -390,6 +390,7 @@ impl Graphe {
                 "release" => notes::Message::Relacher,
                 _ => return,
             }),
+            (Some(Noeud::Synthe(n)), "dispose") | (Some(Noeud::Glue(n)), "dispose") => n.port().post_message(Arret),
             (Some(Noeud::Synthe(n)), t) => {
                 let msg = match t {
                     "events" => synthe::Message::Evenements(synthe::evenements(&m["events"])),

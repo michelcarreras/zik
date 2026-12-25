@@ -47,7 +47,7 @@ function hooks() {
   const project = () => page.evaluate(() => Zik.app.history.get());
   const stored = k => page.evaluate(k => JSON.parse(localStorage.getItem(k)), k);
   const row = name => page.locator('#midiinputs li').filter({ has: page.getByText(name, { exact: true }) }).locator('select').first();
-  const settings = async () => { await page.click('#settings'); if (await page.locator('#midiallow').count()) await page.click('#midiallow'); await page.waitForSelector('#midiinputs li'); };
+  const settings = async () => { await page.click('#settings'); await page.click('#set-tab-son'); if (await page.locator('#midiallow').count()) await page.click('#midiallow'); await page.waitForSelector('#midiinputs li'); };
   const close = () => page.click('dialog .dlg-head .btn');
   const start = async () => {
     await page.goto(url); await page.waitForSelector('.cell[data-v]');
@@ -97,11 +97,11 @@ function hooks() {
   /* enregistrement : chacun sur sa piste, quel que soit l'écran */
   await settings(); await row('Clavier A').selectOption('chords'); await row('Clavier B').selectOption('drums'); await close();
   await page.evaluate(() => Zik.app.history.commit('vide', p => { const pat = p.patterns[0]; for (const v of Zik.state.VOICES) pat.drums[v] = Array(64).fill(0); for (const k of ['bass', 'chords', 'lead']) pat[k] = Array(64).fill(null); }));
-  await page.click('#rec'); await page.waitForFunction(() => __eng.playing); await page.waitForTimeout(200);
+  await page.click('#rec'); await page.waitForFunction(() => __eng.heardStep() >= 0);
   await m('a', 0x90, 60, 90); await m('b', 0x90, 39, 90); await page.waitForTimeout(200); await m('a', 0x80, 60, 0); await m('b', 0x80, 39, 0);
   let p = await project(), pat = p.patterns[0];
   ok(pat.chords.some(e => e && e.n.includes(60)) && pat.drums.clap.some(Boolean) && !pat.bass.some(Boolean) && !pat.lead.some(Boolean), 'enregistrement : accords et batterie');
-  await page.click('#rec'); await page.click('#play');
+  await page.click('#rec'); await page.click('#takekeep');
 
   /* associations : par clavier, les anciennes continuent */
   await page.evaluate(() => localStorage.setItem('zik.midimap', JSON.stringify({ '0:20': 'view-groovebox|bass|Réverbe' })));
@@ -263,6 +263,26 @@ function hooks() {
   await page.evaluate(() => { localStorage.setItem('zik.mididevices', '[null,{"k":"<x>"},{"k":"ab","name":5,"target":"evil"}]'); localStorage.setItem('zik.miditarget', 'evil'); });
   await start(); await settings();
   ok(await page.locator('#miditarget').inputValue() === 'auto' && await page.locator('#midiinputs li').count() === 2, 'réglages abîmés ignorés');
+
+  /* demande sans réponse : un conseil, « Réessayer », puis la réponse tardive */
+  const mute = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  await mute.addInitScript(() => {
+    window.__asks = [];
+    navigator.requestMIDIAccess = () => new Promise(res => __asks.push(res));
+    navigator.permissions.query = () => Promise.resolve({ state: 'prompt' });
+  });
+  const p2 = await mute.newPage();
+  p2.on('pageerror', e => errors.push(e.message));
+  await p2.goto(url); await p2.waitForSelector('.cell[data-v]'); await p2.keyboard.press('Escape');
+  await p2.click('#settings'); await p2.click('#set-tab-son'); await p2.click('#midiallow');
+  await p2.locator('#midistatus', { hasText: 'barre d\u2019adresse, à gauche ou à droite' }).waitFor({ timeout: 10000 });
+  ok(await p2.locator('#midiallow').textContent() === 'Réessayer', 'sans réponse : conseil et « Réessayer »');
+  await p2.click('#midiallow');
+  ok(await p2.evaluate(() => __asks.length) === 2, '« Réessayer » redemande');
+  await p2.evaluate(() => __asks[0]({ inputs: new Map(), onstatechange: null }));
+  await p2.locator('#midistatus', { hasText: 'Accès autorisé' }).waitFor();
+  ok(!await p2.locator('#midiallow').count(), 'réponse tardive prise en compte');
+  await mute.close();
 
   ok(!errors.length, 'aucune erreur dans la console ' + errors.join(' | '));
   await browser.close(); server.close();

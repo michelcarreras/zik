@@ -71,10 +71,10 @@ function hooks(refuse) {
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await page.mouse.down(); await page.waitForTimeout(700); await page.mouse.up();
   ok(await page.locator('dialog #st-p').count() === 1, 'appui long : panneau');
   await page.keyboard.press('Escape');
-  await page.click('#stepmode');
-  await cell('clap', 12).click();
-  ok(await page.locator('dialog #st-p').count() === 1, 'mode « Détails du pas » : un clic ouvre le panneau');
-  await page.locator('#st-p').fill('30'); await page.keyboard.press('Escape'); await page.click('#stepmode');
+  ok(!await page.isVisible('#stepmode'), 'ordinateur : pas de bouton « Régler une case »');
+  await cell('clap', 12).click({ button: 'right' });
+  ok(await page.locator('dialog #st-p').count() === 1, 'case vide, clic droit : panneau');
+  await page.locator('#st-p').fill('30'); await page.keyboard.press('Escape');
   const note = page.locator('#lane .note').first();
   await note.scrollIntoViewIfNeeded();
   await note.click();
@@ -130,7 +130,7 @@ function hooks(refuse) {
   await page.keyboard.press('Escape');
 
   /* ---------- Clavier MIDI ---------- */
-  await page.click('#settings');
+  await page.click('#settings'); await page.click('#set-tab-son');
   ok(await page.evaluate(() => __asked) === 0, 'rien n’est demandé avant le clic');
   await page.click('#midiallow');
   await page.waitForSelector('#midiinputs li');
@@ -162,7 +162,7 @@ function hooks(refuse) {
   ok((await project(page)).params.bass.cut === 18000, 'molette de modulation : filtre ouvert');
   await page.evaluate(() => { __midi(0x99, 38, 90); __midi(0x89, 38, 0); });
   ok((await notes()).some(x => x.join() === 'drum,snare,90'), 'canal 10, note 38 : caisse claire');
-  await page.locator('#drums .drum-tools .drop-note').click();
+  await page.locator('#drumhint').click();
   await page.evaluate(() => { __midi(0x90, 36, 90); __midi(0x80, 36, 0); });
   ok((await notes()).some(x => x.join() === 'drum,kick,90'), 'grille de batterie choisie : note 36 joue le kick');
   await page.evaluate(() => { __midi(0x90, 45, 100); __plug(false); });
@@ -174,20 +174,19 @@ function hooks(refuse) {
   await page.evaluate(() => __plug(true));
   // enregistrement
   await page.click('#rec');
-  await page.waitForFunction(() => __eng.playing);
-  await page.waitForTimeout(150);
+  await page.waitForFunction(() => __eng.heardStep() >= 0);
   await page.evaluate(() => { __midi(0x90, 40, 64); });
   await page.waitForTimeout(200);
   await page.evaluate(() => { __midi(0x80, 40, 0); });
-  await page.locator('#drums .drum-tools .drop-note').click();
+  await page.locator('#drumhint').click();
   await page.evaluate(() => { __midi(0x90, 39, 110); });
   await page.waitForTimeout(200);
   p = await project(page);
   ok(p.patterns[0].bass.some(e => e && e.n === 40 && Math.abs(e.v - 0.5) < 0.02), 'enregistrement d’une note, avec sa force');
   ok(p.patterns[0].drums.clap.some(Boolean), 'enregistrement d’un pad de batterie');
-  await page.click('#rec'); await page.click('#play');
+  await page.click('#rec'); await page.click('#takekeep');
   // association d'un bouton
-  await page.click('#settings'); await page.click('#midilearn');
+  await page.click('#settings'); await page.click('#set-tab-son'); await page.click('#midilearn');
   const knob = page.locator('#view-groovebox .ch[data-ch="bass"] .knob').filter({ hasText: 'Réverbe' });
   await knob.scrollIntoViewIfNeeded();
   await knob.click();
@@ -207,6 +206,7 @@ function hooks(refuse) {
     pat.lead = Array(64).fill(null); pat.lead[0] = { n: 69, v: 0.8, len: 16 };
   }));
   await page.evaluate(() => scrollTo(0, 0));
+  await page.click('#export');
   await page.locator('#resample').scrollIntoViewIfNeeded();
   await page.click('#resample');
   await shot(page, 'reenregistrer-1440');
@@ -270,6 +270,7 @@ function hooks(refuse) {
     await m.locator('#stepmode').scrollIntoViewIfNeeded();
     await m.locator('#stepmode').evaluate(e => e.scrollIntoView({ block: 'start' }));
     await shot(m, 'pas-grille-' + tag);
+    ok(await m.textContent('#stepmode') === 'Régler une case', tag + ' : bouton « Régler une case »');
     await m.tap('#stepmode');
     await m.tap('.cell[data-v="kick"][data-c="4"]');
     await m.waitForSelector('dialog #st-p');
@@ -277,11 +278,11 @@ function hooks(refuse) {
     const small = await m.locator('dialog .btn, dialog .select').evaluateAll(l => l.filter(e => e.offsetParent && e.getBoundingClientRect().height < 43.5).map(e => e.textContent + ' ' + e.getBoundingClientRect().height));
     ok(!small.length, tag + ' : cibles de 44 px dans le panneau ' + small.join(', '));
     await m.tap('dialog .dlg-head .btn');
-    await m.tap('#menubtn'); await m.tap('#settings'); await m.tap('#midiallow'); await m.waitForSelector('#midiinputs li');
+    await m.tap('#menubtn'); await m.tap('#settings'); await m.tap('#set-tab-son'); await m.tap('#midiallow'); await m.waitForSelector('#midiinputs li');
     await m.locator('#midipanel').scrollIntoViewIfNeeded();
     await shot(m, 'midi-' + tag);
     await m.tap('dialog .dlg-head .btn');
-    await m.tap('.m-nav [data-s="mix"]');
+    await m.tap('#menubtn'); await m.tap('#export');
     await m.locator('#resample').scrollIntoViewIfNeeded();
     await m.tap('#resample'); await shot(m, 'reenregistrer-' + tag);
     await m.tap('#rs-go');
@@ -293,13 +294,13 @@ function hooks(refuse) {
     await m.context().close();
   }
   const no = await open({ viewport: { width: 390, height: 844 } }, true);
-  await no.click('#settings'); await no.click('#midiallow');
+  await no.click('#settings'); await no.click('#set-tab-son'); await no.click('#midiallow');
   await no.waitForFunction(() => /refusé/.test(document.querySelector('#midistatus').textContent));
   ok(/sa propre adresse/.test(await no.locator('#midistatus').innerText()), 'refus expliqué');
   const none = await (await browser.newContext()).newPage();
   await none.addInitScript(() => { Object.defineProperty(navigator, 'requestMIDIAccess', { value: undefined }); });
   await none.route(/fonts\.(googleapis|gstatic)/, r => r.abort());
-  await none.goto(url); await none.click('#settings');
+  await none.goto(url); await none.click('#settings'); await none.click('#set-tab-son');
   ok(/ne donne pas accès au MIDI/.test(await none.locator('#midistatus').innerText()) && !(await none.locator('#midiallow').count()), 'navigateur sans Web MIDI expliqué');
 
   ok(!errors.length, 'aucune erreur dans la console ' + errors.join(' | '));

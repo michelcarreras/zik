@@ -24,7 +24,7 @@
         return [btn(label, { class: cls || 'btn', onclick: () => input.click() }), input];
       };
       const zone = h('div', { class: 'dropzone', id: 'impdrop' },
-        h('p', { text: 'Déposez ici des fichiers, un dossier entier, une archive .zip ou une SoundFont .sf2.' }),
+        h('p', { text: Zik.touch() ? 'Ajoutez des fichiers audio, une archive .zip ou une SoundFont .sf2.' : 'Déposez ici des fichiers, un dossier entier, une archive .zip ou une SoundFont .sf2.' }),
         h('div', { class: 'row imp-picks' },
           pick('imp-files', 'Fichiers audio', { multiple: true, accept: 'audio/*' }, 'btn on'),
           pick('imp-folder', 'Un dossier', { webkitdirectory: true, multiple: true }),
