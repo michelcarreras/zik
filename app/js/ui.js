@@ -2660,7 +2660,7 @@ const SHORTCUTS = [
   ['Groovebox', [
     ['Flèches', 'se déplacer dans la grille'], ['Entrée', 'allumer ou éteindre le pas'],
     ['Maj + clic, Maj + glisser, Maj + flèches', 'sélectionner un bloc de cases de la batterie'], ['Suppr', 'vider les cases sélectionnées'],
-    ['Ctrl ou Cmd + C, X, V', 'copier, couper, coller les cases'], ['Échap', 'désélectionner'], ['Ctrl + molette sur la grille', 'afficher 1, 2 ou 4 mesures'], ['1 à 9, 0', 'force du coup survolé ou sélectionné, 0 l\u2019efface'],
+    ['Ctrl ou Cmd + C, X, V', 'copier, couper, coller les cases'], ['Échap', 'désélectionner'], ['Ctrl + molette sur la grille', 'afficher 1, 2 ou 4 mesures'], ['Ctrl + molette sur la frise', 'zoomer le morceau'], ['1 à 9, 0', 'force du coup survolé ou sélectionné, 0 l\u2019efface'],
     ['P, R, C', 'sur un coup : probabilité, répétition, condition'], ['P, C', 'sur une note : probabilité, condition (hors mode clavier)'],
     ['1 à 9', 'sur la ligne des tranches : choisir la tranche'], ['Suppr, double-clic, clic droit', 'effacer la note'],
     ['Mode clavier : rangées Q et Z', 'jouer la piste choisie'], ['Mode clavier : W et X', 'octave plus bas, plus haut']

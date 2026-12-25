@@ -141,6 +141,37 @@ const check = (ok, label, extra) => { console.log((ok ? 'ok    ' : 'ÉCHEC ') + 
     await page.click('[data-bars="1"]');
     check(await page.locator('.cell[data-v="kick"]').count() === 16 && await page.locator('[data-view="2"]').isDisabled(), 'motif d\u2019une mesure : une seule affichée');
 
+    /* zoom de la frise */
+    for (let i = 0; i < 12; i++) await page.click('#addchain');
+    const frise = () => page.evaluate(() => {
+      const s = document.querySelector('.arr-scroll'), r = [...document.querySelectorAll('.arr-ruler button.num')].map(b => { const g = document.createRange(); g.selectNodeContents(b); return g.getBoundingClientRect(); });
+      return { over: s.scrollWidth - s.clientWidth, left: s.scrollLeft, bar: document.querySelector('.arr-ruler button').getBoundingClientRect().width, clash: r.some((x, i) => i && x.left < r[i - 1].right), y: scrollY };
+    });
+    for (let i = 0; i < 3; i++) await page.click('[aria-label="Agrandir la frise"]');
+    const big = await frise();
+    check(big.over > 0, 'zoom : la frise dépasse', big);
+    await page.locator('.arr-scroll').hover();
+    const y = (await frise()).y;
+    await page.mouse.wheel(0, 200);
+    await page.waitForFunction(() => document.querySelector('.arr-scroll').scrollLeft > 0, null, { timeout: 3000 });
+    check((await frise()).y === y, 'molette : défile la frise, pas la page');
+    await page.keyboard.down('Control'); await page.mouse.wheel(0, 100); await page.keyboard.up('Control');
+    await page.waitForFunction(w => document.querySelector('.arr-ruler button').getBoundingClientRect().width < w, big.bar, { timeout: 3000 });
+    check(true, 'Ctrl + molette réduit');
+    await page.click('#arrfit');
+    let fit = await frise();
+    check(fit.over <= 0 && !fit.clash, 'Tout voir : tient dans la largeur', fit);
+    for (let i = 0; i < 40; i++) await page.click('#addchain');
+    await page.click('#autotoggle');
+    await page.click('#fadeout');
+    fit = await frise();
+    check(fit.over <= 0 && !fit.clash && await page.getAttribute('#arrfit', 'aria-pressed') === 'true', 'Tout voir reste actif quand le morceau s\u2019allonge', fit);
+    if (SHOTS) await page.screenshot({ path: SHOTS + '/frise-' + width + '.png', fullPage: true });
+    await page.reload(); await page.waitForSelector('.cell[data-v]');
+    check(await page.getAttribute('#arrfit', 'aria-pressed') === 'true' && (await frise()).over <= 0, 'zoom mémorisé');
+    await page.click('[aria-label="Agrandir la frise"]');
+    check(await page.getAttribute('#arrfit', 'aria-pressed') === 'false', 'un zoom quitte Tout voir');
+
     await page.click('#help');
     check((await page.textContent('#helpkeys')).includes('Ctrl + molette'), 'aide à jour');
     check(!errors.length, 'aucune erreur', errors);

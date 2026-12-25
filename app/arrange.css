@@ -6,6 +6,7 @@
 .arr-rep .btn{border-radius:2px 0 0 2px}
 .arr-rep .num{width:48px;margin-left:-1px;border-radius:0 2px 2px 0}
 .arr-zoom{min-width:28px;font-size:14px}
+.arr-view{gap:6px}
 .arr-tools{gap:6px 10px}
 .arr-body{display:grid;grid-template-columns:150px minmax(0,1fr);gap:6px}
 .arr-names{display:flex;flex-direction:column;min-width:0}
@@ -19,10 +20,17 @@
 .arr-ruler button{flex:none;height:22px;padding:0 0 0 3px;border:0;border-left:1px solid var(--hair);background:transparent;color:var(--ink2);font:500 10px var(--font);text-align:left;overflow:hidden;cursor:pointer}
 .arr-ruler button.b4{border-left-color:var(--line);color:var(--ink);font-weight:600}
 .arr-ruler button:hover{background:var(--ink);color:var(--panel2)}
+.arr-ruler.tight button{padding:0;min-width:0}
+.arr-ruler.tight button:not(.b4){border-left-color:transparent}
+.arr-ruler.tight button.num{padding-left:2px;overflow:visible;white-space:nowrap}
 .arr-blocks{display:flex;height:38px}
 .arr-block{flex:none;height:36px;min-width:0;display:flex;align-items:center;gap:6px;padding:0 6px;overflow:hidden;white-space:nowrap;border:1px solid var(--line);border-radius:2px;background:var(--panel2);color:var(--ink);font:500 11px var(--font);cursor:grab}
 .arr-block b{font:600 14px var(--font-title)}
 .arr-block span{overflow:hidden;text-overflow:ellipsis}
+.arr-block.tight{padding:0;justify-content:center}
+.arr-block.tight span{display:none}
+.arr-block.tight b{font-size:11px}
+.arr-block.tiny b{font-size:8px}
 .arr-block[aria-selected="true"]{background:var(--ink);color:var(--panel2);box-shadow:inset 0 0 0 1px var(--panel2)}
 .arr-block.playing{border-color:var(--accent);box-shadow:inset 0 -5px 0 var(--accent)}
 .arr-block.before{box-shadow:inset 4px 0 0 var(--accent)}

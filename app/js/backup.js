@@ -34,6 +34,7 @@
     'zik.skin': raw => (word(raw) ? raw : null),
     'zik.help': among('vu'),
     'zik.auto': among('0', '1'),
+    'zik.frise': raw => (raw === 'tout' || (+raw >= 1 && +raw <= 432) ? raw : null),
     'zik.avance': among('0', '1'),
     'zik.qualite': among('auto', 'leger', 'complet'),
     'zik.qualite.non': among('1'),

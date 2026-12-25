@@ -12,8 +12,12 @@ const fr = (x) => String(Math.round(x * 100) / 100).replace('.', ',');
 Zik.arrange = function (api) {
   const { h, btn, opt, P, commit, toast, ui } = api;
   const So = Zik.song, L = So.LETTERS;
-  let anchor = 0, focus = 0, ppb = 32, zoom = 1, barFocus = 0, sig = '', drag = null, head = null, pointFocus = null;
+  let anchor = 0, focus = 0, ppb = 32, barFocus = 0, sig = '', drag = null, head = null, pointFocus = null;
   let open = api.store.get('zik.auto') === '1';
+  /* zoom de la frise : null (automatique), 'tout' (tout le morceau dans la largeur) ou des pixels par mesure */
+  const PPB_MAX = 432;
+  const saved = api.store.get('zik.frise');
+  let zoom = saved === 'tout' ? 'tout' : +saved >= 1 ? Math.min(PPB_MAX, +saved) : null;
   const shown = new Set();                    // courbes ouvertes sans point encore
 
   const range = () => [Math.min(anchor, focus), Math.max(anchor, focus)];
@@ -77,8 +81,10 @@ Zik.arrange = function (api) {
   R.del = btn('Retirer', { id: 'arrdel', title: 'Retire les blocs sélectionnés (Suppr)', onclick: remove });
   R.clear = btn('Vider le morceau', { id: 'arrclear', onclick: clearSong });
   R.toggle = btn('Automation', { id: 'autotoggle', onclick: () => { open = !open; api.store.set('zik.auto', open ? '1' : '0'); render(); } });
-  R.zoomOut = btn('−', { class: 'btn arr-zoom', 'aria-label': 'Réduire la frise', onclick: () => { zoom = Math.max(0.25, zoom / 1.5); render(); } });
-  R.zoomIn = btn('+', { class: 'btn arr-zoom', 'aria-label': 'Agrandir la frise', onclick: () => { zoom = Math.min(6, zoom * 1.5); render(); } });
+  R.zoomOut = btn('−', { class: 'btn arr-zoom', 'aria-label': 'Réduire la frise', onclick: () => zoomBy(1 / 1.5) });
+  R.zoomIn = btn('+', { class: 'btn arr-zoom', 'aria-label': 'Agrandir la frise', onclick: () => zoomBy(1.5) });
+  R.fit = btn('Tout voir', { id: 'arrfit', 'aria-pressed': 'false', title: 'Tout le morceau tient dans la largeur', onclick: () => setZoom('tout') });
+  const view = h('div', { class: 'row arr-view', title: 'Aussi avec Ctrl + molette sur la frise' }, h('span', { class: 'lbl', text: 'Zoom' }), h('span', { class: 'seg' }, R.zoomOut, R.zoomIn), R.fit);
 
   R.pick = h('select', { class: 'select', id: 'autopick', 'aria-label': 'Ajouter une courbe', onchange: () => { if (R.pick.value) shown.add(R.pick.value); R.pick.value = ''; render(); } });
   R.pick.append(opt('', 'Ajouter une courbe…'), ...Object.entries(So.TARGETS).map(([k, t]) => opt(k, t.name)));
@@ -103,8 +109,8 @@ Zik.arrange = function (api) {
   R.scroll = h('div', { class: 'arr-scroll' }, R.content);
   const el = h('section', { class: 'panel arr', 'aria-label': 'Morceau' },
     h('div', { class: 'row arr-bar' }, h('h2', { text: 'Morceau' }), R.info, R.add, R.insert, R.dup,
-      h('span', { class: 'row arr-rep' }, R.rep, R.times), R.del, R.clear, h('span', { class: 'grow' }), R.toggle, h('span', { class: 'seg' }, R.zoomOut, R.zoomIn)),
-    R.tools, h('div', { class: 'arr-body' }, R.names, R.scroll));
+      h('span', { class: 'row arr-rep' }, R.rep, R.times), R.del, R.clear, h('span', { class: 'grow' }), R.toggle),
+    R.tools, view, h('div', { class: 'arr-body' }, R.names, R.scroll));
   el.addEventListener('focusin', () => { ui.zone = 'arr'; });
   el.addEventListener('pointerdown', () => { ui.zone = 'arr'; }, true);
 
@@ -179,7 +185,8 @@ Zik.arrange = function (api) {
     const t = So.TARGETS[key], w = total() * ppb;
     box.textContent = '';
     const s = svg('svg', { width: w, height: LANE_H, class: 'arr-svg' }, box);
-    for (let b = 0; b <= total(); b++) svg('line', { x1: b * ppb, x2: b * ppb, y1: 0, y2: LANE_H, class: b % 4 ? 'g' : 'g g4' }, s);
+    const gap = ppb >= 8 ? 1 : ppb >= 2 ? 4 : 16;
+    for (let b = 0; b <= total(); b += gap) svg('line', { x1: b * ppb, x2: b * ppb, y1: 0, y2: LANE_H, class: b % (gap === 1 ? 4 : gap * 4) ? 'g' : 'g g4' }, s);
     const mixer = yOf(t, t.mixer(P()));
     svg('line', { x1: 0, x2: w, y1: mixer, y2: mixer, class: 'mixer' }, s);
     if (!points.length) return;
@@ -267,6 +274,37 @@ Zik.arrange = function (api) {
     focusPoint(key, i);
   }
 
+  /* ---------- Zoom ---------- */
+  function setZoom(z) {
+    zoom = z;
+    api.store.set('zik.frise', String(z));
+    render();
+  }
+  /* x : position à l'écran qui doit rester sur la même mesure (sinon le milieu de la frise) */
+  function zoomBy(k, x) {
+    const box = R.scroll.getBoundingClientRect();
+    const at = x === undefined ? box.width / 2 : x - box.left, bar = (R.scroll.scrollLeft + at) / ppb;
+    const low = Math.min(6, (R.scroll.clientWidth - 6) / total());
+    const next = Math.round(clamp(ppb * k, Math.min(low, ppb), PPB_MAX) * 1000) / 1000;
+    if (next === ppb) return;
+    setZoom(next);
+    R.scroll.scrollLeft = bar * ppb - at;
+  }
+  /* Ctrl + molette (et pincement au pavé tactile) : zoom sous le pointeur. Molette seule : défile en largeur, puis rend la main à la page. */
+  R.scroll.addEventListener('wheel', (e) => {
+    const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? R.scroll.clientWidth : 1, dy = e.deltaY * unit;
+    if (e.ctrlKey || e.metaKey) {
+      e.preventDefault();
+      if (dy) zoomBy(Math.exp(-clamp(dy, -100, 100) * 0.004), e.clientX);
+      return;
+    }
+    if (e.shiftKey || Math.abs(dy) <= Math.abs(e.deltaX * unit)) return;
+    const s = R.scroll, max = s.scrollWidth - s.clientWidth;
+    if (max <= 1 || (dy < 0 ? s.scrollLeft <= 0 : s.scrollLeft >= max - 1)) return;
+    e.preventDefault();
+    s.scrollLeft += dy;
+  }, { passive: false });
+
   /* ---------- Affichage ---------- */
   function reveal(x, w) {
     const s = R.scroll;
@@ -287,8 +325,11 @@ Zik.arrange = function (api) {
     R.lanes.hidden = !open;
     const list = open ? lanes() : [];
     const room = R.scroll.clientWidth || 900;
-    ppb = Math.round(clamp(room / Math.max(bars, 16), 22, 72) * zoom);
-    ppb = Math.max(6, ppb);
+    /* 6 px de marge : le point d'une courbe posé à la toute fin ne crée pas de défilement */
+    ppb = zoom === 'tout' ? Math.floor(Math.min(200, (room - 6) / bars) * 1000) / 1000
+      : zoom || Math.round(clamp(room / Math.max(bars, 16), 22, 72));
+    R.fit.setAttribute('aria-pressed', String(zoom === 'tout'));
+    R.fit.classList.toggle('on', zoom === 'tout');
     const next = JSON.stringify([p.chain, p.patterns.map((x) => [x.bars, x.name]), open ? p.auto : 0, list, ppb, a, z, focus,
       list.map((k) => So.TARGETS[k].mixer(p))]);
     if (next === sig) return;
@@ -297,13 +338,20 @@ Zik.arrange = function (api) {
     R.content.style.width = bars * ppb + 'px';
     R.ruler.textContent = '';
     barFocus = Math.min(barFocus, bars - 1);
-    const every = ppb >= 20 ? 1 : ppb >= 10 ? 4 : 8;
-    for (let i = 0; i < bars; i++) R.ruler.append(h('button', { type: 'button', 'data-bar': i, tabindex: i === barFocus ? '0' : '-1', style: 'width:' + ppb + 'px',
-      class: i % 4 ? '' : 'b4', text: i % every ? '' : String(i + 1), 'aria-label': 'Lire à partir de la mesure ' + (i + 1), title: 'Lire à partir de la mesure ' + (i + 1) }));
+    /* un numéro toutes les 1, 2, 4, 8… mesures : au moins 24 px entre deux, et pas de numéro coupé au bout */
+    let every = 1;
+    while (every * ppb < 24) every *= 2;
+    const tight = ppb < 24;
+    R.ruler.classList.toggle('tight', tight);
+    for (let i = 0; i < bars; i++) {
+      const num = i % every === 0 && (!i || (bars - i) * ppb >= 20);
+      R.ruler.append(h('button', { type: 'button', 'data-bar': i, tabindex: i === barFocus ? '0' : '-1', style: 'width:' + ppb + 'px',
+        class: ((tight ? num : i % 4 === 0) ? 'b4' : '') + (num ? ' num' : ''), text: num ? String(i + 1) : '', 'aria-label': 'Lire à partir de la mesure ' + (i + 1), title: 'Lire à partir de la mesure ' + (i + 1) }));
+    }
     R.blocks.textContent = '';
     p.chain.forEach((pi, i) => {
       const w = p.patterns[pi].bars;
-      R.blocks.append(h('div', { role: 'option', class: 'arr-block', draggable: 'true', 'data-i': i, 'data-p': pi,
+      R.blocks.append(h('div', { role: 'option', class: 'arr-block' + (w * ppb < 12 ? ' tight tiny' : w * ppb < 34 ? ' tight' : ''), draggable: 'true', 'data-i': i, 'data-p': pi,
         'aria-selected': String(i >= a && i <= z), tabindex: i === focus ? '0' : '-1', style: 'width:' + w * ppb + 'px',
         'aria-label': 'Bloc ' + (i + 1) + ' sur ' + n + ', motif ' + label(pi) + ', ' + w + ' mesure(s), à la mesure ' + (s[i] + 1),
         title: 'Motif ' + label(pi) + ', ' + w + ' mesure(s)' }, h('b', { text: L[pi] }), p.patterns[pi].name ? h('span', { text: p.patterns[pi].name }) : null));
