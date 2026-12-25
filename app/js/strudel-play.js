@@ -316,6 +316,13 @@ function analysersFor(id) {
   return [...analyserKeys].filter((k) => k.slice(4).split(',').includes(String(id))).map((k) => lib.sd.getAnalyserById(k, 8192));
 }
 
+/* mode Léger, à l'écoute seulement : la réverbération et le supersaw, comme ceux de la groovebox */
+function lighten(note) {
+  const max = Zik.perf.LIGHT;
+  if (note.room > 0) note.roomsize = Math.min(Number(note.roomsize) || 2, max.reverb);
+  if (note.s === 'supersaw') note.unison = Math.min(Number(note.unison) || 5, max.unison);
+}
+
 /* les notes d'une double croche : index depuis le départ, instant et durée donnés par le moteur */
 function schedule(program, index, time, dur) {
   const begin = index / 16, cps = 1 / (16 * dur);
@@ -332,6 +339,7 @@ function schedule(program, index, time, dur) {
     const at = hap.whole.begin.valueOf();
     const t = time + (at - begin) / cps;
     const note = { ...value };
+    if (!exporting && engine.light) lighten(note);
     if (!exporting) {
       const marks = hap.context || {};
       const viz = (marks.zikViz || []).filter((id) => analysed.has(id));
@@ -340,7 +348,8 @@ function schedule(program, index, time, dur) {
         note.fft = 8;                 // 2^13 = 8192 échantillons, comme demandé à la lecture
         analyserKeys.add(note.analyze);
       }
-      if (marks.locations && marks.locations.length && notes.length < 2000) {
+      // en Léger, rien n'est gardé pour encadrer les sons : l'écran cède avant le son
+      if (!engine.light && marks.locations && marks.locations.length && notes.length < 2000) {
         notes.push({ program, start: t, end: t + Math.max(0.08, hap.duration.valueOf() / cps), locations: marks.locations });
       }
     }

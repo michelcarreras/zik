@@ -81,9 +81,10 @@ function writePrefs(p) {
 function mount(root, app) {
   const S = () => Zik.strudel;
   let editor, statusBox, errorList, beat, host, soloBtns, examples;
-  let visible = false, raf = 0, lastStep = -2, storeTimer = 0, busy = 0, typed = false;
+  let visible = false, raf = 0, pause = 0, lastStep = -2, storeTimer = 0, busy = 0;
   let synced = '', edited = false, applied = null, errors = [], runtime = '';
   let sent = [];                        // les derniers programmes envoyés au moteur (celui qui joue, celui qui attend)
+  let shown = null;                     // erreurs affichées
   let drawings = [], colors = null, colorsAt = 0, drawnAt = 0, dirty = false;
 
   const starter = () => Zik.strudelExamples[0].code;
@@ -125,12 +126,16 @@ function mount(root, app) {
     else if (!playing) { text = 'Strudel est prêt : appuyez sur Lecture.'; kind = 'ok'; }
     else if (editor.get() === appliedText()) { text = 'Strudel joue ce texte.'; kind = 'ok'; }
     else text = `Texte modifié, pas encore appliqué : ${Zik.touch() ? 'touchez « Appliquer »' : MOD + '+Entrée'}.`;
-    statusBox.textContent = text;
-    statusBox.className = 'co-status co-' + kind;
-    errorList.replaceChildren(...errors.map((e) => el('li', null, el('button', { type: 'button', class: 'co-errbtn', onclick: () => jump(e) },
-      el('span', { class: 'co-where', text: 'Ligne ' + e.line + ', colonne ' + e.col }), el('span', { text: e.msg })))));
-    errorList.hidden = !errors.length;
-    stopBtn.disabled = !s.active;
+    // appelée à chaque double croche : on ne touche à la page que si quelque chose change
+    if (statusBox.textContent !== text) statusBox.textContent = text;
+    if (statusBox.className !== 'co-status co-' + kind) statusBox.className = 'co-status co-' + kind;
+    if (shown !== errors) {
+      shown = errors;
+      errorList.replaceChildren(...errors.map((e) => el('li', null, el('button', { type: 'button', class: 'co-errbtn', onclick: () => jump(e) },
+        el('span', { class: 'co-where', text: 'Ligne ' + e.line + ', colonne ' + e.col }), el('span', { text: e.msg })))));
+      errorList.hidden = !errors.length;
+    }
+    if (stopBtn.disabled !== !s.active) stopBtn.disabled = !s.active;
   }
 
   function jump(e) {
@@ -283,7 +288,9 @@ function mount(root, app) {
   function frame(now) {
     raf = 0;
     if (!visible) return;
-    raf = requestAnimationFrame(frame);
+    // en Léger, une quinzaine à une vingtaine d'images par seconde, comme le reste de Zik
+    if (app.engine && app.engine.light) raf = 0, pause = setTimeout(() => { pause = 0; raf = requestAnimationFrame(frame); }, 45);
+    else raf = requestAnimationFrame(frame);
     const engine = app.engine;
     const step = engine && engine.playing && S().active ? Math.floor(engine.position().step) % 16 : -1;
     const key = engine && engine.playing ? step : -2;
@@ -387,9 +394,9 @@ function mount(root, app) {
     show() {
       visible = true; lastStep = -3; sync();
       if (applied) refreshDrawings();        // le mode Léger a pu changer
-      if (!raf) raf = requestAnimationFrame(frame);
+      if (!raf && !pause) raf = requestAnimationFrame(frame);
     },
-    hide() { visible = false; store(); cancelAnimationFrame(raf); raf = 0; }
+    hide() { visible = false; store(); cancelAnimationFrame(raf); clearTimeout(pause); raf = pause = 0; }
   };
 }
 

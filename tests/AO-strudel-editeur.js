@@ -64,7 +64,7 @@ $: n("0 2 4 6").scale("A3:minor").s("triangle").gain(.3)
   assert.strictEqual(await page.locator('.cm-slider').count(), 1);
   assert.strictEqual(await page.locator('.cm-viz').count(), 0);
   await play(page, CODE);
-  await page.locator('.cm-on').first().waitFor();
+  await page.locator('.cm-on').first().waitFor();          // ordinateur : les sons sont encadrés
   assert.strictEqual(await page.locator('.cm-viz canvas').count(), 6);
   for (let i = 0; i < 6; i++) assert(await inked(page, i), 'dessin vide : ' + i);
 
@@ -109,6 +109,9 @@ $: n("0 2 4 6").scale("A3:minor").s("triangle").gain(.3)
   await play(phone, CODE);
   assert.strictEqual(await phone.locator('.cm-viz').count(), 2);
   assert(await phone.locator('.st-drawnote').isVisible());
+  // téléphone, mode Léger automatique : le son d'abord, aucun cadre
+  await phone.waitForTimeout(1500);
+  assert.strictEqual(await phone.locator('.cm-on').count(), 0);
   await phone.locator('.cm-slider').evaluate((e) => e.scrollIntoView({ block: 'center' }));
   const b = await phone.locator('.cm-slider').boundingBox();
   await phone.touchscreen.tap(b.x + b.width - 8, b.y + b.height / 2);
