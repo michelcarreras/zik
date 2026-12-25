@@ -296,7 +296,7 @@ main{grid-area:main;padding:8px;min-width:0}
 .ch .vol output{font-size:11px;width:40px;text-align:right}
 .ch .knobs{grid-template-columns:repeat(auto-fill,minmax(56px,1fr))}
 .ch .knob{width:56px}
-.fx-wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
+.fx-wrap{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
 .dj{width:100%!important;height:44px}
 .dj::-webkit-slider-runnable-track{height:8px}
 .dj::-webkit-slider-thumb{width:26px;height:40px;margin-top:-17px;background:var(--ink)}

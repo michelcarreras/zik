@@ -83,6 +83,7 @@ async function scenario(browser, hostUrl, { same, downloads }) {
   }));
   await step('arrêt', async () => { await frame.click('#play'); await page.waitForTimeout(2500); });
   await step('export WAV', async () => {
+    await frame.click('#export'); await frame.check('#exppat');
     await frame.click('#expwav');
     if (downloads) {
       await frame.waitForFunction(() => window.__saved.length, null, { timeout: 90000 });
@@ -102,6 +103,7 @@ async function scenario(browser, hostUrl, { same, downloads }) {
     return 'message « pas disponible »';
   });
   await step('projet et réglages', async () => {
+    if (await frame.locator('#expdlg').count()) await frame.click('#expdlg .dlg-head .btn');
     await frame.click('#settings');
     await frame.fill('#pname', 'essai');
     await frame.click('dialog[open] #dosave');
@@ -146,6 +148,7 @@ async function scenario(browser, hostUrl, { same, downloads }) {
     // l'export reprend Strudel
     await tab('Groovebox');
     const before = await frame.evaluate(() => window.__saved.length);
+    await frame.click('#export'); await frame.check('#exppat');
     await frame.click('#expwav');
     await frame.waitForFunction(() => /Strudel est inclus|n.est pas disponible/.test(document.querySelector('#expmsg').textContent), null, { timeout: 90000 });
     if (downloads) {
@@ -154,6 +157,7 @@ async function scenario(browser, hostUrl, { same, downloads }) {
       await frame.waitForFunction((k) => window.__saved.length > k && /Strudel est inclus dans le MP3/.test(document.querySelector('#expmsg').textContent), n, { timeout: 90000 });
       need(await frame.evaluate((k) => /\.mp3$/.test(window.__saved[k].filename) && window.__saved[k].head === 'ID', n), 'MP3 non enregistré');
     }
+    await frame.click('#expdlg .dlg-head .btn');
     await tab('Code');
     await frame.click('.st-stop');
     await frame.click('[data-lang=zik]');

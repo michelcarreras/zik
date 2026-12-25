@@ -589,7 +589,8 @@ function buildGroovebox(root) {
   for (const s of G.STYLES) R.style.append(opt(s.id, s.name));
   const gen = h('section', { class: 'panel row gen', 'aria-label': 'Générateur' },
     h('h2', { text: 'Générateur' }), h('label', { class: 'lbl', for: 'style', text: 'Style' }), R.style,
-    btn('Créer dans ce style', { id: 'regen', class: 'btn on', title: 'Écrit une nouvelle idée dans le style choisi', onclick: createStyle }),
+    btn('Créer dans ce style', { id: 'regen', class: 'btn on', title: 'Réécrit le motif affiché (parties non bloquées) dans ce style', onclick: createStyle }),
+    btn('Nouveau morceau dans ce style', { id: 'newsong', class: 'btn', title: 'Remplace tout le morceau ; votre travail est d\u2019abord rangé dans les projets', onclick: newSong }),
     h('span', { class: 'sep' }),
     PARTS.map(([id, name]) => h('span', { class: 'part', 'data-part': id }, h('span', { text: name }),
       btn('Bloquer', { class: 'btn lock', title: 'Garder cette partie telle quelle', onclick: () => commit('Bloquer une partie', p => { p.locks[id] = !p.locks[id]; }) }),
@@ -664,8 +665,8 @@ function buildGroovebox(root) {
   sliceEvents(sliceSteps);
   setColumns(1);
 
-  const melo = buildMelodic(), sound = buildSoundPanel(), mixer = buildMixer(), perf = buildPerf(), exp = buildExport();
-  root.append(gen, pat, R.arr.el, grid, h('div', { class: 'melo-wrap' }, melo, sound), mixer, h('div', { class: 'fx-wrap' }, perf, exp));
+  const melo = buildMelodic(), sound = buildSoundPanel(), mixer = buildMixer(), perf = buildPerf();
+  root.append(gen, pat, R.arr.el, grid, h('div', { class: 'melo-wrap' }, melo, sound), mixer, h('div', { class: 'fx-wrap' }, perf));
   Zik.fold(gen, 'generateur', 'Générateur');
   Zik.fold(pat, 'motif', 'Motif');
   Zik.fold(R.arr.el, 'morceau', 'Morceau');
@@ -675,16 +676,44 @@ function buildGroovebox(root) {
   Zik.fold(sound, 'son', 'Son');
   Zik.fold(mixer, 'console', 'Console');
   Zik.fold(perf, 'direct', 'En direct');
-  Zik.fold(exp, 'exporter', 'Exporter');
   R.built = true;
   markGView();
   setDetails(!!ui.detail);
 }
 
 const ALL_PARTS = PARTS.map(x => x[0]);
+/* Rien à perdre : aucun motif n'a de coup ni de note, ou c'est encore la boucle de départ. */
+const isEmpty = p => p.patterns.every(x => VOICES.every(v => !x.drums[v].some(Boolean)) && [...TRACKS, 'slices'].every(t => !(x[t] || []).some(Boolean)));
+const isFresh = p => isEmpty(p) || S.serialize(S.normalize(p)) === S.serialize(S.normalize(S.create()));
+/* « Créer dans ce style » : le motif affiché seulement. Sur un projet neuf ou vide : le style en entier. */
 function createStyle() {
-  const style = R.style.value;
-  generate(ALL_PARTS, style !== P().style, style, true);
+  return generate(ALL_PARTS, isFresh(P()), R.style.value, true);
+}
+/* Garde le travail en cours dans les projets, sous un nom explicite ; lève si impossible. */
+function keepWork() {
+  const now = S.normalize(P()), when = new Date();
+  const stem = (now.name || 'Sans titre').slice(0, 40) + ' (avant un nouveau morceau, ' +
+    when.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' }) + ' à ' + when.toLocaleTimeString('fr-FR');
+  const taken = new Set(S.listSaved().map(x => x.name));
+  let name = stem + ')';
+  for (let i = 2; taken.has(name); i++) name = stem + ', ' + i + ')';
+  return S.saveAs(name, now).name;
+}
+async function newSong() {
+  const style = R.style.value, st = G.STYLES.find(x => x.id === style);
+  if (ALL_PARTS.every(x => P().locks[x])) { toast('Tout est bloqué : débloquez une partie pour la relancer.'); return; }
+  let kept = null;
+  if (!isFresh(P())) {
+    if (!await confirmBox('Nouveau morceau en ' + st.name + ' ? Le tempo, la tonalité, les sons, le mixage, les motifs A à D et l\u2019ordre du morceau sont remplacés (les parties bloquées restent). ' +
+      'Votre travail actuel est d\u2019abord enregistré dans Réglages, Projets.', 'Nouveau morceau')) return;
+    try { kept = keepWork(); }
+    catch (e) {
+      if (!await confirmBox('Votre travail actuel ne peut pas être conservé. ' + e.message +
+        ' Créer quand même ? Le bouton Annuler ne le rétablira que tant que la page reste ouverte.', 'Créer quand même')) return;
+    }
+  }
+  await generate(ALL_PARTS, true, style, false);
+  if (kept) toast('Nouveau morceau créé. Le précédent est rangé sous « ' + kept + ' ».');
 }
 async function generate(parts, newStyle, style, all) {
   const p = P();
@@ -692,14 +721,15 @@ async function generate(parts, newStyle, style, all) {
   if (!free.length) { toast('Tout est bloqué : débloquez une partie pour la relancer.'); return; }
   try {
     const n = clone(G.generate(p, { style: style || p.style, seed: Math.floor(Math.random() * 2 ** 31), parts: newStyle ? parts : free, newStyle, slot: ui.slot }));
+    if (style) n.style = style;          // « Relancer » suit ensuite ce style
     const body = x => JSON.stringify([x.drums, x.bass, x.chords, x.lead]);
-    const changed = n.patterns.map((x, i) => body(x) !== body(p.patterns[i]));
-    const whole = all && ALL_PARTS.every(x => !p.locks[x]);
+    const changed = n.patterns.map((x, i) => !p.patterns[i] || body(x) !== body(p.patterns[i]));
+    const whole = (all || newStyle) && ALL_PARTS.every(x => !p.locks[x]);
     if (all && p.patterns.some((x, i) => x.hand && changed[i]) &&
       !await confirmBox('Vous avez retouché ce motif à la main. Le remplacer ? Annuler permet de le retrouver.', 'Remplacer')) return;
-    n.patterns.forEach((x, i) => { if (p.patterns[i].hand && !(whole && changed[i])) x.hand = true; else delete x.hand; });
-    if (all) ui.style = null;
-    commit(newStyle ? 'Changer de style' : 'Relancer', d => { Object.assign(d, n); }, { generated: true });
+    n.patterns.forEach((x, i) => { if (p.patterns[i] && p.patterns[i].hand && !(whole && changed[i])) x.hand = true; else delete x.hand; });
+    if (style) ui.style = null;
+    commit(newStyle ? 'Nouveau morceau' : style ? 'Créer dans ce style' : 'Relancer', d => { Object.assign(d, n); }, { generated: true });
     loadSounds(P());
     ui.sel = null;
     render();
@@ -712,9 +742,11 @@ function renderStyle() {
   if (R.style.value !== id) R.style.value = id;
   const st = G.STYLES.find(s => s.id === id);
   R.style.title = st ? st.desc : '';
-  R.styleNote.textContent = id === p.style
-    ? 'Choisir un style ne change rien. Le bouton réécrit le rythme et les notes des parties non bloquées.'
-    : 'Rien n\u2019a encore changé. Le bouton remplacera le rythme, les notes, le tempo et la tonalité.';
+  const tempo = st && (p.bpm < st.bpm[0] || p.bpm > st.bpm[1])
+    ? ' Ce style se joue plutôt entre ' + st.bpm[0] + ' et ' + st.bpm[1] + ' : votre tempo est gardé.' : '';
+  R.styleNote.textContent = isFresh(p)
+    ? 'Choisir un style ne change rien. Projet neuf ou vide : « Créer dans ce style » installe le style en entier (tempo, tonalité, sons, motifs et morceau).'
+    : '« Créer dans ce style » réécrit le motif affiché (parties non bloquées) : tempo, tonalité, sons et morceau ne changent pas. « Nouveau morceau » remplace tout.' + tempo;
 }
 
 const stepArrays = pat => [...VOICES.map(v => [pat.drums, v, 0]), ...TRACKS.map(t => [pat, t, null]), [pat, 'slices', null]];
@@ -2012,81 +2044,100 @@ function buildPerf() {
       holdButton('Délai', () => engine.throwFx('dly', true), () => engine.throwFx('dly', false))),
     h('p', { class: 'drop-note', text: 'Les quatre boutons agissent tant qu\u2019ils sont maintenus.' }));
 }
-function buildExport() {
-  const source = h('select', { class: 'select', id: 'expsource', onchange: () => { ui.expSource = source.value; loops.disabled = exact.disabled = source.value === 'song'; } },
-    opt('pattern', 'Motif affiché'), opt('song', 'Morceau entier'));
-  const exact = h('input', { type: 'checkbox', id: 'expexact' });
-  const byVoice = h('input', { type: 'checkbox', id: 'stemvoices' });
-  const stems = btn('Pistes séparées', { id: 'expstems', onclick: async () => {
-    stems.disabled = true; bar.hidden = false; bar.value = 0;
-    try {
-      await ensureAudio();
-      msg.textContent = 'Calcul des pistes';
-      const p = clone(P()), mode = ui.expSource;
-      const r = await Zik.export.stems(engine, p, { mode, slot: ui.slot, loops: ui.loops, voices: byVoice.checked, exact: exact.checked }, x => { bar.value = x; });
-      const files = [];
-      for (const s of r.stems) files.push({ name: s.name + '.wav', data: new Uint8Array(await (await Zik.export.wav(s.buffer, 24)).arrayBuffer()) });
-      const done = await save(fileName('zip').replace(/\.zip$/, '-pistes.zip'), Zik.export.zip(files));
-      msg.textContent = done + ' ' + files.length + ' piste(s)' + (r.gain < 1 ? ', toutes baissées de ' + (-20 * Math.log10(r.gain)).toFixed(1).replace('.', ',') + ' dB pour ne pas saturer.' : '.') +
-        (p.strudel ? ' Strudel n\u2019est pas inclus.' : '');
-    } catch (e) { console.warn(e); msg.textContent = 'Export impossible : ' + ((e && e.message) || 'erreur inconnue'); }
-    stems.disabled = false; bar.hidden = true;
-  } });
-  const loops = h('input', { class: 'field num', id: 'loops', type: 'number', min: 1, max: 16, value: ui.loops, onchange: () => { ui.loops = clamp(Math.round(+loops.value) || 1, 1, 16); loops.value = ui.loops; saveUi(); } });
-  const bar = h('progress', { max: 1, value: 0, hidden: true });
-  const msg = h('p', { class: 'lbl', id: 'expmsg', role: 'status' });
-  const kbps = h('select', { class: 'select', id: 'expkbps', 'aria-label': 'Débit du MP3', onchange: () => { ui.kbps = +kbps.value; saveUi(); } },
-    Zik.mp3.RATES.map(k => opt(k, k + ' kbit/s')));
-  kbps.value = Zik.mp3.RATES.includes(ui.kbps) ? ui.kbps : 192;
-  /* WAV et MP3 : même rendu, toujours en pleine qualité (même en mode Léger) */
-  const audio = async format => {
-    const NAME = format.toUpperCase();
-    wav.disabled = mp3.disabled = true; bar.hidden = false;
-    /* sans rendu découpé (Firefox), l'avancement n'est pas connu : barre animée plutôt que figée à zéro */
-    if (window.OfflineAudioContext && OfflineAudioContext.prototype.suspend) bar.value = 0; else bar.removeAttribute('value');
-    try {
-      await ensureAudio();
-      msg.textContent = 'Calcul du fichier audio';
-      const mode = ui.expSource;
-      const external = Zik.strudel ? Zik.strudel.exporter(engine) : null;
-      const p = clone(P()), loop = exact.checked && mode !== 'song';
-      let buffer = await engine.render(p, { mode, slot: ui.slot, loops: mode === 'song' ? 1 : ui.loops, sampleRate: 44100, tail: loop ? 4 : 2, external },
-        ratio => { bar.value = ratio; });
-      if (loop) {                       // longueur exacte, la queue revient au début
-        const chans = Zik.export.foldTail(buffer, Math.round(ui.loops * p.patterns[ui.slot].bars * 16 * (60 / p.bpm / 4) * 44100));
-        const peak = Zik.export.peakOf(chans);
-        if (peak > 0.99) for (const d of chans) for (let i = 0; i < d.length; i++) d[i] *= 0.99 / peak;
-        buffer = Zik.export.toBuffer(chans, 44100);
-      }
-      let file;
-      if (format === 'mp3') {
-        msg.textContent = 'Encodage en MP3';
-        bar.value = 0;
-        file = await Zik.mp3.encode(buffer, { kbps: +kbps.value, title: p.name || 'Zik byMdS' }, ratio => { bar.value = ratio; });
-      } else file = await Zik.export.wav(buffer, 24);
-      const done = await save(fileName(format), file);
-      msg.textContent = done + (external ? ' Strudel est inclus dans le ' + NAME + '.' : (P().strudel ? (advanced ? ' Strudel n\u2019est pas inclus : appliquez le code avant d\u2019exporter.' : ' Le code Strudel gardé dans ce projet n\u2019est pas inclus, car il n\u2019est pas appliqué (mode Avancé, onglet Code).') : '')) +
-        (loop && format === 'mp3' ? ' Le MP3 ajoute un très court blanc : pour une boucle sans couture, prenez le WAV.' : '');
-    } catch (e) { console.warn(e); msg.textContent = 'Export impossible : ' + ((e && e.message) || 'erreur inconnue'); }
-    wav.disabled = mp3.disabled = false; bar.hidden = true;
-  };
-  const wav = btn('Audio WAV', { id: 'expwav', onclick: () => audio('wav') });
-  const mp3 = btn('Audio MP3', { id: 'expmp3', onclick: () => audio('mp3') });
-  const midi = btn('MIDI', { id: 'expmidi', onclick: async () => {
-    try { msg.textContent = await save(fileName('mid'), await Zik.export.midi(P(), ui.expSource, ui.slot)); }
-    catch (e) { console.warn(e); msg.textContent = e.message || 'Export MIDI impossible.'; }
-  } });
-  return h('section', { class: 'panel', 'aria-label': 'Export' }, h('h2', { text: 'Exporter' }),
-    h('div', { class: 'row' }, source, h('label', { class: 'lbl', for: 'loops', text: 'Boucles' }), loops),
-    h('div', { class: 'row', style: 'margin-top:6px' }, wav, mp3, kbps),
-    h('div', { class: 'row exp-line' }, midi, btn('Projet (.json)', { id: 'expjson', onclick: exportJson }),
-      Zik.share && btn('Partager par lien', { id: 'expshare', onclick: () => Zik.share.open() })),
-    h('div', { class: 'row exp-line' }, h('label', { class: 'check' }, exact, 'Boucle exacte (motif : la fin revient au début)')),
-    h('div', { class: 'row exp-line' }, stems, h('label', { class: 'check' }, byVoice, 'Une piste par voix de batterie')),
-    h('div', { class: 'row exp-line' }, btn('Réenregistrer la boucle', { id: 'resample', onclick: () => resampleDialog() })),
-    h('p', { class: 'lbl simple-only', text: 'Les pistes séparées (un .zip, sans compresseur ni limiteur généraux) et le MIDI ne contiennent que la groovebox.' }),
-    h('p', { class: 'lbl adv-only', text: 'Le WAV et le MP3 reprennent Strudel s\u2019il est appliqué (onglet Code). Les pistes séparées (un .zip, sans compresseur ni limiteur généraux) et le MIDI ne contiennent que la groovebox : Strudel n\u2019y est pas.' }),
-    bar, msg);
+/* Tout l'export dans une fenêtre, ouverte par le bouton « Exporter » de l'en-tête. */
+const durText = s => { const t = Math.max(1, Math.round(s)); return t < 60 ? t + ' s' : Math.floor(t / 60) + ' min ' + String(t % 60).padStart(2, '0'); };
+function exportDialog() {
+  dialog('Exporter', (body, d) => {
+    d.id = 'expdlg';
+    const p0 = P(), barSec = 240 / p0.bpm;
+    /* le morceau est proposé d'office s'il est en cours d'écoute ou fait de plusieurs motifs différents */
+    ui.expSource = ui.mode === 'song' || new Set(p0.chain).size > 1 ? 'song' : 'pattern';
+    const radio = (id, value) => h('input', { type: 'radio', name: 'expsource', id, value, checked: ui.expSource === value,
+      onchange: () => { ui.expSource = value; loops.disabled = exact.disabled = value === 'song'; } });
+    const patTxt = h('span', { id: 'exppattxt' }), songTxt = h('span', { id: 'expsongtxt' });
+    const source = h('div', { class: 'row', role: 'radiogroup', 'aria-label': 'Ce qui est exporté' },
+      h('label', { class: 'check' }, radio('exppat', 'pattern'), patTxt), h('label', { class: 'check' }, radio('expsong', 'song'), songTxt));
+    const durations = () => {
+      patTxt.textContent = 'Motif ' + LETTERS[ui.slot] + ', ' + durText(ui.loops * p0.patterns[ui.slot].bars * barSec);
+      songTxt.textContent = 'Morceau entier, ' + durText(Zik.song.barStarts(p0).pop() * barSec);
+    };
+    /* une fenêtre refermée pendant le calcul : la phrase passe en message */
+    const say = text => { if (d.open) msg.textContent = text; else toast(text); };
+    const exact = h('input', { type: 'checkbox', id: 'expexact' });
+    const byVoice = h('input', { type: 'checkbox', id: 'stemvoices' });
+    const stems = btn('Pistes séparées', { id: 'expstems', onclick: async () => {
+      stems.disabled = true; bar.hidden = false; bar.value = 0;
+      try {
+        await ensureAudio();
+        msg.textContent = 'Calcul des pistes';
+        const p = clone(P()), mode = ui.expSource;
+        const r = await Zik.export.stems(engine, p, { mode, slot: ui.slot, loops: ui.loops, voices: byVoice.checked, exact: exact.checked }, x => { bar.value = x; });
+        const files = [];
+        for (const s of r.stems) files.push({ name: s.name + '.wav', data: new Uint8Array(await (await Zik.export.wav(s.buffer, 24)).arrayBuffer()) });
+        const done = await save(fileName('zip').replace(/\.zip$/, '-pistes.zip'), Zik.export.zip(files));
+        say(done + ' ' + files.length + ' piste(s)' + (r.gain < 1 ? ', toutes baissées de ' + (-20 * Math.log10(r.gain)).toFixed(1).replace('.', ',') + ' dB pour ne pas saturer.' : '.') +
+          (p.strudel ? ' Strudel n\u2019est pas inclus.' : ''));
+      } catch (e) { console.warn(e); say('Export impossible : ' + ((e && e.message) || 'erreur inconnue')); }
+      stems.disabled = false; bar.hidden = true;
+    } });
+    const loops = h('input', { class: 'field num', id: 'loops', type: 'number', min: 1, max: 16, value: ui.loops, onchange: () => { ui.loops = clamp(Math.round(+loops.value) || 1, 1, 16); loops.value = ui.loops; saveUi(); durations(); } });
+    const bar = h('progress', { max: 1, value: 0, hidden: true });
+    const msg = h('p', { class: 'lbl', id: 'expmsg', role: 'status' });
+    const kbps = h('select', { class: 'select', id: 'expkbps', 'aria-label': 'Débit du MP3', onchange: () => { ui.kbps = +kbps.value; saveUi(); } },
+      Zik.mp3.RATES.map(k => opt(k, k + ' kbit/s')));
+    kbps.value = Zik.mp3.RATES.includes(ui.kbps) ? ui.kbps : 192;
+    /* WAV et MP3 : même rendu, toujours en pleine qualité (même en mode Léger) */
+    const audio = async format => {
+      const NAME = format.toUpperCase();
+      wav.disabled = mp3.disabled = true; bar.hidden = false;
+      /* sans rendu découpé (Firefox), l'avancement n'est pas connu : barre animée plutôt que figée à zéro */
+      if (window.OfflineAudioContext && OfflineAudioContext.prototype.suspend) bar.value = 0; else bar.removeAttribute('value');
+      try {
+        await ensureAudio();
+        msg.textContent = 'Calcul du fichier audio';
+        const mode = ui.expSource;
+        const external = Zik.strudel ? Zik.strudel.exporter(engine) : null;
+        const p = clone(P()), loop = exact.checked && mode !== 'song';
+        let buffer = await engine.render(p, { mode, slot: ui.slot, loops: mode === 'song' ? 1 : ui.loops, sampleRate: 44100, tail: loop ? 4 : 2, external },
+          ratio => { bar.value = ratio; });
+        if (loop) {                       // longueur exacte, la queue revient au début
+          const chans = Zik.export.foldTail(buffer, Math.round(ui.loops * p.patterns[ui.slot].bars * 16 * (60 / p.bpm / 4) * 44100));
+          const peak = Zik.export.peakOf(chans);
+          if (peak > 0.99) for (const d of chans) for (let i = 0; i < d.length; i++) d[i] *= 0.99 / peak;
+          buffer = Zik.export.toBuffer(chans, 44100);
+        }
+        let file;
+        if (format === 'mp3') {
+          msg.textContent = 'Encodage en MP3';
+          bar.value = 0;
+          file = await Zik.mp3.encode(buffer, { kbps: +kbps.value, title: p.name || 'Zik byMdS' }, ratio => { bar.value = ratio; });
+        } else file = await Zik.export.wav(buffer, 24);
+        const done = await save(fileName(format), file);
+        say(done + (external ? ' Strudel est inclus dans le ' + NAME + '.' : (P().strudel ? (advanced ? ' Strudel n\u2019est pas inclus : appliquez le code avant d\u2019exporter.' : ' Le code Strudel gardé dans ce projet n\u2019est pas inclus, car il n\u2019est pas appliqué (mode Avancé, onglet Code).') : '')) +
+          (loop && format === 'mp3' ? ' Le MP3 ajoute un très court blanc : pour une boucle sans couture, prenez le WAV.' : ''));
+      } catch (e) { console.warn(e); say('Export impossible : ' + ((e && e.message) || 'erreur inconnue')); }
+      wav.disabled = mp3.disabled = false; bar.hidden = true;
+    };
+    const wav = btn('Audio WAV', { id: 'expwav', onclick: () => audio('wav') });
+    const mp3 = btn('Audio MP3', { id: 'expmp3', onclick: () => audio('mp3') });
+    const midi = btn('MIDI', { id: 'expmidi', onclick: async () => {
+      try { say(await save(fileName('mid'), await Zik.export.midi(P(), ui.expSource, ui.slot))); }
+      catch (e) { console.warn(e); say(e.message || 'Export MIDI impossible.'); }
+    } });
+    loops.disabled = exact.disabled = ui.expSource === 'song';
+    durations();
+    body.append(source,
+      h('div', { class: 'row' }, h('label', { class: 'lbl', for: 'loops', text: 'Boucles du motif' }), loops),
+      h('div', { class: 'row exp-line' }, wav, mp3, kbps),
+      h('div', { class: 'row exp-line' }, midi, btn('Projet (.json)', { id: 'expjson', onclick: () => exportJson(say) }),
+        Zik.share && btn('Partager par lien', { id: 'expshare', onclick: () => { d.close(); Zik.share.open(); } })),
+      h('div', { class: 'row exp-line' }, h('label', { class: 'check' }, exact, 'Boucle exacte (motif : la fin revient au début)')),
+      h('div', { class: 'row exp-line' }, stems, h('label', { class: 'check' }, byVoice, 'Une piste par voix de batterie')),
+      h('div', { class: 'row exp-line' }, btn('Réenregistrer la boucle', { id: 'resample', onclick: () => { d.close(); resampleDialog(); } })),
+      h('p', { class: 'lbl simple-only', text: 'Les pistes séparées (un .zip, sans compresseur ni limiteur généraux) et le MIDI ne contiennent que la groovebox.' }),
+      h('p', { class: 'lbl adv-only', text: 'Le WAV et le MP3 reprennent Strudel s\u2019il est appliqué (onglet Code). Les pistes séparées (un .zip, sans compresseur ni limiteur généraux) et le MIDI ne contiennent que la groovebox : Strudel n\u2019y est pas.' }),
+      bar, msg);
+  });
 }
 /* ---------- Réenregistrer la boucle ---------- */
 /* Rend le motif sur exactement N mesures, l'ajoute à « Mes sons » et l'ouvre dans la découpe. */
@@ -2210,14 +2261,15 @@ async function projectFile() {
   const data = sounds.length || defs.length ? JSON.stringify(Object.assign({}, p, { sounds, defs })) : text;
   return { blob: new Blob([data], { type: 'application/json' }), count: sounds.length, left };
 }
-async function exportJson() {
+async function exportJson(say) {
+  const tell = typeof say === 'function' ? say : toast;
   try {
     const f = await projectFile();
     let msg = await save(fileName('json'), f.blob);
     if (f.count) msg += ' ' + f.count + ' son(s) personnel(s) inclus.';
     if (f.left.length) msg += ' Trop gros pour le fichier : ' + f.left.join(', ') + '. Exportez-les en paquet depuis l\u2019onglet Sons.';
-    toast(msg);
-  } catch (e) { toast((e && e.message) || 'Export impossible.'); }
+    tell(msg);
+  } catch (e) { tell((e && e.message) || 'Export impossible.'); }
 }
 /* Range les sons joints dans la bibliothèque ; un identifiant déjà pris par un autre son est remplacé. */
 async function importProject(text) {
@@ -2724,6 +2776,8 @@ const firstSteps = () => [
   h('p', null, h('strong', { text: 'Pour commencer : ' }), Zik.phone && Zik.phone() ? 'choisissez Style pour obtenir une boucle, puis appuyez sur le bouton de lecture en bas à droite. Dans Batterie, touchez les cases pour ajouter ou enlever des coups.' : 'appuyez sur Lecture (ou Espace), puis cliquez les cases de la grille pour ajouter ou enlever des coups.'),
   h('p', null, h('strong', { text: 'Motif' }), ' : une boucle de 1, 2 ou 4 mesures (A à P). ', h('strong', { text: 'Morceau' }), ' : les motifs mis bout à bout.'),
   h('p', null, h('strong', { text: 'Swing' }), ' : retarde un coup sur deux, pour balancer. ', h('strong', { text: 'Bloquer' }), ' : garde une partie telle quelle quand vous relancez.'),
+  h('p', null, h('strong', { text: 'Créer dans ce style' }), ' : réécrit le motif affiché (parties non bloquées), sans toucher au tempo, à la tonalité, aux sons ni au morceau ; sur un projet neuf ou vide, installe le style en entier. ', h('strong', { text: 'Nouveau morceau dans ce style' }), ' : remplace tout, après avoir rangé votre travail dans les projets.'),
+  h('p', null, h('strong', { text: 'Exporter' }), Zik.phone && Zik.phone() ? ' : dans le menu. WAV, MP3, MIDI, projet, pistes séparées ou lien.' : ' : en haut. WAV, MP3, MIDI, projet, pistes séparées ou lien.'),
   h('p', null, h('strong', { text: 'Partager' }), ' : un lien qui contient le morceau ; son contenu ne passe pas par le serveur.'),
   !(Zik.phone && Zik.phone()) && h('p', null, h('strong', { text: 'Groovebox' }), ' : cliquez son onglet, à gauche, pour n\u2019afficher que le rythme, la mélodie, le morceau ou le mixage.')
 ];
@@ -2909,6 +2963,7 @@ document.addEventListener('keyup', e => {
 /* la fenêtre perd le focus : les touches de l'ordinateur ne reviendront pas, le clavier MIDI oui */
 window.addEventListener('blur', () => { for (const id of Array.from(held.keys())) if (!String(id).startsWith('midi:')) noteEnd(id); });
 
+$('#export').addEventListener('click', () => exportDialog());
 if (Zik.share) $('#share').addEventListener('click', () => Zik.share.open());
 
 history.on(() => {

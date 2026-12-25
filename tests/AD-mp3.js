@@ -29,10 +29,12 @@ const TITLE = 'Été à Zürich';
     page.setDefaultTimeout(60000);
     page.on('pageerror', e => errors.push(e.message));
     await page.goto(url);
-    await page.waitForSelector('#expmp3', { state: 'attached' });
+    await page.waitForSelector('#export', { state: 'attached' });
     if (await page.locator('#introclose').isVisible()) await page.click('#introclose');
+    if (!(options && options.isMobile)) await exp(page);
     return page;
   };
+  const exp = async page => { await page.click('#export'); await page.check('#exppat'); };
   const download = async (page, id) => {
     const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 120000 }), page.click(id)]);
     return { name: dl.suggestedFilename(), data: fs.readFileSync(await dl.path()) };
@@ -53,7 +55,9 @@ const TITLE = 'Été à Zürich';
 
   const page = await open();
   check(!await page.evaluate(() => !!window.zikLame), 'encodeur pas chargé au démarrage');
+  await page.click('#expdlg .dlg-head .btn');
   await page.fill('#pname', TITLE); await page.press('#pname', 'Tab');
+  await exp(page);
   check(await page.$eval('#expkbps', s => s.value) === '192', '192 kbit/s par défaut');
   const wav = await download(page, '#expwav'), w = await decode(page, wav.data);
   for (const kbps of [192, 128, 320]) {
@@ -68,14 +72,14 @@ const TITLE = 'Été à Zürich';
       check(tag.slice(10, 14).toString() === 'TIT2' && tag.slice(23).toString('utf16le') === TITLE, 'titre en ID3', tag.toString('hex'));
     }
   }
-  await page.reload(); await page.waitForSelector('#expmp3');
+  await page.reload(); await page.waitForSelector('#export'); await exp(page);
   check(await page.$eval('#expkbps', s => s.value) === '320', 'débit mémorisé');
 
-  await page.selectOption('#expsource', 'song');
+  await page.check('#expsong');
   const ws = await decode(page, (await download(page, '#expwav')).data);
   const ms = await decode(page, (await download(page, '#expmp3')).data);
   check(ms.seconds >= ws.seconds && ms.seconds - ws.seconds < 0.08, 'morceau entier', [ws.seconds, ms.seconds]);
-  await page.selectOption('#expsource', 'pattern');
+  await page.check('#exppat');
   await page.check('#expexact');
   const we = await decode(page, (await download(page, '#expwav')).data);
   const me = await decode(page, (await download(page, '#expmp3')).data);
@@ -102,10 +106,12 @@ const TITLE = 'Été à Zürich';
   await hosted.context().close();
 
   const phone = await open(null, { viewport: { width: 360, height: 640 }, hasTouch: true, isMobile: true });
-  await phone.tap('.m-nav button[data-s="mix"]');
+  await phone.tap('#menubtn');
+  await phone.tap('#export');
+  await phone.check('#exppat');
   await phone.locator('#expmp3').scrollIntoViewIfNeeded();
   const box = await phone.locator('#expmp3').boundingBox();
-  check(await phone.locator('#expmp3').isVisible() && box.x >= 0 && box.x + box.width <= 360 && await phone.evaluate(() => document.documentElement.scrollWidth) <= 360, 'téléphone : bouton dans Mixage', box);
+  check(await phone.locator('#expmp3').isVisible() && box.x >= 0 && box.x + box.width <= 360 && await phone.evaluate(() => document.documentElement.scrollWidth) <= 360, 'téléphone : Exporter dans le menu', box);
   const pm = await download(phone, '#expmp3');
   check(pm.name.endsWith('.mp3') && frame(pm.data).sync, 'téléphone : export MP3');
 

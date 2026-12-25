@@ -173,11 +173,13 @@ function wavFile() {
   await page.click('h2 >> text=Console');
 
   /* export */
+  await page.click('#export'); await page.check('#exppat');
   for (const [id, ext] of [['#expwav', '.wav'], ['#expmidi', '.mid'], ['#expjson', '.json']]) {
     const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 60000 }).catch(() => null), page.click(id)]);
     const size = dl ? fs.statSync(await dl.path()).size : 0;
     check(dl && dl.suggestedFilename().endsWith(ext) && size > 100, 'export ' + ext, { size, msg: await page.textContent('#expmsg') });
   }
+  await page.click('#expdlg .dlg-head .btn');
 
   /* réglages, projets, remarque */
   await page.click('#settings');

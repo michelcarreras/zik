@@ -207,6 +207,7 @@ function hooks(refuse) {
     pat.lead = Array(64).fill(null); pat.lead[0] = { n: 69, v: 0.8, len: 16 };
   }));
   await page.evaluate(() => scrollTo(0, 0));
+  await page.click('#export');
   await page.locator('#resample').scrollIntoViewIfNeeded();
   await page.click('#resample');
   await shot(page, 'reenregistrer-1440');
@@ -282,7 +283,7 @@ function hooks(refuse) {
     await m.locator('#midipanel').scrollIntoViewIfNeeded();
     await shot(m, 'midi-' + tag);
     await m.tap('dialog .dlg-head .btn');
-    await m.tap('.m-nav [data-s="mix"]');
+    await m.tap('#menubtn'); await m.tap('#export');
     await m.locator('#resample').scrollIntoViewIfNeeded();
     await m.tap('#resample'); await shot(m, 'reenregistrer-' + tag);
     await m.tap('#rs-go');

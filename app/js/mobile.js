@@ -25,6 +25,7 @@
     if (menuBtn) menuBtn.setAttribute('aria-expanded', String(!!on));
     if (menu) menu.hidden = !on;
   }
+  const closeMenu = () => openMenu(false);
   function buildMenu() {
     menu = el('div', 'm-menu'); menu.id = 'mmenu'; menu.hidden = true;
     menuBtn = button('Menu', 'btn m-menubtn', () => openMenu(menu.hidden));
@@ -44,6 +45,7 @@
     move($('#swing').closest('.top-g'), menu);
     move($('#root').closest('.top-g'), menu);
     move($('.top-end'), menu);
+    $('#export').addEventListener('click', closeMenu);
     move($('#importbtn'), menu);
     move($('#share'), menu);
     move($('.tabs .foot'), menu);

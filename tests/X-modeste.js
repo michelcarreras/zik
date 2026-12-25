@@ -113,6 +113,7 @@ async function run(url, label, rate, oneCore, light, quality) {
   })));
   await page.click('#play');
   await page.click('button[data-mode=pattern]');
+  await page.click('#export'); await page.check('#exppat');
   t = Date.now();
   await Promise.all([page.waitForEvent('download'), page.click('#expwav')]);
   res.export_motif_2_boucles_s = +((Date.now() - t) / 1000).toFixed(1);

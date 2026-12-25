@@ -120,6 +120,7 @@ function wavFile() {
     const out = await Zik.stretch.run([new Float32Array(44100).map((_, i) => Math.sin(i / 20))], 44100, { ratio: 1.2, mode: 'perc' });
     return out[0].length > 40000 && window.__workers >= before;
   }));
+  await page.click('#export'); await page.check('#exppat');
   await step('export WAV', async () => (await download(() => page.click('#expwav'), '.wav')).slice(0, 4).toString() === 'RIFF');
   await step('export MP3 (encodeur et Worker chargés à la demande)', async () => {
     const before = await page.evaluate(() => window.__workers);
@@ -129,6 +130,7 @@ function wavFile() {
   await step('pistes séparées (.zip)', async () => (await download(() => page.click('#expstems'), '.zip')).slice(0, 2).toString() === 'PK');
   await step('export MIDI', async () => { await download(() => page.click('#expmidi'), '.mid'); });
   await step('projet .json', async () => { await download(() => page.click('#expjson'), '.json'); });
+  await page.click('#expdlg .dlg-head .btn');
   await step('réglages, thème, clavier MIDI, sauvegarde complète', async () => {
     await page.click('#settings');
     await page.selectOption('#theme', 'dark');
@@ -170,7 +172,9 @@ function wavFile() {
     await page.click('.st-solo .btn:nth-child(2)');
     const v = await level();
     await tab('groovebox');
+    await page.click('#export'); await page.check('#exppat');
     await download(() => page.click('#expwav'), '.wav');
+    await page.click('#expdlg .dlg-head .btn');
     await tab('code'); await page.click('.st-stop'); await page.click('[data-lang=zik]');
     return v > 0.05;
   });

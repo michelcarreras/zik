@@ -13,6 +13,8 @@ Studio de musique dans le navigateur, affiché « Zik byMdS » (le dépôt, les 
 ## Fichiers (`app/js/`)
 - `ui.js` : coque, onglets, raccourcis, aide, groovebox, onglet Sons, console, réenregistrement.
   - Vues de la Groovebox (sous-liste de l'onglet : Tout, Rythme, Mélodie, Morceau, Mixage ; `ui.gview` dans `zik.ui`, `data-gv` + `style.css`) : un nouveau panneau doit y avoir sa place ; rien de caché ne doit réagir aux raccourcis (`shownIn`). Ordinateur seulement. Essai `tests/AF-vues.js`. `#stepmode` (« Régler une case ») est réservé au téléphone.
+- Générateur : « Créer dans ce style » (`createStyle`) ne réécrit que le motif affiché (parties non bloquées) ; sur un projet neuf ou vide (`isFresh`), le style en entier. « Nouveau morceau » (`newSong`) remplace tout après confirmation et range le travail dans les projets (`keepWork`).
+  - Export : un seul endroit, la fenêtre `exportDialog` (bouton `#export` de l'en-tête, déplacé dans le menu au téléphone) ; portée `#exppat` / `#expsong`. Essai `tests/AG-exporter.js`.
 - Grille de batterie (`ui.js`) : 1, 2 ou 4 mesures affichées (`ui.view` ; une seule au téléphone et en fenêtre étroite), `ui.bar` reste la mesure de la grille des notes ; une case = `drumBase() + data-c`. Bloc de cases `ui.box` (Maj, Suppr, Ctrl+C/X/V), absent du piano roll. Essai `tests/AE-grille.js`.
 - `state.js` : modèle du projet, préréglages, validation, annuler/rétablir, sauvegarde, détails des pas.
 - `generator.js` : générateur de boucles par style.
@@ -51,7 +53,7 @@ Ailleurs : `app/style.css`, `app/themes.css` (thèmes de couleur, variables seul
 
 ## Essais (ne lancer que les suites concernées)
 `node tests/<fichier>` (Playwright : `/opt/node-tools`), `python3 -I tests/<fichier>.py`.
-- Interface générale et groovebox : `E-test.js`, `N-ui.js`, `M-app.js` (détails des pas, MIDI, calage, réenregistrement).
+- Interface générale et groovebox : `E-test.js`, `N-ui.js`, `AG-exporter.js` (Générateur, Exporter), `M-app.js` (détails des pas, MIDI, calage, réenregistrement).
 - Projet et générateur : `D-test.mjs`, `M-steps.mjs`. Étirement : `M-stretch.mjs`.
 - Moteur : `C-run.js` (filtre possible), `C-bench.js`. Niveaux et stéréo : `O-mix.js`.
 - Découpe et bibliothèque : `F-app.js`, `F-ui.js`, `F-library.js`, `F-onsets.js`.

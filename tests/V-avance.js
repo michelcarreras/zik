@@ -75,8 +75,12 @@ const check = (ok, label, extra) => { console.log((ok ? 'ok    ' : 'ÉCHEC ') + 
   await page.click('.st-solo .btn:nth-child(1)').catch(() => {});
   await page.click('#play');                  // arrêt
   await page.click('#tabbtn-groovebox');
+  let expMsg = '';
   const wav = async () => {
+    await page.click('#export'); await page.check('#exppat');
     const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 120000 }), page.click('#expwav')]);
+    expMsg = await page.textContent('#expmsg');
+    await page.click('#expdlg .dlg-head .btn');
     return fs.readFileSync(await dl.path());
   };
   const project = () => page.evaluate(() => Zik.state.serialize(Zik.app.history.get()));
@@ -95,11 +99,11 @@ const check = (ok, label, extra) => { console.log((ok ? 'ok    ' : 'ÉCHEC ') + 
     return Math.sqrt(d / e);
   };
   check(a.equals(b) || diff(a, b) <= diff(a, a2) * 1.5 + 0.01, 'export WAV identique en mode simple', { entreModes: diff(a, b), memeMode: diff(a, a2) });
-  check(/Strudel est inclus/.test(await page.textContent('#expmsg')), 'Strudel inclus dans le WAV en mode simple');
+  check(/Strudel est inclus/.test(expMsg), 'Strudel inclus dans le WAV en mode simple');
   await page.click('#strudeloff');
   check(!await page.isVisible('#strudelnote') && await page.evaluate(() => !Zik.strudel.active), '« Couper Strudel » le coupe');
   await wav();
-  check(/n’est pas inclus, car il n’est pas appliqué/.test(await page.textContent('#expmsg')), 'code gardé mais non appliqué : message clair');
+  check(/n’est pas inclus, car il n’est pas appliqué/.test(expMsg), 'code gardé mais non appliqué : message clair');
 
   /* liens du bas */
   check(await page.locator('.foot .sign').count() === 0 && await page.textContent('.brand small') === 'byMdS', 'signature dans l’en-tête seulement');

@@ -378,6 +378,7 @@ function curves(S, So, G) {
 
     /* export : boucle exacte et pistes séparées */
     await page.click('#view-groovebox .slot >> nth=0');
+    await page.click('#export'); await page.check('#exppat');
     await page.fill('#loops', '1'); await page.dispatchEvent('#loops', 'change');
     await page.check('#expexact');
     const bytes = async id => { const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 120000 }), page.click(id)]); return { name: dl.suggestedFilename(), data: fs.readFileSync(await dl.path()) }; };
@@ -391,6 +392,7 @@ function curves(S, So, G) {
     check(/pistes\.zip$/.test(zip.name) && names.length >= 3 && new Set(sizes).size === 1 && (sizes[0] - 44) / 6 === want, 'un .zip de pistes de même longueur', [zip.name, names, sizes[0]]);
     await page.locator('#expstems').scrollIntoViewIfNeeded();
     await page.screenshot({ path: '/tmp/R-export.png' });
+    await page.click('#expdlg .dlg-head .btn');
     for (const tab of ['partition', 'decoupe', 'code']) {
       await page.click('#view-groovebox .slot >> nth=0').catch(() => {});
       await page.click('#tabbtn-groovebox'); await page.click('#view-groovebox .slot >> nth=13');
