@@ -8,7 +8,7 @@ fs.mkdirSync(SHOTS, { recursive: true });
 let fails = 0;
 const check = (ok, label, extra) => { console.log((ok ? 'ok    ' : 'ÉCHEC ') + label + (ok || extra === undefined ? '' : ' : ' + JSON.stringify(extra))); if (!ok) fails++; };
 
-const PANELS = { gen: '.gen', motif: '[aria-label="Motifs"]', frise: '.arr', batterie: '#drums', notes: '.melo', son: '.sound', console: '[aria-label="Console"]', direct: '[aria-label="Jeu en direct"]' };
+const PANELS = { motif: '[aria-label="Motifs"]', frise: '.arr', batterie: '#drums', notes: '.melo', son: '.sound', console: '[aria-label="Console"]', direct: '[aria-label="Jeu en direct"]' };
 const VIEWS = {
   tout: Object.keys(PANELS), rythme: ['motif', 'batterie'], melodie: ['motif', 'notes', 'son'],
   morceau: ['motif', 'frise'], mixage: ['motif', 'console', 'direct']

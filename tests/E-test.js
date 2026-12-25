@@ -52,9 +52,9 @@ function wavFile() {
   check(await P('p.patterns[0].drums.tom[3]') > 0, 'flèches et Entrée dans la grille');
 
   /* motifs et morceau */
-  await page.click('#copy'); await page.click('.slot >> nth=2'); await page.click('#paste');
+  await page.click('#patmore'); await page.click('#copy'); await page.click('.slot >> nth=2'); await page.click('#patmore'); await page.click('#paste');
   check(await P('JSON.stringify(p.patterns[2]) === JSON.stringify(p.patterns[0])'), 'copier coller un motif');
-  await page.click('#clear');
+  await page.click('#patmore'); await page.click('#clear');
   check(await P('p.patterns[2].drums.kick.every(v => !v) && p.patterns[2].bass.every(v => !v)'), 'vider un motif');
   await page.click('.slot >> nth=0');
   const n0 = await P('p.chain.length');

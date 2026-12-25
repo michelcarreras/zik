@@ -89,7 +89,13 @@
     const view = $('#view-groovebox'), drums = $('#drums');
     if (!root.classList.contains('phone') || !view || !drums || view.querySelector('.m-nav')) return;
     const mark = (node, list) => { if (node) node.dataset.msec = list; };
-    mark(view.querySelector('.gen'), 'style');
+    /* le style et les parties, répartis sur ordinateur, forment ici l'écran « Style » */
+    const gen = el('section', 'panel row gen m-only'); gen.setAttribute('aria-label', 'Style');
+    gen.append(el('h2', '', 'Style'));
+    view.prepend(gen);
+    move($('#stylebox'), gen);
+    view.querySelectorAll('.part').forEach(p => move(p, gen));
+    mark(gen, 'style');
     mark(view.querySelector('[aria-label="Motifs"]'), 'drums notes song');
     mark(view.querySelector('.arr'), 'song');
     mark(drums, 'drums');

@@ -126,8 +126,8 @@ html.avance .simple-only{display:none!important}
 .tab[aria-selected="true"]{background:var(--ink);color:var(--panel2)}
 .play-m{display:none}
 /* Vues de la Groovebox : sous-liste en retrait sous son onglet */
-.gviews{display:flex;flex-direction:column;padding:3px 0 3px 10px;border-bottom:1px solid var(--line)}
-.gview{font:500 12px/1 var(--font);color:var(--ink2);background:none;border:0;border-left:2px solid var(--hair);min-height:25px;padding:0 0 0 8px;text-align:left;cursor:pointer}
+.gviews{display:flex;flex-direction:column;padding:3px 0 3px 4px;border-bottom:1px solid var(--line)}
+.gview{font:500 12px/1 var(--font);color:var(--ink2);background:none;border:0;border-left:2px solid var(--hair);min-height:25px;padding:0 0 0 4px;text-align:left;cursor:pointer}
 .gview:hover{color:var(--ink);background:var(--panel2)}
 .gview[aria-current]{color:var(--ink);font-weight:700;border-left-color:var(--accent);background:var(--panel2)}
 html.phone .gviews{display:none}
@@ -146,16 +146,25 @@ html:not(.phone) #stepmode{display:none}
 main{grid-area:main;padding:8px;min-width:0}
 .view{display:flex;flex-direction:column;gap:8px;min-width:0}
 
-/* Générateur et motifs */
-.gen .part{display:inline-flex;align-items:center;gap:0}
-.gen .part>span{font-weight:600;margin-right:6px}
-.gen .part .btn{border-radius:0;margin-left:-1px}
-.gen{column-gap:8px}
-.gen .btn{padding:0 6px}
-.gen h2+.lbl{margin-left:2px}
-.gen .select{max-width:150px}
-.gen .part>span{margin-right:4px}
-.gen .lock{min-width:54px}
+/* Motifs, style, parties */
+.part{display:inline-flex;align-items:center;gap:0}
+.part>span{font-weight:600;margin-right:6px}
+.part .btn{border-radius:0;margin-left:-1px;padding:0 6px}
+.part .lock{min-width:54px}
+#stylebox{flex-wrap:nowrap}
+#style{max-width:130px}
+[aria-label="Motifs"] .btn{padding-left:8px;padding-right:8px}
+[aria-label="Motifs"] .slot{padding:0}
+/* petits menus : nom du morceau, Plus, autres créations */
+.pop{position:relative;display:inline-flex}
+.popbox{position:absolute;top:calc(100% + 4px);left:0;z-index:30;display:flex;flex-direction:column;align-items:stretch;gap:4px;width:max-content;min-width:150px;max-width:280px;padding:6px;background:var(--panel);border:1px solid var(--line);border-radius:2px}
+.popbox p{margin:0;max-width:230px}
+.popnote{font-size:12px;line-height:1.35;color:var(--ink2)}
+.popbox .btn{justify-content:flex-start;text-align:left}
+#stylebox .popbox{left:auto;right:0}
+.namewrap #pmore{margin-left:-1px;padding:0 4px;min-width:0}
+.listen{white-space:nowrap}
+@media (max-width:1279px){.listen{display:none}}
 .slot{min-width:34px;font-size:13px}
 .slot.playing{box-shadow:inset 0 -4px 0 var(--accent)}
 /* Premiers pas et onglets en désaccord */
@@ -163,7 +172,6 @@ main{grid-area:main;padding:8px;min-width:0}
 .intro p{margin:0 0 2px}
 .banner{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 10px;margin-bottom:8px;background:var(--panel2);border:2px solid var(--accent);border-radius:2px;position:sticky;top:var(--toph,49px);z-index:19}
 .banner p{margin:0;flex:1 1 320px;font-weight:600}
-#stylenote{flex-basis:100%;margin:0}
 
 /* Grille de batterie */
 .drums{padding:6px 10px 8px}
@@ -213,11 +221,18 @@ main{grid-area:main;padding:8px;min-width:0}
 .drums.v4 .dhead .son{padding:0 3px;font-size:11px}
 
 /* Détails des pas : roulement (traits), chance (contour en tirets), une fois sur (texte) */
-.drum-tools{margin-bottom:6px}
+.drum-tools{margin-bottom:6px;column-gap:8px}
+.drum-tools h2{margin-right:4px}
+.drum-tools .sep{margin:0}
+#drumkit{max-width:150px}
+/* pendant une sélection de cases, sa barre prend la place des parties : la grille ne bouge pas */
+html:not(.phone) .drum-tools:has(>#boxbar:not([hidden]))>:is(.part,.sep){display:none}
+.note-parts{gap:6px 14px}
 .rhead{display:flex;align-items:center;gap:10px;min-width:0}
 .rhead .mono{font-weight:600}
 .rhead .beats{margin-left:auto}
-.drum-tools .btn{min-height:44px}
+html.phone .drum-tools .btn{min-height:44px}
+html.phone .drum-tools h2,html.phone .drum-tools .sep{display:none}
 .detail-mode .cell[data-v],.detail-mode .slice-cell{cursor:help}
 .cell{-webkit-touch-callout:none}
 .cell.prob{border:2px dashed var(--line)}
@@ -403,10 +418,8 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
   .steps>*:nth-child(8n+5){margin-left:5px}
   .cell{height:34px}
   .drow.ruler{display:none}
-  .gen .part{width:100%}
-  .gen .part>span{margin-right:auto}
-  .gen{row-gap:4px}
-  .gen .btn,.gen .select{min-height:32px}
+  .namewrap{flex:1}
+  #stylebox{flex-wrap:wrap}
   .sep{display:none}
   .melo-wrap,.strips{grid-template-columns:minmax(0,1fr)}
   .ch{border-left:0;padding:0 0 10px;border-bottom:1px solid var(--hair)}

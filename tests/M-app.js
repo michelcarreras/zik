@@ -162,7 +162,7 @@ function hooks(refuse) {
   ok((await project(page)).params.bass.cut === 18000, 'molette de modulation : filtre ouvert');
   await page.evaluate(() => { __midi(0x99, 38, 90); __midi(0x89, 38, 0); });
   ok((await notes()).some(x => x.join() === 'drum,snare,90'), 'canal 10, note 38 : caisse claire');
-  await page.locator('#drums .drum-tools .drop-note').click();
+  await page.locator('#drumhint').click();
   await page.evaluate(() => { __midi(0x90, 36, 90); __midi(0x80, 36, 0); });
   ok((await notes()).some(x => x.join() === 'drum,kick,90'), 'grille de batterie choisie : note 36 joue le kick');
   await page.evaluate(() => { __midi(0x90, 45, 100); __plug(false); });
@@ -179,7 +179,7 @@ function hooks(refuse) {
   await page.evaluate(() => { __midi(0x90, 40, 64); });
   await page.waitForTimeout(200);
   await page.evaluate(() => { __midi(0x80, 40, 0); });
-  await page.locator('#drums .drum-tools .drop-note').click();
+  await page.locator('#drumhint').click();
   await page.evaluate(() => { __midi(0x90, 39, 110); });
   await page.waitForTimeout(200);
   p = await project(page);

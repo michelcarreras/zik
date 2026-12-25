@@ -551,7 +551,7 @@ const flag = x => typeof x === 'function' ? x.call(history) : !!x;
 
 /* ---------- Vues de la Groovebox ---------- */
 /* Sous-liste de l'onglet « Groovebox » : n'afficher qu'une partie (style.css, data-gv). Sans effet au téléphone. */
-const GVIEWS = [['tout', 'Tout'], ['rythme', 'Rythme'], ['melodie', 'Mélodie'], ['morceau', 'Morceau'], ['mixage', 'Mixage']];
+const GVIEWS = [['tout', 'Tout'], ['rythme', 'Rythme'], ['melodie', 'Mélodie'], ['morceau', 'Arrangement'], ['mixage', 'Mixage']];
 if (!GVIEWS.some(v => v[0] === ui.gview)) ui.gview = 'tout';
 /* fermée à l'ouverture, sauf si une vue partielle est mémorisée : on voit alors pourquoi il manque des panneaux */
 let gvOpen = ui.gview !== 'tout';
@@ -577,30 +577,62 @@ function setGView(id) {
   window.dispatchEvent(new Event('resize'));   // les dessins reprennent leurs mesures
 }
 
+/* ---------- Petits menus ---------- */
+/* Une liste qui s'ouvre sous son bouton ; Échap, un choix ou un clic ailleurs la referment. */
+function popMenu(wrap, toggles, box) {
+  const set = on => { box.hidden = !on; toggles.forEach(t => t.setAttribute('aria-expanded', String(on))); };
+  set(false);
+  document.addEventListener('pointerdown', e => { if (!box.hidden && !wrap.contains(e.target)) set(false); }, true);
+  box.addEventListener('click', e => { if (e.target.closest('button')) set(false); });
+  wrap.addEventListener('keydown', e => { if (e.key === 'Escape' && !box.hidden) { e.preventDefault(); e.stopPropagation(); set(false); toggles[0].focus(); } });
+  wrap.addEventListener('focusout', e => { if (e.relatedTarget && !wrap.contains(e.relatedTarget)) set(false); });
+  return set;
+}
+function menuButton(text, attrs, items) {
+  const box = h('div', { class: 'popbox' }, items);
+  const toggle = btn(text, Object.assign({ class: 'btn poptoggle', 'aria-haspopup': 'true' }, attrs, { onclick: () => set(box.hidden) }));
+  const wrap = h('span', { class: 'pop' }, toggle, box);
+  const set = popMenu(wrap, [toggle], box);
+  return wrap;
+}
+
+/* Double-clic ou Entrée sur un bloc de la frise : son motif, dans la vue Rythme (ordinateur). */
+function openRhythm(i) {
+  setSlot(i);
+  if (Zik.phone && Zik.phone()) return;
+  gvOpen = true; gvBox.hidden = false;
+  $('#tabbtn-groovebox').setAttribute('aria-expanded', 'true');
+  setGView('rythme');
+  const c = R.view.querySelector('.cell[data-v][tabindex="0"]');
+  if (c) c.focus({ preventScroll: true });
+}
+
 /* ---------- Groovebox : construction ---------- */
 const R = { built: false };
 const stepsBox = () => h('div', { class: 'steps' });
 function buildGroovebox(root) {
   R.view = root;
-  /* Générateur */
-  /* Choisir dans la liste ne change rien : seul le bouton applique le style. */
-  R.style = h('select', { class: 'select', id: 'style', onchange: () => { ui.style = R.style.value; renderStyle(); } });
+  /* Style : dans la barre Motif (au téléphone, mobile.js en refait un écran « Style »).
+     Choisir dans la liste ne change rien : seul le bouton applique le style. */
+  R.style = h('select', { class: 'select', id: 'style', onchange: () => { ui.style = R.style.value; renderStyle(); if (R.tempoNote) toast(R.tempoNote.trim()); } });
   R.styleNote = h('p', { class: 'lbl', id: 'stylenote' });
   for (const s of G.STYLES) R.style.append(opt(s.id, s.name));
-  const gen = h('section', { class: 'panel row gen', 'aria-label': 'Générateur' },
-    h('h2', { text: 'Générateur' }), h('label', { class: 'lbl', for: 'style', text: 'Style' }), R.style,
-    btn('Créer dans ce style', { id: 'regen', class: 'btn on', title: 'Réécrit le motif affiché (parties non bloquées) dans ce style', onclick: createStyle }),
-    btn('Nouveau morceau dans ce style', { id: 'newsong', class: 'btn', title: 'Remplace tout le morceau ; votre travail est d\u2019abord rangé dans les projets', onclick: newSong }),
-    h('span', { class: 'sep' }),
-    PARTS.map(([id, name]) => h('span', { class: 'part', 'data-part': id }, h('span', { text: name }),
-      btn('Bloquer', { class: 'btn lock', title: 'Garder cette partie telle quelle', onclick: () => commit('Bloquer une partie', p => { p.locks[id] = !p.locks[id]; }) }),
-      btn('Relancer', { class: 'btn again', 'aria-label': 'Relancer : ' + name, onclick: () => generate([id], false) }))),
-    R.styleNote);
+  R.create = btn('Créer', { id: 'regen', class: 'btn on', onclick: createStyle });
+  const styleBox = h('span', { class: 'row', id: 'stylebox' }, h('label', { class: 'lbl', for: 'style', text: 'Style' }), R.style, R.create,
+    menuButton('▾', { id: 'newmore', 'aria-label': 'Autres créations', title: 'Nouveau morceau dans ce style' }, [
+      btn('Nouveau morceau dans ce style', { id: 'newsong', class: 'btn', title: 'Remplace tout le morceau ; votre travail est d\u2019abord rangé dans les projets', onclick: newSong }),
+      R.styleNote]));
+  /* « Bloquer » et « Relancer » : à côté de chaque partie */
+  const partBox = (id, name) => h('span', { class: 'part', 'data-part': id }, h('span', { text: id === 'tops' ? 'Autres percussions' : name }),
+    btn('Bloquer', { class: 'btn lock', title: 'Garder cette partie telle quelle', onclick: () => commit('Bloquer une partie', p => { p.locks[id] = !p.locks[id]; }) }),
+    btn('Relancer', { class: 'btn again', 'aria-label': 'Relancer : ' + name, title: 'Réécrit cette partie seule', onclick: () => generate([id], false) }));
+  const drumParts = PARTS.filter(x => !TRACKS.includes(x[0])).map(x => partBox(x[0], x[1]));
+  const noteParts = PARTS.filter(x => TRACKS.includes(x[0])).map(x => partBox(x[0], x[1]));
 
   /* Motifs */
   R.barLbl = h('span', { class: 'mono', id: 'barlbl' });
   R.follow = h('input', { type: 'checkbox', id: 'follow', onchange: () => setFollow(R.follow.checked) });
-  R.refollow = btn('Suivre la lecture à nouveau', { id: 'refollow', title: 'La grille ne défile plus avec la lecture', hidden: true, onclick: () => setFollow(true) });
+  R.refollow = btn('Suivre à nouveau', { id: 'refollow', title: 'La grille ne défile plus avec la lecture', hidden: true, onclick: () => setFollow(true) });
   R.barNow = h('span', { class: 'mono', id: 'barnow' });
   R.paste = btn('Coller', { id: 'paste', onclick: () => { if (!ui.clip) return; commit('Coller un motif', p => { const name = p.patterns[ui.slot].name; p.patterns[ui.slot] = clone(ui.clip); if (name) p.patterns[ui.slot].name = name; else delete p.patterns[ui.slot].name; }); } });
   R.slots = h('span', { class: 'seg slots', role: 'group', 'aria-label': 'Motifs' });
@@ -608,33 +640,39 @@ function buildGroovebox(root) {
   R.patDup = btn('Dupliquer', { id: 'patdup', title: 'Ajoute une copie du motif affiché', onclick: () => newPattern(ui.slot) });
   R.patName = btn('Nommer', { id: 'patname', onclick: namePattern });
   R.patDel = btn('Supprimer', { id: 'patdel', onclick: deletePattern });
-  const pat = h('section', { class: 'panel row', 'aria-label': 'Motifs' },
-    h('h2', { text: 'Motif' }), R.slots, R.patAdd, R.patDup, R.patName, R.patDel,
+  R.patMore = menuButton('Plus ▾', { id: 'patmore', title: 'Nommer, supprimer, copier, coller ou vider le motif' }, [
+    R.patName, R.patDel,
     btn('Copier', { id: 'copy', onclick: () => { ui.clip = clone(P().patterns[ui.slot]); R.paste.disabled = false; toast('Motif ' + LETTERS[ui.slot] + ' copié.'); } }),
     R.paste,
-    btn('Vider', { id: 'clear', onclick: clearPattern }),
+    btn('Vider', { id: 'clear', onclick: clearPattern })]);
+  const pat = h('section', { class: 'panel row', 'aria-label': 'Motifs' },
+    h('h2', { text: 'Motif' }), R.slots, R.patAdd, R.patDup, R.patMore,
     h('span', { class: 'sep' }),
-    h('span', { class: 'lbl', text: 'Mesures' }),
-    h('span', { class: 'seg' }, [1, 2, 4].map(n => btn(String(n), { 'data-bars': n, 'aria-label': n + ' mesure(s)', onclick: () => setBars(n) }))),
+    h('span', { class: 'lbl', text: 'Longueur' }),
+    h('span', { class: 'seg', role: 'group', 'aria-label': 'Longueur du motif, en mesures' }, [1, 2, 4].map(n => btn(String(n), { 'data-bars': n, 'aria-label': n + ' mesure(s)', title: 'Longueur du motif : ' + n + (n > 1 ? ' mesures' : ' mesure'), onclick: () => setBars(n) }))),
     h('span', { class: 'row' },
       btn('<', { id: 'barprev', 'aria-label': 'Mesure précédente', onclick: () => moveBar(-1) }), R.barLbl,
       btn('>', { id: 'barnext', 'aria-label': 'Mesure suivante', onclick: () => moveBar(1) })),
-    h('label', { class: 'check' }, R.follow, 'Suivre la lecture'));
-  R.arr = Zik.arrange({ h, btn, opt, P, commit: (label, fn) => commit(label, fn), preview, toast, ui, setSlot, playFrom, store });
+    h('label', { class: 'check', title: 'La grille suit la lecture' }, R.follow, 'Suivre'),
+    h('span', { class: 'sep' }),
+    styleBox);
+  R.arr = Zik.arrange({ h, btn, opt, P, commit: (label, fn) => commit(label, fn), preview, toast, ui, setSlot, playFrom, store, openRhythm });
 
   /* Batterie */
   R.cells = {}; R.rows = {};
-  const ruler = h('div', { class: 'drow ruler' }, h('div', { class: 'rhead' }, h('h2', { text: 'Batterie' }), R.barNow, h('span', { class: 'lbl beats', text: 'Temps' })), stepsBox());
+  const ruler = h('div', { class: 'drow ruler' }, h('div', { class: 'rhead' }, R.barNow, h('span', { class: 'lbl beats', text: 'Temps' })), stepsBox());
   R.ruler = $$('.steps', ruler)[0];
   R.detailBtn = btn('Régler une case', { id: 'stepmode', 'aria-pressed': 'false', onclick: () => setDetails(!ui.detail) });
-  R.viewBtns = [1, 2, 4].map(n => btn(String(n), { 'data-view': n, 'aria-label': 'Afficher ' + n + (n > 1 ? ' mesures' : ' mesure'), onclick: () => setView(n) }));
-  const view = h('span', { class: 'row view-ctl', title: 'Aussi avec Ctrl + molette sur la grille' }, h('span', { class: 'lbl', text: 'Mesures affichées' }), h('span', { class: 'seg' }, R.viewBtns));
+  R.viewBtns = [1, 2, 4].map(n => btn(String(n), { 'data-view': n, 'aria-label': 'Afficher ' + n + (n > 1 ? ' mesures' : ' mesure'), title: 'Voir ' + n + (n > 1 ? ' mesures à la fois' : ' mesure à la fois'), onclick: () => setView(n) }));
+  const view = h('span', { class: 'row view-ctl', title: 'Aussi avec Ctrl + molette sur la grille' }, h('span', { class: 'lbl', text: 'Voir' }), h('span', { class: 'seg', role: 'group', 'aria-label': 'Mesures affichées' }, R.viewBtns));
   R.boxCount = h('span', { class: 'mono' });
   R.boxPaste = btn('Coller', { id: 'boxpaste', onclick: pasteCells });
   R.boxBar = h('span', { class: 'row box-bar', id: 'boxbar', hidden: true, role: 'group', 'aria-label': 'Cases sélectionnées' }, R.boxCount,
     btn('Vider', { id: 'boxclear', onclick: () => emptyCells('Vider des cases') }), btn('Copier', { id: 'boxcopy', onclick: copyCells }), R.boxPaste);
-  R.stepNote = h('span', { class: 'drop-note', text: 'Clic droit sur une case : chance, roulement, une fois sur.' });
-  const tools = h('div', { class: 'row drum-tools' }, R.detailBtn, view, R.refollow, R.boxBar, R.stepNote);
+  R.kit = h('select', { class: 'select', id: 'drumkit', onchange: () => useKit(R.kit.value) });
+  const tools = h('div', { class: 'row drum-tools' }, h('h2', { text: 'Batterie' }),
+    h('label', { class: 'row', title: 'Les kits de l\u2019onglet Sons. Les sons choisis voix par voix sont remplacés.' }, h('span', { class: 'lbl', text: 'Kit' }), R.kit),
+    R.detailBtn, view, h('span', { class: 'sep' }), drumParts, R.refollow, R.boxBar);
   const grid = h('section', { class: 'panel drums', id: 'drums', 'aria-label': 'Grille de batterie' }, tools, ruler);
   grid.addEventListener('pointerdown', e => { ui.zone = 'drums'; if (e.target.closest('.cell')) unfollow(); }, true);
   grid.addEventListener('focusin', () => { ui.zone = 'drums'; });
@@ -659,15 +697,15 @@ function buildGroovebox(root) {
   R.sliceSel = h('select', { class: 'select', 'aria-label': 'Tranche à placer', onchange: () => { ui.sliceNum = +R.sliceSel.value; } });
   R.sliceRow = h('div', { class: 'drow' }, h('div', { class: 'dhead' }, h('span', { class: 'lbl', text: 'Tranches' }), R.sliceSel,
     btn('Écouter', { onclick: () => withAudio(() => engine.playSlice && engine.playSlice(ui.sliceNum, 0.85)) })), sliceSteps);
-  grid.append(R.sliceRow, h('div', { class: 'drop-note', text: 'Glissez un fichier audio sur une ligne pour remplacer son son. Glissez vers le haut ou le bas sur un pas allumé pour régler sa force. Maj + clic ou Maj + glisser : sélectionner plusieurs cases (Suppr les vide, Ctrl + C et V les copient). Ctrl + molette : plus ou moins de mesures.' }));
+  grid.append(R.sliceRow, h('div', { class: 'drop-note', id: 'drumhint', text: 'Clic droit sur une case : chance, roulement, une fois sur. Glissez un fichier audio sur une ligne pour remplacer son son. Glissez vers le haut ou le bas sur un pas allumé pour régler sa force. Maj + clic ou Maj + glisser : sélectionner plusieurs cases (Suppr les vide, Ctrl + C et V les copient). Ctrl + molette : plus ou moins de mesures.' }));
   boxEvents(grid);
   gridEvents(grid);
   sliceEvents(sliceSteps);
   setColumns(1);
 
   const melo = buildMelodic(), sound = buildSoundPanel(), mixer = buildMixer(), perf = buildPerf();
-  root.append(gen, pat, R.arr.el, grid, h('div', { class: 'melo-wrap' }, melo, sound), mixer, h('div', { class: 'fx-wrap' }, perf));
-  Zik.fold(gen, 'generateur', 'Générateur');
+  melo.firstElementChild.after(h('div', { class: 'row note-parts' }, noteParts));
+  root.append(pat, R.arr.el, grid, h('div', { class: 'melo-wrap' }, melo, sound), mixer, h('div', { class: 'fx-wrap' }, perf));
   Zik.fold(pat, 'motif', 'Motif');
   Zik.fold(R.arr.el, 'morceau', 'Morceau');
   /* rien de caché ne reste sélectionné : Suppr n'efface pas à l'aveugle */
@@ -690,9 +728,9 @@ function createStyle() {
   return generate(ALL_PARTS, isFresh(P()), R.style.value, true);
 }
 /* Garde le travail en cours dans les projets, sous un nom explicite ; lève si impossible. */
-function keepWork() {
+function keepWork(why) {
   const now = S.normalize(P()), when = new Date();
-  const stem = (now.name || 'Sans titre').slice(0, 40) + ' (avant un nouveau morceau, ' +
+  const stem = (now.name || 'Sans titre').slice(0, 40) + ' (' + (why || 'avant un nouveau morceau') + ', ' +
     when.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' }) + ' à ' + when.toLocaleTimeString('fr-FR');
   const taken = new Set(S.listSaved().map(x => x.name));
   let name = stem + ')';
@@ -744,9 +782,22 @@ function renderStyle() {
   R.style.title = st ? st.desc : '';
   const tempo = st && (p.bpm < st.bpm[0] || p.bpm > st.bpm[1])
     ? ' Ce style se joue plutôt entre ' + st.bpm[0] + ' et ' + st.bpm[1] + ' : votre tempo est gardé.' : '';
+  R.tempoNote = tempo;
   R.styleNote.textContent = isFresh(p)
-    ? 'Choisir un style ne change rien. Projet neuf ou vide : « Créer dans ce style » installe le style en entier (tempo, tonalité, sons, motifs et morceau).'
-    : '« Créer dans ce style » réécrit le motif affiché (parties non bloquées) : tempo, tonalité, sons et morceau ne changent pas. « Nouveau morceau » remplace tout.' + tempo;
+    ? 'Choisir un style ne change rien. Projet neuf ou vide : « Créer » installe le style en entier (tempo, tonalité, sons, motifs et morceau).'
+    : '« Créer » réécrit le motif affiché (parties non bloquées) : tempo, tonalité, sons et morceau ne changent pas. « Nouveau morceau » remplace tout.' + tempo;
+  R.create.title = R.styleNote.textContent;
+}
+function useKit(id) {
+  commit('Changer de kit', d => { d.kit = id; VOICES.forEach(v => { d.voices[v].sample = null; }); });
+  loadSounds(P());
+}
+function renderKit() {
+  const id = P().kit, list = manifest.kits.map(k => [k.id, k.name]);
+  if (!list.some(k => k[0] === id)) list.push([id, kitName(id)]);
+  const sig = JSON.stringify(list);
+  if (R.kit.dataset.sig !== sig) { R.kit.dataset.sig = sig; R.kit.replaceChildren(...list.map(k => opt(k[0], k[1]))); }
+  R.kit.value = id;
 }
 
 const stepArrays = pat => [...VOICES.map(v => [pat.drums, v, 0]), ...TRACKS.map(t => [pat, t, null]), [pat, 'slices', null]];
@@ -1160,7 +1211,6 @@ function paintBox() {
   VOICES.forEach((v, r) => mark(R.cells[v], r));
   mark(R.sliceCells, VOICES.length);
   R.boxBar.hidden = !b;
-  R.stepNote.hidden = !!b;
   if (!b) return;
   const n = (b.r2 - b.r1 + 1) * (b.s2 - b.s1 + 1);
   R.boxCount.textContent = n + (n > 1 ? ' cases' : ' case');
@@ -2309,7 +2359,7 @@ function renderGroovebox() {
   ui.slot = clamp(ui.slot, 0, P().patterns.length - 1);
   const p = P(), pat = p.patterns[ui.slot];
   ui.bar = Math.min(ui.bar, pat.bars - 1);
-  renderStyle();
+  renderStyle(); renderKit();
   for (const part of $$('.part', R.view)) {
     const locked = !!p.locks[part.dataset.part];
     const [lock, again] = $$('.btn', part);
@@ -2583,7 +2633,7 @@ if (Zik.backup) Zik.backup.setup({
 });
 Zik.importUI.setup({
   h, btn, opt, dialog, toast, refresh: refreshSounds, kits: () => manifest.kits, currentKit: () => P().kit, voiceName: v => VNAME[v], audition: auditionRef,
-  useKit: id => { commit('Changer de kit', d => { d.kit = id; VOICES.forEach(v => { d.voices[v].sample = null; }); }); loadSounds(P()); }
+  useKit
 });
 $('#importbtn').addEventListener('click', () => Zik.importUI.open());
 const tabs = [
@@ -2653,6 +2703,78 @@ function strudelNote() {
   }
   bar.firstChild.textContent = 'Du code Strudel appliqué joue avec ce morceau' + (s.solo ? ', et la groovebox est coupée tant qu\u2019il joue' : '') +
     '. Il est repris dans le WAV et le MP3, pas dans les pistes séparées ni le MIDI.';
+}
+
+/* ---------- Menu du nom du morceau ---------- */
+async function saveProjectAs(raw) {
+  const n = raw.trim();
+  if (!n) { toast('Donnez un nom au projet.'); return false; }
+  if (S.listSaved().some(x => x.name === n) && !await confirmBox('Remplacer le projet « ' + n + ' » ?', 'Remplacer')) return false;
+  commit('Nommer le projet', p => { p.name = n; });
+  try { S.saveAs(n, P()); toast('Projet « ' + n + ' » enregistré.'); }
+  catch (e) { toast((e && e.message) || 'Enregistrement impossible : exportez le projet en .json.'); return false; }
+  return true;
+}
+/* Avant de remplacer le travail en cours : le ranger dans les projets s'il n'y est pas déjà.
+   Renvoie false si l'on renonce ; sinon '' ou le nom sous lequel il a été rangé. */
+async function secureWork() {
+  if (isFresh(P())) return '';
+  const now = S.serialize(S.normalize(P()));
+  try {
+    if (S.listSaved().some(x => { try { return S.serialize(S.openSaved(x.id)) === now; } catch (e) { return false; } })) return '';
+    return keepWork('avant de changer de projet');
+  } catch (e) {
+    return await confirmBox('Votre travail actuel ne peut pas être conservé. ' + e.message +
+      ' Continuer quand même ? Le bouton Annuler ne le rétablira que tant que la page reste ouverte.', 'Continuer quand même') ? '' : false;
+  }
+}
+async function newProject() {
+  if (!await confirmBox('Commencer un nouveau projet ? Votre travail actuel est d\u2019abord rangé dans les projets.', 'Nouveau projet')) return;
+  const kept = await secureWork();
+  if (kept === false) return;
+  replaceProject(S.create(), 'Nouveau projet');
+  if (kept) toast('Nouveau projet. Le précédent est rangé sous « ' + kept + ' ».');
+}
+function openDialog() {
+  dialog('Ouvrir un projet', (body, d) => {
+    const list = h('ul', { class: 'list', id: 'openlist' });
+    for (const item of S.listSaved()) list.append(h('li', null, h('span', { text: item.name }),
+      h('span', { class: 'lbl', text: item.date ? new Date(item.date).toLocaleDateString('fr-FR') : '' }),
+      btn('Ouvrir', { onclick: async () => {
+        let next;
+        try { next = S.openSaved(item.id); } catch (e) { toast(e.message || 'Projet illisible.'); return; }
+        const kept = await secureWork();
+        if (kept === false) return;
+        replaceProject(next, 'Ouvrir un projet'); d.close();
+        toast('Projet « ' + item.name + ' » ouvert.' + (kept ? ' Le précédent est rangé sous « ' + kept + ' ».' : ''));
+      } })));
+    if (!list.children.length) list.append(h('li', { text: 'Aucun projet enregistré.' }));
+    body.append(list);
+  });
+}
+function saveAsDialog() {
+  dialog('Enregistrer sous', (body, d) => {
+    const input = h('input', { class: 'field', id: 'saveasname', maxlength: 60, value: P().name || '', 'aria-label': 'Nom sous lequel enregistrer' });
+    const ok = async () => { if (await saveProjectAs(input.value)) d.close(); };
+    input.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); ok(); } });
+    body.append(input, h('div', { class: 'row' }, btn('Enregistrer', { class: 'btn accent', id: 'saveasok', onclick: ok })));
+  });
+}
+/* Cliquer le nom ouvre la liste, et le champ garde le curseur : taper renomme tout de suite. */
+function buildNameMenu() {
+  const input = $('#pname'), more = $('#pmore'), wrap = input.parentElement;
+  const box = h('div', { class: 'popbox', id: 'namemenu' },
+    btn('Nouveau', { id: 'nm-new', onclick: newProject }),
+    btn('Ouvrir…', { id: 'nm-open', onclick: openDialog }),
+    btn('Enregistrer sous…', { id: 'nm-save', onclick: saveAsDialog }),
+    btn('Renommer', { id: 'nm-rename', onclick: () => setTimeout(() => { input.focus(); input.select(); }, 0) }),
+    h('p', { class: 'popnote', text: 'Votre travail est gardé automatiquement dans ce navigateur.' }));
+  wrap.append(box);
+  const set = popMenu(wrap, [more, input], box);
+  more.addEventListener('click', () => set(box.hidden));
+  input.addEventListener('click', () => set(true));
+  input.addEventListener('input', () => set(false));
+  input.addEventListener('keydown', e => { if (e.key === 'Enter') set(false); else if (e.key === 'ArrowDown') { e.preventDefault(); set(true); box.querySelector('button').focus(); } });
 }
 
 /* ---------- Réglages, projets, aide ---------- */
@@ -2732,14 +2854,7 @@ function settingsPanel() {
       }
       if (!list.children.length) list.append(h('li', { text: 'Aucun projet enregistré.' }));
     };
-    const saveAs = async () => {
-      const n = pname.value.trim(); if (!n) return toast('Donnez un nom au projet.');
-      if (S.listSaved().some(x => x.name === n) && !await confirmBox('Remplacer le projet « ' + n + ' » ?', 'Remplacer')) return;
-      commit('Nommer le projet', p => { p.name = n; });
-      try { S.saveAs(n, P()); toast('Projet « ' + n + ' » enregistré.'); }
-      catch (e) { toast((e && e.message) || 'Enregistrement impossible : exportez le projet en .json.'); }
-      fill();
-    };
+    const saveAs = async () => { if (await saveProjectAs(pname.value)) fill(); };
     const imp = h('input', { type: 'file', id: 'importjson', accept: '.json,application/json', hidden: true, onchange: async () => {
       const f = imp.files[0]; if (!f) return;
       try { replaceProject(await importProject(await f.text()), 'Importer un projet'); d.close(); toast('Projet importé.'); }
@@ -2776,10 +2891,13 @@ const firstSteps = () => [
   h('p', null, h('strong', { text: 'Pour commencer : ' }), Zik.phone && Zik.phone() ? 'choisissez Style pour obtenir une boucle, puis appuyez sur le bouton de lecture en bas à droite. Dans Batterie, touchez les cases pour ajouter ou enlever des coups.' : 'appuyez sur Lecture (ou Espace), puis cliquez les cases de la grille pour ajouter ou enlever des coups.'),
   h('p', null, h('strong', { text: 'Motif' }), ' : une boucle de 1, 2 ou 4 mesures (A à P). ', h('strong', { text: 'Morceau' }), ' : les motifs mis bout à bout.'),
   h('p', null, h('strong', { text: 'Swing' }), ' : retarde un coup sur deux, pour balancer. ', h('strong', { text: 'Bloquer' }), ' : garde une partie telle quelle quand vous relancez.'),
-  h('p', null, h('strong', { text: 'Créer dans ce style' }), ' : réécrit le motif affiché (parties non bloquées), sans toucher au tempo, à la tonalité, aux sons ni au morceau ; sur un projet neuf ou vide, installe le style en entier. ', h('strong', { text: 'Nouveau morceau dans ce style' }), ' : remplace tout, après avoir rangé votre travail dans les projets.'),
+  h('p', null, h('strong', { text: 'Créer' }), ' (barre Motif, à côté du style) : réécrit le motif affiché (parties non bloquées), sans toucher au tempo, à la tonalité, aux sons ni au morceau ; sur un projet neuf ou vide, installe le style en entier. ', h('strong', { text: 'Nouveau morceau dans ce style' }), ' (▾) : remplace tout, après avoir rangé votre travail dans les projets.'),
+  h('p', null, h('strong', { text: 'Bloquer' }), ' et ', h('strong', { text: 'Relancer' }), ' : au-dessus de la batterie pour le kick et les autres percussions, dans les notes pour la basse, les accords et la mélodie. ', h('strong', { text: 'Kit' }), ' : au-dessus de la batterie.'),
+  h('p', null, h('strong', { text: 'Longueur' }), ' : la durée du motif. ', h('strong', { text: 'Voir' }), ' : les mesures affichées dans la grille. ', h('strong', { text: 'Écouter' }), ', en haut : le motif affiché ou le morceau entier.'),
+  h('p', null, 'Un clic sur le ', h('strong', { text: 'nom du morceau' }), ' : nouveau, ouvrir, enregistrer sous, renommer. Votre travail est gardé automatiquement dans ce navigateur.'),
   h('p', null, h('strong', { text: 'Exporter' }), Zik.phone && Zik.phone() ? ' : dans le menu. WAV, MP3, MIDI, projet, pistes séparées ou lien.' : ' : en haut. WAV, MP3, MIDI, projet, pistes séparées ou lien.'),
   h('p', null, h('strong', { text: 'Partager' }), ' : un lien qui contient le morceau ; son contenu ne passe pas par le serveur.'),
-  !(Zik.phone && Zik.phone()) && h('p', null, h('strong', { text: 'Groovebox' }), ' : cliquez son onglet, à gauche, pour n\u2019afficher que le rythme, la mélodie, le morceau ou le mixage.')
+  !(Zik.phone && Zik.phone()) && h('p', null, h('strong', { text: 'Groovebox' }), ' : cliquez son onglet, à gauche, pour n\u2019afficher que le rythme, la mélodie, l\u2019arrangement ou le mixage. Dans la frise, un double-clic sur un bloc ouvre son motif dans Rythme.')
 ];
 const SHORTCUTS = [
   ['Partout', [
@@ -2796,7 +2914,7 @@ const SHORTCUTS = [
   ]],
   ['Frise du morceau', [
     ['Flèches gauche et droite, Début, Fin', 'changer de bloc, avec Maj pour en prendre plusieurs'], ['Alt + flèches gauche et droite', 'déplacer les blocs'],
-    ['Entrée', 'ouvrir le motif du bloc'], ['Ctrl ou Cmd + D', 'répéter les blocs'], ['Inser', 'insérer un bloc'], ['Suppr', 'retirer les blocs'],
+    ['Entrée, double-clic', 'ouvrir le motif du bloc dans la vue Rythme'], ['Ctrl ou Cmd + D', 'répéter les blocs'], ['Inser', 'insérer un bloc'], ['Suppr', 'retirer les blocs'],
     ['Sur les mesures : flèches, Page haut et bas', 'changer de mesure'], ['Sur un point de courbe : flèches, Suppr', 'le déplacer (Maj : plus finement), le retirer']
   ]],
   ['Partition', [
@@ -2963,6 +3081,7 @@ document.addEventListener('keyup', e => {
 /* la fenêtre perd le focus : les touches de l'ordinateur ne reviendront pas, le clavier MIDI oui */
 window.addEventListener('blur', () => { for (const id of Array.from(held.keys())) if (!String(id).startsWith('midi:')) noteEnd(id); });
 
+buildNameMenu();
 $('#export').addEventListener('click', () => exportDialog());
 if (Zik.share) $('#share').addEventListener('click', () => Zik.share.open());
 

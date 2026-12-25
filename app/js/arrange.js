@@ -124,6 +124,7 @@ Zik.arrange = function (api) {
   }
   const blockAt = (e) => e.target.closest('.arr-block');
   R.blocks.addEventListener('click', (e) => { const b = blockAt(e); if (b) select(+b.dataset.i, e.shiftKey, !e.shiftKey); });
+  R.blocks.addEventListener('dblclick', (e) => { const b = blockAt(e); if (b && !e.shiftKey) api.openRhythm(P().chain[+b.dataset.i]); });
   R.blocks.addEventListener('keydown', (e) => {
     const b = blockAt(e); if (!b) return;
     const i = +b.dataset.i, n = P().chain.length, [a, z] = range(), mod = e.ctrlKey || e.metaKey;
@@ -134,7 +135,7 @@ Zik.arrange = function (api) {
     } else if (e.key === 'Delete' || e.key === 'Backspace') { remove(); const f = R.blocks.children[focus]; if (f) f.focus(); }
     else if (mod && e.key.toLowerCase() === 'd') { repeat(2); const f = R.blocks.children[focus]; if (f) f.focus(); }
     else if (e.key === 'Insert') { insert(); const f = R.blocks.children[focus]; if (f) f.focus(); }
-    else if (e.key === 'Enter') { api.setSlot(P().chain[i]); select(i, false, false); }
+    else if (e.key === 'Enter') { select(i, false, false); api.openRhythm(P().chain[i]); }
     else return;
     e.preventDefault(); e.stopPropagation();
   });

@@ -22,7 +22,10 @@
   <div class="top-g top-id">
     <span class="brand">Zik <small>byMdS</small></span>
     <label class="lbl" for="pname">Morceau :</label>
-    <input id="pname" class="field" type="text" maxlength="60" aria-label="Nom du morceau" autocomplete="off" spellcheck="false" placeholder="Nom du morceau">
+    <span class="pop namewrap">
+      <input id="pname" class="field" type="text" maxlength="60" aria-label="Nom du morceau" title="Nouveau, ouvrir, enregistrer sous, renommer" autocomplete="off" spellcheck="false" placeholder="Nom du morceau">
+      <button id="pmore" class="btn" type="button" aria-label="Menu du morceau" aria-haspopup="true" title="Nouveau, ouvrir, enregistrer sous, renommer">▾</button>
+    </span>
   </div>
   <div class="top-g top-transport">
     <button id="play" class="btn play" type="button" aria-label="Lecture">
@@ -30,7 +33,8 @@
       <svg class="i-stop" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M2 2h8v8H2z"/></svg>
       <span id="playlbl">Lecture</span>
     </button>
-    <div class="seg" role="group" aria-label="Mode de lecture">
+    <span class="lbl listen" aria-hidden="true">Écouter :</span>
+    <div class="seg" role="group" aria-label="Écouter : motif ou morceau">
       <button class="btn" type="button" data-mode="pattern" title="Motif : la boucle affichée (A à P) tourne seule">Motif</button>
       <button class="btn" type="button" data-mode="song" title="Morceau : les motifs s’enchaînent dans l’ordre choisi">Morceau</button>
     </div>

@@ -30,7 +30,7 @@ const check = (ok, label, extra) => { console.log((ok ? 'ok    ' : 'ÉCHEC ') + 
     const sel = () => page.locator('.cell.sel').count();
     const drums = () => P('JSON.stringify(d.drums)');
 
-    await page.click('#clear');
+    await page.click('#patmore'); await page.click('#clear');
     await page.click('[data-bars="4"]');
     check(await page.locator(cell('kick', 16)).count() === 0, 'une mesure affichée par défaut');
     await page.click('[data-view="2"]');

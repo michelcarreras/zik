@@ -269,7 +269,7 @@ function curves(S, So, G) {
     check(Math.max(...widths) - Math.min(...widths) < 1, 'largeur proportionnelle aux mesures');
     await page.click('#patadd'); await page.click('#patdup');
     check(await P('p.patterns.length') === 6 && await page.locator('#view-groovebox .slot').count() === 6, 'motifs ajoutés et dupliqués');
-    await page.click('#patname'); await page.fill('#patnametext', 'Refrain'); await page.click('#patnameok');
+    await page.click('#patmore'); await page.click('#patname'); await page.fill('#patnametext', 'Refrain'); await page.click('#patnameok');
     check(await P('p.patterns[5].name') === 'Refrain', 'motif nommé');
     await page.click(blocks + ' >> nth=1');
     await page.click('#view-groovebox .slot >> nth=5');
@@ -298,7 +298,7 @@ function curves(S, So, G) {
     await page.click('#view-groovebox .slot >> nth=1');
     await page.click('#patadd');
     await P('Zik.app.history.commit("essai", q => { q.chain = [0, 6, 1, 6]; })');
-    await page.click('#patdel');
+    await page.click('#patmore'); await page.click('#patdel');
     check(await page.locator('dialog').count() === 1, 'supprimer un motif utilisé demande confirmation');
     await page.click('dialog button:text-is("Supprimer")');
     await page.waitForFunction(() => Zik.app.history.get().patterns.length === 6, null, { timeout: 3000 }).catch(() => {});

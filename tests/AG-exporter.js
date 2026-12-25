@@ -1,4 +1,4 @@
-/* Bouton « Exporter » de l'en-tête, portée motif ou morceau, et les deux boutons du Générateur
+/* Bouton « Exporter » de l'en-tête, portée motif ou morceau, et « Créer » et « Nouveau morceau » de la barre Motif
    (motif affiché seulement ; nouveau morceau, travail rangé dans les projets).  node tests/AG-exporter.js */
 'use strict';
 const http = require('http'), fs = require('fs'), path = require('path');
@@ -59,10 +59,10 @@ const check = (ok, label, extra) => { console.log((ok ? 'ok    ' : 'ÉCHEC ') + 
 
   /* nouveau morceau : confirmation et travail rangé */
   await page.selectOption('#style', 'techno');
-  await page.click('#newsong');
+  await page.click('#newmore'); await page.click('#newsong');
   await page.click('dialog button:text-is("Annuler")');
   check(await P('JSON.stringify(p)') === all, 'Annuler : rien ne change');
-  await page.click('#newsong'); await page.click('dialog button:text-is("Nouveau morceau")'); await page.waitForTimeout(200);
+  await page.click('#newmore'); await page.click('#newsong'); await page.click('dialog button:text-is("Nouveau morceau")'); await page.waitForTimeout(200);
   check(await P('p.style') === 'techno' && await P('p.bpm') !== 101, 'nouveau morceau complet');
   const saved = await page.evaluate(() => Zik.state.listSaved().map(x => ({ name: x.name, p: Zik.state.serialize(Object.assign(Zik.state.openSaved(x.id), { name: Zik.app.history.get().name })) })));
   check(saved.length === 1 && /avant un nouveau morceau/.test(saved[0].name) && saved[0].p === await page.evaluate(t => Zik.state.serialize(Zik.state.parse(t)), all), 'travail précédent rangé dans les projets', saved.map(x => x.name));
@@ -70,7 +70,7 @@ const check = (ok, label, extra) => { console.log((ok ? 'ok    ' : 'ÉCHEC ') + 
   /* stockage plein : demander avant */
   await page.evaluate(() => { Zik.state.saveAs = () => { throw new Error('Enregistrement impossible : stockage du navigateur plein ou indisponible.'); }; });
   const now = await P('JSON.stringify(p)');
-  await page.click('#newsong'); await page.click('dialog button:text-is("Nouveau morceau")');
+  await page.click('#newmore'); await page.click('#newsong'); await page.click('dialog button:text-is("Nouveau morceau")');
   await page.click('dialog button:text-is("Annuler")');
   check(await P('JSON.stringify(p)') === now, 'impossible à ranger : demandé, rien ne change');
 

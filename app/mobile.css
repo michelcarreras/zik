@@ -29,6 +29,8 @@ html.phone .m-menu .top-transport #play,html.phone .m-menu .top-transport>.seg:n
 html.phone .m-menu .top-end{margin:0}
 html.phone .m-menu .lbl{position:static;width:64px;height:auto;clip-path:none;overflow:visible;display:block}
 html.phone .m-menu #pname{flex:1;width:auto}
+html.phone .namewrap{flex:1}
+html.phone .listen{display:none}
 html.phone .m-menu #swing{flex:1;width:auto}
 html.phone .m-menu #swingv{display:block;width:40px}
 html.phone .m-menu #scale{width:auto;flex:1}
@@ -62,6 +64,11 @@ html.phone .gen .select{max-width:none;flex:1;min-width:130px}
 html.phone .gen .part{width:100%}
 html.phone .gen .part>span{margin-right:auto}
 html.phone .gen .lock{min-width:80px}
+/* au téléphone, pas de petits menus dans la groovebox : tout est à plat */
+html.phone .gen :is(#stylebox,.pop,.popbox),html.phone [aria-label="Motifs"] :is(.pop,.popbox){display:contents!important}
+html.phone :is(.gen,[aria-label="Motifs"]) .poptoggle,html.phone .gen #stylebox>label{display:none}
+html.phone #view-groovebox:is([data-m="drums"],[data-m="notes"]) [aria-label="Motifs"] .pop{display:none!important}
+html.phone .gen #stylenote{order:1;flex-basis:100%;margin:0}
 
 /* Batterie : huit pads, puis les 16 cases de la voix choisie */
 html.phone .m-pads{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-bottom:8px}
