@@ -128,7 +128,7 @@ function nodeTests() {
     assert(!q.error && q.haps.length > 20, ex.id + ' ' + JSON.stringify(q.error));
     assert(!/—/.test(ex.code + ex.name), 'tiret long : ' + ex.id);
   }
-  for (const f of ['vendor/strudel/strudel.js', 'vendor/strudel/worklets.js', 'js/strudel-run.js', 'js/strudel-play.js', 'js/tab-strudel.js']) {
+  for (const f of ['vendor/strudel/strudel.js', 'vendor/strudel/worklets.js', 'js/strudel-run.js', 'js/strudel-play.js', 'js/strudel-editor.js', 'js/strudel-draw.js', 'js/tab-strudel.js']) {
     assert(!/\beval\(|\bnew Function\b/.test(fs.readFileSync(path.join(APP, f), 'utf8')), 'eval dans ' + f);
   }
   console.log('interprète : tout est bon (' + escapes.length + ' tentatives d’évasion, ' + heavy.length + ' démesures)');
@@ -168,7 +168,8 @@ async function browserTests() {
   await page.click('#tabbtn-code');
   // rien n'est chargé tant que Strudel n'est pas utilisé
   assert.strictEqual(await page.evaluate(() => typeof window.ZikStrudel), 'undefined');
-  const zik = page.locator('.co-ta[aria-label="Code de la musique"]'), ta = page.locator('.co-ta[aria-label="Code Strudel"]');
+  const zik = page.locator('.co-ta[aria-label="Code de la musique"]'), ta = page.locator('.cm-content[aria-label="Code Strudel"]');
+  const written = async () => { await ta.waitFor(); return page.evaluate(() => Zik.strudelUI.editor.get()); };
   await zik.fill('# mon texte Zik\nkick x...');
   await page.click('[data-lang=strudel]');
   const status = page.locator('.co-lang:not([hidden]) .co-status');
@@ -311,7 +312,7 @@ async function browserTests() {
     assert(/dernière version valide/.test(await status.innerText()));
     assert((await level(1)).peak > -30, 'silence après ' + bad);
   }
-  assert(await page.locator('.co-lang:not([hidden]) .co-gutter .co-bad').count());
+  assert(await page.locator('.co-lang:not([hidden]) .co-code .co-bad').count());
   await page.screenshot({ path: SHOTS + '/L-1440-erreur.png' });
   // erreur qui survient pendant le jeu : le motif précédent reprend
   await apply('const f = x => f(x)\ns("cp*4").when("<0 1>", f)');
@@ -344,7 +345,7 @@ async function browserTests() {
   await page.waitForFunction(() => Zik.app.history.get().bpm === 140);
   await page.click('#undo');
   assert.strictEqual(await page.evaluate(() => Zik.app.history.get().bpm), 125);
-  assert.strictEqual(await ta.inputValue(), 'setcpm(140/4)\ns("bd*4")');
+  assert.strictEqual(await written(), 'setcpm(140/4)\ns("bd*4")');
   await page.click('#play');
 
   /* sons de la bibliothèque, par leur nom */
@@ -364,14 +365,14 @@ async function browserTests() {
   assert.strictEqual(await zik.inputValue(), '# mon texte Zik\nkick x...');
   await zik.fill('# autre\nkick x.x.');
   await page.click('[data-lang=strudel]');
-  assert.strictEqual(await ta.inputValue(), '// mon Strudel\ns("bd")');
+  assert.strictEqual(await written(), '// mon Strudel\ns("bd")');
   await page.click('#tabbtn-groovebox');
   await page.click('#tabbtn-code');
-  assert.strictEqual(await ta.inputValue(), '// mon Strudel\ns("bd")');
+  assert.strictEqual(await written(), '// mon Strudel\ns("bd")');
   await page.waitForTimeout(900);
   await page.reload();
   await page.click('#tabbtn-code');
-  assert.strictEqual(await ta.inputValue(), '// mon Strudel\ns("bd")');
+  assert.strictEqual(await written(), '// mon Strudel\ns("bd")');
   await page.click('[data-lang=zik]');
   assert.strictEqual(await zik.inputValue(), '# autre\nkick x.x.');
   // le texte est validé et limité à la relecture d'un projet

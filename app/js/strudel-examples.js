@@ -13,6 +13,18 @@ $: s("bd sd bd sd")
 $: s("hh*8").gain(.4)
 $: note("c2 ~ c2 eb2").s("bass")
 ` },
+  { id: 'glissieres', name: 'Glissières et dessins', code: `// Appliquer, puis bouger les glissières pendant que ça joue
+setcpm(124/4)
+
+$: s("bd*4").bank("acier")
+  ._scope()
+
+$: s("hh*8").gain(slider(0.3, 0, 0.8))
+
+$: note("<[a1 a2]*4 [f1 f2]*4>").s("sawtooth")
+  .lpf(slider(700, 100, 4000)).lpq(6).decay(.15).sustain(0).gain(.6)
+  ._pianoroll()
+` },
   { id: 'techno', name: 'Techno', code: `setcpm(132/4)
 
 $: s("bd*4").bank("acier")

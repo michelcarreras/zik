@@ -4,6 +4,7 @@
 const Zik = window.Zik = window.Zik || {};
 const MOD = /Mac|iPhone|iPad/.test(navigator.platform) ? 'Cmd' : 'Ctrl';
 const LIMIT = 20000;
+const ROUND = new Set(['pitchwheel', 'spiral']);       // ronds : un peu plus hauts
 
 const HELP = [
   ['Mini-notation, entre guillemets doubles', [
@@ -44,6 +45,12 @@ const HELP = [
     ['.sometimes(x => x.ply(2))', 'au hasard ; .degradeBy(.3) enlève des notes'],
     ['stack(s("bd*4"), s("hh*8"))', 'jouer ensemble ; cat(a, b) l’un après l’autre'],
     ['.struct("x ~ x x")', 'rythme imposé ; .swingBy(1/6, 4) balancement']]],
+  ['Glissières et dessins, après « Appliquer »', [
+    ['.lpf(slider(800, 100, 4000))', 'une glissière dans le texte : valeur, minimum, maximum'],
+    ['._pianoroll()', 'les notes qui défilent sous la ligne ; aussi ._punchcard()'],
+    ['._scope()', 'la forme de l’onde ; ._spectrum() pour les fréquences'],
+    ['._pitchwheel()', 'les notes sur une roue ; ._spiral() en spirale'],
+    ['.pianoroll()', 'sans « _ » : le même dessin, en plus grand']]],
   ['Plusieurs voix', [
     ['$: s("bd*4")', 'chaque « $: » est une voix'],
     ['_$: s("hh*8")', '« _ » devant : la voix se tait'],
@@ -71,34 +78,39 @@ function writePrefs(p) {
   try { localStorage.setItem('zik.strudel', JSON.stringify(readPrefs())); } catch (e) { /* stockage refusé */ }
 }
 
-/* coloration JavaScript, assez simple pour ne pas se tromper de ligne */
-const TOKEN = /(\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$))|("(?:\\.|[^"\\\n])*"?|'(?:\\.|[^'\\\n])*'?|`(?:\\.|[^`\\])*`?)|((?:^|(?<=\n))[ \t]*[\w$]+(?=\s*:))|\b(const|let|true|false|null|undefined)\b|(\b\d+(?:\.\d+)?\b|(?<![\w)])\.\d+\b)|(=>|[()[\]{}.,;:+\-*\/=<>?!&|])/g;
-const CLASSES = ['co-com', 'co-word', 'co-head', 'co-op st-kw', 'co-num', 'co-op'];
-
 function mount(root, app) {
   const S = () => Zik.strudel;
-  let ta, pre, gutter, statusBox, errorList, beat, scroller, soloBtns, examples;
-  let visible = false, raf = 0, lastStep = -2, storeTimer = 0, escaped = false, busy = 0;
-  let synced = '', edited = false, applied = null, sent = null, errors = [], runtime = '';
+  let editor, statusBox, errorList, beat, host, soloBtns, examples;
+  let visible = false, raf = 0, lastStep = -2, storeTimer = 0, busy = 0, typed = false;
+  let synced = '', edited = false, applied = null, errors = [], runtime = '';
+  let sent = [];                        // les derniers programmes envoyés au moteur (celui qui joue, celui qui attend)
+  let drawings = [], colors = null, colorsAt = 0, drawnAt = 0, dirty = false;
 
   const starter = () => Zik.strudelExamples[0].code;
 
-  function paint() {
-    const text = ta.value, frag = document.createDocumentFragment();
-    let at = 0, m;
-    TOKEN.lastIndex = 0;
-    while ((m = TOKEN.exec(text))) {
-      if (m.index > at) frag.append(text.slice(at, m.index));
-      const kind = m.slice(1).findIndex((x) => x !== undefined);
-      frag.append(el('span', { class: CLASSES[kind], text: m[0] }));
-      at = m.index + m[0].length;
+  /* le texte appliqué, avec les glissières là où elles sont maintenant */
+  function appliedText() {
+    if (!applied) return null;
+    let out = '', at = 0;
+    for (const s of applied.sliders.slice().sort((a, b) => a.from - b.from)) {
+      if (!s.live || s.text === undefined) continue;
+      out += applied.snap.text.slice(at, s.from) + s.text;
+      at = s.to;
     }
-    frag.append(text.slice(at) + '\n');
-    pre.replaceChildren(frag);
-    const lines = text.split('\n'), bad = new Set(errors.map((e) => e.line));
-    gutter.replaceChildren(...lines.map((_, i) => el('div', bad.has(i + 1) ? { class: 'co-bad' } : null, String(i + 1))));
-    ta.rows = lines.length + 1;
-    scroller.firstChild.style.width = `calc(${lines.reduce((a, l) => Math.max(a, l.length), 0) + 4}ch + 16px)`;
+    return out + applied.snap.text.slice(at);
+  }
+  /* une glissière a bougé : les notes suivantes lisent la nouvelle valeur */
+  function slide(text) {
+    for (const program of sent) {
+      for (const s of program.sliders) {
+        if (!s.live) continue;
+        const m = /^-?\s*(\d*\.?\d+)/.exec(text.slice(program.snap.map(s.from), program.snap.map(s.from) + 40));
+        if (!m) continue;
+        s.value = Number(m[0].replace(/\s/g, ''));
+        s.text = m[0];
+      }
+    }
+    dirty = true;
   }
 
   function showStatus() {
@@ -111,7 +123,7 @@ function mount(root, app) {
     else if (!s.active) text = applied === null ? (Zik.touch() ? 'Touchez « Appliquer » pour écouter.' : `${MOD}+Entrée ou « Appliquer » pour écouter.`) : 'Strudel est arrêté.';
     else if (s.pending && playing) { text = 'Appliqué à la prochaine mesure…'; kind = 'wait'; }
     else if (!playing) { text = 'Strudel est prêt : appuyez sur Lecture.'; kind = 'ok'; }
-    else if (ta.value === applied) { text = 'Strudel joue ce texte.'; kind = 'ok'; }
+    else if (editor.get() === appliedText()) { text = 'Strudel joue ce texte.'; kind = 'ok'; }
     else text = `Texte modifié, pas encore appliqué : ${Zik.touch() ? 'touchez « Appliquer »' : MOD + '+Entrée'}.`;
     statusBox.textContent = text;
     statusBox.className = 'co-status co-' + kind;
@@ -122,58 +134,112 @@ function mount(root, app) {
   }
 
   function jump(e) {
-    const lines = ta.value.split('\n');
+    const lines = editor.get().split('\n');
     const at = lines.slice(0, e.line - 1).reduce((a, l) => a + l.length + 1, 0) + Math.min(e.col - 1, (lines[e.line - 1] || '').length);
-    ta.focus();
-    ta.setSelectionRange(at, at);
+    editor.caret(at);
   }
+  const markErrors = () => editor.setBad(errors.map((e) => e.line));
 
   /* ---------- texte, gardé dans le projet ---------- */
   function store() {
     clearTimeout(storeTimer);
-    const p = app.history.get();
-    if (!edited || p.strudel === ta.value) return;
-    p.strudel = ta.value.slice(0, LIMIT);
+    const p = app.history.get(), text = editor.get();
+    if (!edited || p.strudel === text) return;
+    p.strudel = text.slice(0, LIMIT);
     synced = p.strudel;
     Zik.state.save(p);
   }
   function sync() {
     const code = app.history.get().strudel || '';
-    if (code && code !== synced) { ta.value = code; synced = code; edited = true; }
-    else if (!code && !edited) ta.value = starter();
-    paint();
+    if (code && code !== synced) { editor.reset(code); synced = code; edited = true; }
+    else if (!code && !edited) editor.reset(starter());
+    markErrors();
     showStatus();
   }
-  function changed() {
+  function changed(text, reason) {
     edited = true;
     errors = []; runtime = '';
-    paint();
+    markErrors();
+    if (reason === 'slider') slide(text);
     showStatus();
     clearTimeout(storeTimer);
     storeTimer = setTimeout(store, 300);
   }
-  // execCommand garde l'annulation naturelle de la zone de texte
-  function insert(text, from, to) {
-    ta.focus({ preventScroll: true });
-    if (from != null) ta.setSelectionRange(from, to);
-    let done = false;
-    try { done = document.execCommand('insertText', false, text); } catch (e) { done = false; }
-    if (!done) { ta.setRangeText(text, ta.selectionStart, ta.selectionEnd, 'end'); changed(); }
+
+  /* ---------- dessins ---------- */
+  /* aucun en mode Léger choisi ; deux au plus sur téléphone */
+  function refreshDrawings() {
+    const off = !!(Zik.perf && Zik.perf.choice() === 'leger');
+    let list = applied && !off ? applied.visuals : [];
+    const skipped = applied ? applied.visuals.length - (off ? 0 : Math.min(list.length, Zik.phone && Zik.phone() ? 2 : 12)) : 0;
+    list = list.slice(0, list.length - (off ? 0 : skipped));
+    const rank = {};
+    drawings = list.map((v) => {
+      const n = rank[v.kind] = (rank[v.kind] || 0) + 1;
+      return { key: v.kind + ':' + n + (v.small ? '' : ':grand'), pos: applied.snap.map(v.pos), small: v.small, kind: v.kind,
+        round: ROUND.has(v.kind),
+        id: v.id, options: v.options, program: applied };
+    });
+    editor.setDrawings(drawings);
+    S().setAnalysed(drawings.filter((d) => d.kind === 'scope' || d.kind === 'spectrum').map((d) => d.id));
+    drawNote.hidden = !skipped;
+    drawNote.textContent = !skipped ? '' : off ? 'Dessins coupés en mode Léger (Réglages, Son et MIDI).'
+      : skipped === 1 ? 'Un dessin de plus est écrit : il n’est pas affiché.' : skipped + ' dessins de plus sont écrits : ils ne sont pas affichés.';
+    dirty = true;
+  }
+
+  function paintDrawings(now, live) {
+    // 30 images par seconde en lecture ; à l'arrêt, une seule image après un changement
+    if (!drawings.length || now - drawnAt < 32 || (!live && !dirty)) return;
+    drawnAt = now;
+    if (!colors || now - colorsAt > 1000) {
+      const css = getComputedStyle(host), v = (name) => css.getPropertyValue(name).trim();
+      colors = { ink: v('--ink'), accent: v('--accent'), hair: v('--hair') || v('--line'), bg: v('--panel2') };
+      colorsAt = now;
+    }
+    const view = editor.view;
+    if (!view) return;
+    const gutters = view.dom.querySelector('.cm-gutters');
+    const width = Math.max(120, view.scrollDOM.clientWidth - (gutters ? gutters.offsetWidth : 0) - 16);
+    const ratio = Math.min(2, window.devicePixelRatio || 1);
+    for (const d of drawings) {
+      const box = editor.drawing(d.key);
+      if (!box) continue;                       // hors de l'écran : le défilement redemandera une image
+      const r = box.getBoundingClientRect();
+      if (r.bottom < 0 || r.top > window.innerHeight) continue;
+      const canvas = box.firstChild, height = d.small ? (ROUND.has(d.kind) ? 112 : 72) : 152;
+      if (gutters) box.style.left = gutters.offsetWidth + 'px';
+      const w = Math.round(width * ratio), h = Math.round(height * ratio);
+      const g = canvas.getContext('2d');
+      if (canvas.width !== w || canvas.height !== h) {
+        canvas.width = w; canvas.height = h;
+        canvas.style.width = width + 'px'; canvas.style.height = height + 'px';
+      }
+      g.setTransform(ratio, 0, 0, ratio, 0, 0);
+      const playing = !!live && live.program === d.program;
+      try {
+        Zik.strudelDraw.draw(d.kind, g, width, height, { program: d.program, id: d.id, options: d.options, colors,
+          cycle: playing ? live.cycle : 0, active: playing, analysers: playing ? S().analysersFor(d.id) : [] });
+      } catch (e) { console.warn(e); }
+    }
+    dirty = false;
   }
 
   /* ---------- appliquer ---------- */
   async function apply() {
     const ticket = ++busy;
-    const text = ta.value;
     errors = []; runtime = '';
-    edited = true;
-    store();
-    paint();
+    markErrors();
     showStatus();
     const audio = app.ensureAudio();      // dans le geste de l'utilisateur
     try {
+      await editor.ready;
       await audio;
       await S().attach(app.engine);
+      if (ticket !== busy) return;
+      edited = true;
+      store();
+      const snap = editor.snapshot(), text = snap.text;
       if (ticket !== busy) return;
       const project = app.history.get();
       let bpm = project.bpm;
@@ -186,10 +252,15 @@ function mount(root, app) {
         if (wanted < 59.5 || wanted > 180.5) program.pattern = program.pattern._fast(wanted / bpm);
         program.cps.value = bpm / 240;
       }
+      program.snap = snap;
       const error = await S().play(program);
       if (ticket !== busy) return;
       if (error) { errors = [{ line: 1, col: 1, msg: error }]; return; }
-      applied = text; sent = program;
+      applied = program;
+      sent = sent.concat(program).slice(-2);
+      // le texte a pu bouger pendant le chargement des sons
+      slide(editor.get());
+      refreshDrawings();
       if (bpm !== project.bpm) {
         app.history.commit('Tempo depuis Strudel ' + Date.now(), (p) => { p.bpm = bpm; p.strudel = text; });
         app.toast('Tempo du projet : ' + bpm + ' (setcpm).');
@@ -200,30 +271,29 @@ function mount(root, app) {
       runtime = (e && e.message) || 'Strudel n’a pas pu démarrer.';
       app.toast(runtime);
     } finally {
-      if (ticket === busy) { busy = 0; if (visible) { paint(); showStatus(); } }
+      if (ticket === busy) { busy = 0; if (visible) { markErrors(); showStatus(); } }
     }
   }
 
   function onKey(e) {
-    const mod = e.ctrlKey || e.metaKey;
-    if (mod && e.key === 'Enter') { e.preventDefault(); apply(); return; }
-    if (e.key === 'Escape') { escaped = true; return; }
-    if (e.key === 'Tab' && !e.shiftKey && !mod && !e.altKey) {
-      if (!escaped) { e.preventDefault(); insert('  '); }
-      escaped = false;
-      return;
-    }
-    if (e.key !== 'Shift') escaped = false;
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); apply(); return true; }
+    return false;
   }
 
-  function frame() {
+  function frame(now) {
     raf = 0;
     if (!visible) return;
     raf = requestAnimationFrame(frame);
     const engine = app.engine;
     const step = engine && engine.playing && S().active ? Math.floor(engine.position().step) % 16 : -1;
     const key = engine && engine.playing ? step : -2;
+    const live = S().live();
+    // les sons en train de jouer, encadrés là où ils sont écrits
+    editor.setLit(live && live.program.snap ? live.notes.flatMap((n) => n.locations.map((l) =>
+      [live.program.snap.map(l.start), live.program.snap.map(l.end)])) : []);
+    paintDrawings(now || 0, live);
     if (key === lastStep) return;
+    if (lastStep > -2 !== key > -2) dirty = true;        // départ ou arrêt : une image de plus
     lastStep = key;
     [...beat.children].forEach((b, i) => b.classList.toggle('co-on', i === step));
     showStatus();
@@ -241,10 +311,9 @@ function mount(root, app) {
       const ex = Zik.strudelExamples.find((x) => x.id === examples.value);
       examples.value = '';
       if (!ex) return;
-      insert(ex.code, 0, ta.value.length);
-      ta.blur();
-      ta.setSelectionRange(0, 0);
-      scroller.scrollLeft = 0;
+      editor.replaceAll(ex.code);
+      editor.blur();
+      if (editor.view) editor.view.scrollDOM.scrollLeft = 0;
       app.toast(Zik.touch() ? `« ${ex.name} » chargé. Touchez « Appliquer » pour l’écouter.` : `« ${ex.name} » chargé. ${MOD}+Entrée pour l’écouter ; ${MOD}+Z dans le texte revient en arrière.`);
     }
   }, el('option', { value: '', text: 'Exemples…' }), ...Zik.strudelExamples.map((x) => el('option', { value: x.id, text: x.name })));
@@ -258,27 +327,25 @@ function mount(root, app) {
     oninput: () => { S().setVolume(vol.value); writePrefs({ vol: +vol.value }); } });
   vol.value = prefs.vol == null ? 0.8 : prefs.vol;
 
-  gutter = el('div', { class: 'co-gutter', 'aria-hidden': 'true' });
-  pre = el('pre', { class: 'co-pre', 'aria-hidden': 'true' });
-  ta = el('textarea', { class: 'co-ta', spellcheck: 'false', autocomplete: 'off', autocorrect: 'off', autocapitalize: 'off', wrap: 'off',
-    maxlength: String(LIMIT), 'aria-label': 'Code Strudel', 'aria-describedby': 'st-tip' });
-  ta.addEventListener('input', changed);
-  ta.addEventListener('keydown', onKey);
-  ta.addEventListener('blur', store);
-  scroller = el('div', { class: 'co-scroll' }, el('div', { class: 'co-stack' }, pre, ta));
+  host = el('div', { class: 'co-code st-code' });
+  editor = Zik.strudelEditor.create(host, { label: 'Code Strudel', limit: LIMIT, onChange: changed, onKey, onBlur: store });
+  editor.ready.then(() => { dirty = true; }, () => {});
+  const drawNote = el('p', { class: 'lbl st-drawnote' });
+  drawNote.hidden = true;
+  Zik.strudelUI.editor = editor;          // pour les essais
   beat = el('div', { class: 'co-beat', 'aria-hidden': 'true' }, ...Array.from({ length: 16 }, () => el('i')));
   statusBox = el('p', { class: 'co-status', role: 'status' });
   errorList = el('ul', { class: 'co-errors' });
   const keys = el('div', { class: 'co-keys', role: 'toolbar', 'aria-label': 'Symboles' },
     ...['"', '$:', '.', '(', ')', '[', ']', '<', '>', '~', '*', ',', '!', '/'].map((k) => el('button', {
-      type: 'button', class: 'btn co-key', onpointerdown: (e) => e.preventDefault(), onclick: () => insert(k)
+      type: 'button', class: 'btn co-key', onpointerdown: (e) => e.preventDefault(), onclick: () => editor.insert(k)
     }, k)));
 
   const help = el('details', { class: 'panel co-help' }, el('summary', { text: 'Aide-mémoire Strudel' }),
     el('p', { class: 'lbl' }, 'Touchez un exemple pour l’insérer à l’endroit du curseur. Pour tout apprendre : ',
       el('a', { href: 'https://strudel.cc/learn', target: '_blank', rel: 'noopener noreferrer', text: 'strudel.cc/learn' }), ' (en anglais).'),
     ...HELP.map(([title, items]) => el('section', null, el('h3', { text: title }),
-      ...items.map(([code, what]) => el('button', { type: 'button', class: 'co-item', onclick: () => insert(code) },
+      ...items.map(([code, what]) => el('button', { type: 'button', class: 'co-item', onclick: () => editor.insert(code) },
         el('code', { text: code }), el('span', { text: what }))))),
     el('p', { class: 'lbl', text: 'Dans Zik byMdS, les fichiers distants (samples("github:…")), les boucles « for » et « function » ne sont pas pris en charge.' }));
   help.open = matchMedia('(min-width:1000px)').matches;
@@ -289,8 +356,8 @@ function mount(root, app) {
       el('label', { class: 'st-volume', for: 'st-vol' }, el('span', { class: 'lbl', text: 'Volume' }), vol)),
     el('div', { class: 'co-wrap' },
       el('div', { class: 'co-main' },
-        el('div', { class: 'panel co-editor' }, beat, el('div', { class: 'co-code' }, gutter, scroller)),
-        keys, statusBox, errorList,
+        el('div', { class: 'panel co-editor' }, beat, host),
+        keys, statusBox, errorList, drawNote,
         el('p', { class: 'lbl co-tip', id: 'st-tip', text: 'Un tour Strudel dure une mesure au tempo du projet. ' + (Zik.touch() ? '« Appliquer » change le son à la mesure suivante.'
           : `${MOD}+Entrée applique à la mesure suivante. Tab décale ; Échap puis Tab quitte le texte.`) })),
       help));
@@ -303,17 +370,25 @@ function mount(root, app) {
   app.history.on((p, info) => {
     const label = (info && info.label) || '';
     if (/^(Nouveau|Ouvrir|Importer) /.test(label)) {      // un autre projet : son texte remplace le nôtre
-      busy = 0; S().stop(); synced = ''; edited = false; applied = null; errors = []; runtime = '';
+      busy = 0; S().stop(); synced = ''; edited = false; applied = null; sent = []; errors = []; runtime = '';
+      refreshDrawings();
       if (visible) sync();
       return;
     }
-    if (edited && p.strudel !== ta.value) { p.strudel = ta.value; synced = ta.value; Zik.state.save(p); }
+    const text = editor.get();
+    if (edited && p.strudel !== text) { p.strudel = text; synced = text; Zik.state.save(p); }
     if (visible) showStatus();
   });
   window.addEventListener('pagehide', store);
+  window.addEventListener('resize', () => { dirty = true; });
+  window.addEventListener('scroll', () => { if (drawings.length) dirty = true; }, { passive: true });
 
   return {
-    show() { visible = true; lastStep = -3; sync(); if (!raf) raf = requestAnimationFrame(frame); },
+    show() {
+      visible = true; lastStep = -3; sync();
+      if (applied) refreshDrawings();        // le mode Léger a pu changer
+      if (!raf) raf = requestAnimationFrame(frame);
+    },
     hide() { visible = false; store(); cancelAnimationFrame(raf); raf = 0; }
   };
 }

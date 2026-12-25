@@ -21,6 +21,9 @@ let refs = new Map();           // nom de son -> fonction qui donne les fichiers
 let userNames = [], libWatched = false;
 const listeners = new Set();
 const cuts = new Map();
+/* pour l'éditeur : ce qui a été programmé, avec son heure (rien n'est gardé pendant un export) */
+let notes = [], clock = [], analysed = new Set();
+const analyserKeys = new Set();
 
 const emit = (ev) => { for (const fn of listeners) try { fn(ev); } catch (e) { console.warn(e); } };
 const report = (msg) => emit({ type: 'error', msg });
@@ -282,6 +285,7 @@ function open() {
 function drop(now) {
   const s = session;
   session = null;
+  notes = []; clock = [];
   cuts.clear();
   if (!s) return;
   const t = s.out.context.currentTime;
@@ -291,6 +295,25 @@ function drop(now) {
     s.out.disconnect();
     for (const n of Object.values(s.ctrl.nodes)) try { n.disconnect(); } catch (e) { /* déjà débranché */ }
   }, now ? 0 : 80);
+}
+
+/* ---------- ce que l'on entend : sons à encadrer, tour en cours, dessins ---------- */
+function live() {
+  if (!engine || !engine.playing || !session) return null;
+  const now = engine.heardTime();
+  while (notes.length && notes[0].end < now - 0.05) notes.shift();
+  while (clock.length > 1 && clock[1].time <= now) clock.shift();
+  const c = clock[0];
+  if (!c || c.time > now + 0.5) return null;
+  return { program: c.program, cycle: c.cycle + (now - c.time) * c.cps,
+    notes: notes.filter((n) => n.start <= now && n.end > now && n.program === c.program) };
+}
+
+/* dessins d'onde ou de spectre à l'écran : leurs notes sont aussi envoyées à un analyseur, le son ne change pas */
+function setAnalysed(ids) { analysed = new Set(ids); }
+function analysersFor(id) {
+  if (!lib) return [];
+  return [...analyserKeys].filter((k) => k.slice(4).split(',').includes(String(id))).map((k) => lib.sd.getAnalyserById(k, 2048));
 }
 
 /* les notes d'une double croche : index depuis le départ, instant et durée donnés par le moteur */
@@ -308,7 +331,20 @@ function schedule(program, index, time, dur) {
     }
     const at = hap.whole.begin.valueOf();
     const t = time + (at - begin) / cps;
-    jobs.push(lib.sd.superdough({ ...value }, t, hap.duration.valueOf() / cps, cps, at)
+    const note = { ...value };
+    if (!exporting) {
+      const marks = hap.context || {};
+      const viz = (marks.zikViz || []).filter((id) => analysed.has(id));
+      if (viz.length) {
+        note.analyze = 'zik:' + viz.join(',');
+        note.fft = 6;
+        analyserKeys.add(note.analyze);
+      }
+      if (marks.locations && marks.locations.length && notes.length < 2000) {
+        notes.push({ program, start: t, end: t + Math.max(0.08, hap.duration.valueOf() / cps), locations: marks.locations });
+      }
+    }
+    jobs.push(lib.sd.superdough(note, t, hap.duration.valueOf() / cps, cps, at)
       .catch((e) => report(translate(String(e && e.message || e)))));
   }
   return { error, done: jobs.length ? Promise.all(jobs) : null };
@@ -334,6 +370,8 @@ function onTransport(ev) {
     emit({ type: 'swap' });
   }
   if (!current) return;
+  clock.push({ program: current, time: ev.time, cycle: ev.index / 16, cps: 1 / (16 * ev.dur) });
+  if (clock.length > 64) clock.shift();
   const r = schedule(current, ev.index, ev.time, ev.dur);
   if (r.error) {
     report(r.error.msg);
@@ -430,7 +468,7 @@ function exporter(now) {
 }
 
 Zik.strudel = {
-  load, attach, play, stop, setSolo, setVolume, exporter,
+  load, attach, play, stop, setSolo, setVolume, exporter, live, setAnalysed, analysersFor,
   on: (fn) => { listeners.add(fn); return () => listeners.delete(fn); },
   get active() { return active; },
   get engine() { return engine; },

@@ -28,9 +28,12 @@ const NO_METHOD = new Set(('constructor prototype query queryArc withState onSch
   'source src p q setContext register analyze').split(' '));
 const NEVER = new Set(['constructor', '__proto__', 'prototype', 'caller', 'callee', 'arguments', 'call', 'apply', 'bind',
   '__defineGetter__', '__defineSetter__', '__lookupGetter__', '__lookupSetter__']);
-/* dessins du site strudel.cc : ignorés, le morceau reste le même */
-const VISUALS = new Set(['pianoroll', '_pianoroll', 'punchcard', '_punchcard', 'scope', '_scope', 'tscope', 'fscope', 'spectrum',
-  '_spectrum', 'spiral', '_spiral', 'pitchwheel', '_pitchwheel', 'wordfall', '_wordfall']);
+/* dessins de strudel.cc : ils marquent les notes à dessiner, le son reste le même.
+   Nom écrit -> dessin de strudel-draw.js ; « _ » devant : petit dessin sous la ligne. */
+const VISUALS = new Map(Object.entries({ pianoroll: 'pianoroll', punchcard: 'punchcard', wordfall: 'pianoroll', scope: 'scope',
+  tscope: 'scope', fscope: 'spectrum', spectrum: 'spectrum', spiral: 'spiral', pitchwheel: 'pitchwheel' })
+  .flatMap(([name, kind]) => [[name, kind], ['_' + name, kind]]));
+const VISUAL_OPTIONS = ['cycles', 'playhead', 'fold', 'labels'];
 const COMPOSERS = new Set(['in', 'out', 'mix', 'squeeze', 'squeezein', 'squeezeout', 'reset', 'restart', 'poly']);
 const ARRAY_METHODS = new Set(['map', 'filter', 'reduce', 'join', 'concat', 'slice', 'reverse', 'includes', 'indexOf', 'forEach',
   'flat', 'flatMap', 'some', 'every', 'find', 'length']);
@@ -95,6 +98,8 @@ function build(code, lib, opts) {
   const Pattern = lib.pattern.Pattern;
   const isPat = (v) => v instanceof Pattern;
   let steps = 0, depth = 0, cpm = null, late = null;
+  /* glissières et dessins écrits dans le texte, repérés par leur place (from, to, at, pos) */
+  const sliders = new Map(), visuals = new Map(), sliderOf = new WeakMap();
   const budget = () => {
     if (++steps > MAX_STEPS) throw new ZikError('Le code tourne sans fin (trop d’étapes de calcul).');
   };
@@ -113,10 +118,11 @@ function build(code, lib, opts) {
     return v;
   }
 
-  const miniOf = (text, node) => {
+  /* « at » : place du guillemet dans le morceau, pour encadrer les sons pendant qu'ils jouent */
+  const miniOf = (text, node, at) => {
     if (text.length > MAX_STRING) throw new ZikError('Texte trop long.', node);
     if (/[*!\/:(,]\s*\d{5,}/.test(text) || /\.\.\s*\d{4,}/.test(text)) throw new ZikError('Nombre trop grand dans la mini-notation.', node);
-    try { return lib.mini.mini(text); }
+    try { return at === undefined ? lib.mini.mini(text) : lib.mini.m(text, at); }
     catch (e) { throw new ZikError('Mini-notation illisible : ' + e.message, node); }
   };
 
@@ -134,7 +140,7 @@ function build(code, lib, opts) {
     if (NEVER.has(k) && !(k === 'apply' && isPat(obj))) throw new ZikError('Accès à « ' + k + ' » refusé.', node);
     if (obj === null || obj === undefined) throw new ZikError('Impossible de lire « ' + k + ' » : il n’y a rien avant le point.', node);
     if (isPat(obj)) {
-      if (VISUALS.has(k)) return () => obj;
+      if (VISUALS.has(k)) return (opts) => visual(obj, k, opts, node);
       if (k === 'slider') return () => obj;
       if (NETWORK.has(k)) throw new ZikError(NETWORK_MSG, node);
       if (NO_METHOD.has(k) || k[0] === '_' || /^[dpq]\d+$/.test(k)) throw new ZikError('« .' + k + ' » n’est pas disponible dans Zik byMdS.', node);
@@ -168,6 +174,36 @@ function build(code, lib, opts) {
     throw new ZikError('« .' + k + ' » n’est pas disponible ici.', node);
   }
 
+  function visual(pat, name, opts, node) {
+    const id = node.start, options = {};
+    if (opts && plain(opts)) {
+      for (const k of VISUAL_OPTIONS) {
+        const d = Object.getOwnPropertyDescriptor(opts, k);
+        if (d && (typeof d.value === 'boolean' || (typeof d.value === 'number' && Math.abs(d.value) <= 64))) options[k] = d.value;
+      }
+    }
+    visuals.set(id, { id, kind: VISUALS.get(name), pos: id, small: name[0] === '_', options });
+    return pat.withContext((c) => Object.assign({}, c, { zikViz: (c.zikViz || []).concat(id) }));
+  }
+
+  /* « slider(valeur, min, max, pas) » : la valeur est relue à chaque note, on la change sans réappliquer */
+  function slider(node, scope) {
+    const args = list(node.arguments, scope);
+    let a = node.arguments[0];
+    const literal = a && (a.type === 'UnaryExpression' && a.operator === '-' ? a.argument : a);
+    if (!literal || literal.type !== 'Literal' || typeof literal.value !== 'number') return safe(args[0], node);
+    let slot = sliders.get(node.start);
+    if (!slot) {
+      const num = (v, d) => (typeof v === 'number' && Math.abs(v) <= MAX_NUMBER ? v : d);
+      slot = { from: a.start, to: a.end, value: num(args[0], 0), min: num(args[1], 0), max: num(args[2], 1),
+        step: num(args[3], 0) > 0 ? args[3] : null, live: true };
+      slot.pattern = lib.pattern.ref(() => slot.value);
+      sliders.set(node.start, slot);
+      sliderOf.set(slot.pattern, slot);
+    }
+    return slot.pattern;
+  }
+
   function guardArgs(name, args, node) {
     for (const a of args) if (typeof a === 'number' && Math.abs(a) > MAX_NUMBER) throw new ZikError('Nombre trop grand : ' + a, node);
     if (/^(fast|ply|segment|seg|echo|stut|chunk|iter|run|hurry|chop|striate|slice|euclid|euclidRot|euclidLegato|repeatCycles|echoWith|stutWith|press)$/.test(name)) {
@@ -194,7 +230,11 @@ function build(code, lib, opts) {
   const special = new Map();
   const tempo = (factor, name) => (v) => {
     let x = v;
-    if (isPat(v)) x = v.__pure !== undefined ? v.__pure : NaN;
+    if (isPat(v)) {
+      const slot = sliderOf.get(v);
+      if (slot) slot.live = false;         // le tempo ne se change qu'en appliquant à nouveau
+      x = slot ? slot.value : v.__pure !== undefined ? v.__pure : NaN;
+    }
     x = Number(x) * factor;
     if (!(x > 0) || x > 1000) throw new ZikError('« ' + name + ' » attend un nombre positif.');
     cpm = x;
@@ -230,6 +270,11 @@ function build(code, lib, opts) {
     if (special.has(name)) return special.get(name);
     if (env.globals.has(name)) return env.globals.get(name);
     throw new ZikError('« ' + name + ' » est inconnu ou n’est pas disponible dans Zik byMdS.', node);
+  }
+
+  function declared(name, scope) {
+    for (let s = scope; s; s = s.parent) if (s.vars.has(name)) return true;
+    return false;
   }
 
   const unsupported = (node) => new ZikError('Non pris en charge : ' + (UNSUPPORTED[node.type] || '« ' + node.type + ' »') + '.', node);
@@ -333,7 +378,7 @@ function build(code, lib, opts) {
       case 'Literal':
         if (node.regex || node.bigint) throw new ZikError('Non pris en charge : ' + (node.regex ? 'les expressions régulières' : 'les grands entiers') + '.', node);
         // comme sur strudel.cc : guillemets doubles = mini-notation, simples = texte
-        if (typeof node.value === 'string' && node.raw[0] === '"') return miniOf(node.value, node);
+        if (typeof node.value === 'string' && node.raw[0] === '"') return miniOf(node.value, node, node.start);
         return node.value;
       case 'TemplateLiteral': {
         let s = node.quasis[0].value.cooked;
@@ -341,13 +386,13 @@ function build(code, lib, opts) {
           s += String(ev(x, scope)) + node.quasis[i + 1].value.cooked;
           if (s.length > MAX_STRING) throw new ZikError('Texte trop long.', node);
         });
-        return miniOf(s, node);
+        return miniOf(s, node, node.expressions.length ? undefined : node.start);
       }
       case 'TaggedTemplateExpression': {
         const tag = node.tag.type === 'Identifier' && node.tag.name;
         if (tag !== 'mini' && tag !== 'm') throw new ZikError('Seuls mini`…` et m`…` sont pris en charge.', node);
         if (node.quasi.expressions.length) throw new ZikError('Pas de ${…} dans mini`…`.', node);
-        return miniOf(node.quasi.quasis[0].value.cooked, node);
+        return miniOf(node.quasi.quasis[0].value.cooked, node, node.quasi.start);
       }
       case 'Identifier': return safe(lookup(node.name, scope, node), node);
       case 'ArrayExpression': return list(node.elements, scope);
@@ -379,6 +424,7 @@ function build(code, lib, opts) {
       case 'CallExpression': {
         if (node.optional) throw new ZikError('Non pris en charge : « ?. ».', node);
         const c = node.callee;
+        if (c.type === 'Identifier' && c.name === 'slider' && !declared('slider', scope)) return slider(node, scope);
         let self, fn, name;
         if (c.type === 'MemberExpression') {
           self = ev(c.object, scope);
@@ -424,7 +470,7 @@ function build(code, lib, opts) {
   };
 
   const out = {
-    ok: false, pattern: null, cpm: null, errors: [], cps: env.cps,
+    ok: false, pattern: null, cpm: null, errors: [], cps: env.cps, sliders: [], visuals: [],
     /* à appeler avant chaque interrogation du motif */
     reset() { steps = 0; depth = 0; late = null; },
     runtime() { return late ? fail(late) : null; }
@@ -474,6 +520,8 @@ function build(code, lib, opts) {
     const err = out.runtime() || probe.error;
     if (err) { out.errors.push(err); return out; }
     out.ok = true;
+    out.sliders = [...sliders.values()];
+    out.visuals = [...visuals.values()].sort((a, b) => a.pos - b.pos);
   } catch (e) {
     const err = fail(e, tree);
     if (!(e && e.node) && current && current.loc) { err.line = current.loc.start.line; err.col = current.loc.start.column + 1; }

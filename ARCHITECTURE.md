@@ -188,7 +188,9 @@ app/js/strudel-run.js        Zik.strudelRun : acorn + interprète à liste blanc
 app/js/strudel-examples.js   Zik.strudelExamples
 app/js/strudel-play.js       Zik.strudel : sons de Zik dans superdough, synchronisation, export
 app/js/tab-strudel.js        Zik.strudelUI : éditeur, monté par tab-code.js (interrupteur Zik / Strudel)
-tests/L-strudel.js
+app/js/strudel-editor.js     Zik.strudelEditor : CodeMirror (app/vendor/codemirror/), glissières, sons encadrés, dessins
+app/js/strudel-draw.js       Zik.strudelDraw : les dessins (canvas)
+tests/L-strudel.js, tests/AO-strudel-editeur.js
 ```
 Projet : `strudel: string` (20 000 caractères au plus). Un tour Strudel = une mesure ; le tour 0 tombe au départ de la lecture.
 Câblage : superdough construit ses nœuds dans le contexte du moteur et sort sur `externalInput('strudel')`,
@@ -202,6 +204,12 @@ engine.setExternalSolo(on)          // coupe les pistes de la groovebox sans tou
 engine.render(projet, {…, external:{solo, prepare(ctx, entrée), step(index, temps, durée), finish()}})
 Zik.addWorklet(ctx, url)            // addModule à trois essais
 ```
+Glissières et dessins : l'interprète repère `slider(nombre, min, max, pas)` et les dessins par leur place dans le texte
+(`program.sliders`, `program.visuals`). La valeur d'une glissière est relue à chaque note (`ref`) ; la bouger réécrit le
+nombre seul, sans réappliquer (sauf `setcpm(slider(…))`). Les notes d'un dessin portent `context.zikViz` ; la mini-notation
+garde ses places (`mini.m`), d'où les sons encadrés (`Zik.strudel.live()`). Onde et spectre passent par un analyseur de
+superdough (`analyze`), en direct seulement : les exports ne changent pas.
+
 Sécurité : le morceau n'est jamais évalué. Seuls les noms de la liste blanche sont visibles, `constructor`, `__proto__`,
 `prototype` sont refusés, `Function.prototype.constructor` est masqué pendant l'exécution, et un budget d'étapes coupe les
 récursions. Aucun son distant (`fetch` est neutralisé dans le paquet). Limite connue : un motif volontairement démesuré

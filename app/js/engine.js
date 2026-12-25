@@ -1648,22 +1648,26 @@ class Engine {
   position() {
     const out = { slot: this.slot, step: 0, chainIndex: this.chainIndex, playing: this.playing };
     if (!this.playing || !this._pos.length) return out;
-    const c = this.ctx;
-    const lat = (this.graph ? this.graph.latency : 0) * 2 + limiterLatency(c.sampleRate);
-    const heard = c.currentTime - (c.outputLatency || c.baseLatency || 0) - lat / c.sampleRate;
+    const heard = this.heardTime();
     let cur = this._pos[0];
     for (const q of this._pos) { if (q.time <= heard) cur = q; else break; }
     out.slot = cur.slot; out.step = cur.step; out.chainIndex = cur.chainIndex;
     return out;
   }
 
+  /* instant de l'horloge audio qu'on entend en ce moment (latence du limiteur et de la sortie comprise) */
+  heardTime() {
+    const c = this.ctx;
+    if (!c) return 0;
+    const lat = (this.graph ? this.graph.latency : 0) * 2 + limiterLatency(c.sampleRate);
+    return c.currentTime - (c.outputLatency || c.baseLatency || 0) - lat / c.sampleRate;
+  }
+
   /* doubles croches entendues depuis le premier pas (négatif pendant le décompte), latence de sortie comprise,
      sans le swing : c'est sur cette grille que se cale une prise. null à l'arrêt. */
   heardStep() {
     if (!this.playing || !this.ctx || !this.project) return null;
-    const c = this.ctx;
-    const lat = (this.graph ? this.graph.latency : 0) * 2 + limiterLatency(c.sampleRate);
-    const heard = c.currentTime - (c.outputLatency || c.baseLatency || 0) - lat / c.sampleRate;
+    const heard = this.heardTime();
     let cur = null;
     for (const q of this._pos) { if (q.g <= heard) cur = q; else break; }
     return cur ? cur.k + (heard - cur.g) / cur.sd : (heard - this._startAt) / stepDuration(this.project);

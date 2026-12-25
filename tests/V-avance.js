@@ -69,7 +69,7 @@ const check = (ok, label, extra) => { console.log((ok ? 'ok    ' : 'ÉCHEC ') + 
     p.sound.lead = 'mod:essai';
   }));
   await page.click('#tabbtn-code'); await page.click('[data-lang=strudel]');
-  await page.fill('textarea[aria-label="Code Strudel"]', 'note("c3 e3 g3 b3").s("sawtooth").gain(0.6)');
+  await page.fill('.cm-content[aria-label="Code Strudel"]', 'note("c3 e3 g3 b3").s("sawtooth").gain(0.6)');
   await page.click('.co-lang:not([hidden]) .co-apply');
   await page.waitForFunction(() => /joue ce texte/.test(document.querySelector('.co-lang:not([hidden]) .co-status').textContent));
   await page.click('.st-solo .btn:nth-child(1)').catch(() => {});

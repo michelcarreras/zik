@@ -1,0 +1,29 @@
+/* Éditeur Strudel (CodeMirror) : glissières, sons encadrés, dessins. */
+.co-code.st-code{display:block;min-width:0}
+.st-code .cm-editor{background:transparent;color:var(--ink);height:100%;min-height:inherit}
+.st-code .cm-editor.cm-focused{outline:0}
+.st-code .cm-scroller{font:inherit;line-height:inherit;min-height:inherit}
+.st-code .cm-content{padding:6px 0;caret-color:var(--ink);font-variant-ligatures:none;tab-size:2}
+.st-code .cm-line{padding:0 8px}
+.st-code .cm-cursor{border-left-color:var(--ink)}
+.st-code .cm-editor .cm-selectionBackground,.st-code .cm-editor.cm-focused>.cm-scroller>.cm-selectionLayer .cm-selectionBackground{background:rgba(120,135,150,.35)}
+.st-code .cm-gutters{background:var(--panel);color:var(--ink2);border-right:1px solid var(--line);font-size:12px}
+.st-code .cm-lineNumbers .cm-gutterElement{min-width:34px;padding:0 6px}
+.st-code .cm-gutterElement.co-bad{background:var(--accent);color:var(--accent-ink)}
+.st-code .cm-matchingBracket{background:none;box-shadow:inset 0 -2px var(--ink2)}
+.st-code .cm-on{outline:2px solid var(--accent);outline-offset:-1px;border-radius:2px}
+
+.st-code .cm-slider-box{display:inline-block;vertical-align:middle;line-height:0;margin:0 6px 0 2px}
+.st-code .cm-slider{width:110px;height:18px;margin:0;accent-color:var(--accent);touch-action:pan-y}
+
+.st-code .cm-viz{position:sticky;left:var(--st-gutter,42px);width:0;height:156px;padding:2px 8px}
+.st-code .cm-viz-small{height:76px}
+.st-code .cm-viz-round{height:116px}
+.st-code .cm-viz canvas{display:block}
+.st-drawnote{margin:0}
+
+@media (max-width:759px){
+  .st-code .cm-gutters{font-size:11px}
+  .st-code .cm-lineNumbers .cm-gutterElement{min-width:26px;padding:0 4px}
+  .st-code .cm-slider{width:120px;height:22px}
+}
