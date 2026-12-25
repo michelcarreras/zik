@@ -1505,6 +1505,7 @@ class Engine {
     if (this._next < now - 0.05) this._next = now + 0.02;      // reprise après un blocage
     let guard = 0;
     while (this._next < now + horizon && guard++ < 64) {
+      if (this.mode === 'song' && this.loopRange && this._step % 16 === 0) this._loopBack(p);
       let slot = this.slot;
       if (this.mode === 'song') {
         const chain = p.chain && p.chain.length ? p.chain : [0];
@@ -1552,6 +1553,21 @@ class Engine {
       }
     }
     this.player.flush();
+  }
+
+  /* Passage du morceau répété (loopRange : [première mesure, mesure qui suit la dernière]), à l'écoute seulement :
+     hors du passage, on revient à son début sur la mesure suivante. */
+  _loopBack(p) {
+    const starts = Zik.song.barStarts(p), total = starts[starts.length - 1];
+    const from = clamp(this.loopRange[0], 0, total - 1), to = clamp(this.loopRange[1], from + 1, total);
+    const bar = this._barNow();
+    if (bar >= from && bar < to) return;
+    const end = this._uNext();
+    let i = 0;
+    while (starts[i + 1] <= from) i++;
+    this.chainIndex = i; this._step = (from - starts[i]) * 16; this._rollBase = null; this._songRoll = null;
+    if (bar >= from) this._wraps++;
+    this._emit({ type: 'seek', bar: end, next: this._uNext() });
   }
 
   play(opts = {}) {

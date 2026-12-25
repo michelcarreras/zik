@@ -79,6 +79,11 @@ Zik.arrange = function (api) {
   R.times = h('input', { class: 'field num', id: 'arrtimes', type: 'number', min: 2, max: 64, value: 4, 'aria-label': 'Nombre de fois' });
   R.rep = btn('Répéter', { id: 'arrrep', title: 'La sélection est jouée ce nombre de fois de suite', onclick: () => repeat(clamp(Math.round(+R.times.value) || 2, 2, 64)) });
   R.del = btn('Retirer', { id: 'arrdel', title: 'Retire les blocs sélectionnés (Suppr)', onclick: remove });
+  R.loop = btn('Boucler', { id: 'arrloop', 'aria-pressed': 'false', onclick: () => {
+    if (api.loop()) { api.setLoop(null); return; }
+    const [a, z] = range(), s = So.barStarts(P());
+    api.setLoop([s[a], s[z + 1]]);
+  } });
   R.clear = btn('Vider l\u2019arrangement', { id: 'arrclear', onclick: clearSong });
   R.toggle = btn('Automation', { id: 'autotoggle', onclick: () => { open = !open; api.store.set('zik.auto', open ? '1' : '0'); render(); } });
   R.zoomOut = btn('−', { class: 'btn arr-zoom', 'aria-label': 'Réduire la frise', onclick: () => zoomBy(1 / 1.5) });
@@ -110,7 +115,7 @@ Zik.arrange = function (api) {
   R.scroll = h('div', { class: 'arr-scroll' }, R.content);
   const el = h('section', { class: 'panel arr', 'aria-label': 'Arrangement' },
     h('div', { class: 'row arr-bar' }, h('h2', { text: 'Arrangement' }), R.info, R.add, R.insert, R.dup,
-      h('span', { class: 'row arr-rep' }, R.rep, R.times), R.del, R.clear, h('span', { class: 'grow' }), R.toggle),
+      h('span', { class: 'row arr-rep' }, R.rep, R.times), R.del, R.clear, R.loop, h('span', { class: 'grow' }), R.toggle),
     R.tools, view, h('div', { class: 'arr-body' }, R.names, R.scroll));
   el.addEventListener('focusin', () => { ui.zone = 'arr'; });
   el.addEventListener('pointerdown', () => { ui.zone = 'arr'; }, true);
@@ -165,7 +170,29 @@ Zik.arrange = function (api) {
   R.blocks.addEventListener('dragend', () => { drag = null; unmark(); });
 
   /* ---------- Numéros de mesure ---------- */
-  R.ruler.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { barFocus = +b.dataset.bar; api.playFrom(barFocus); } });
+  /* à la souris, tirer d'un numéro à l'autre répète ce passage ; un clic lit à partir de la mesure */
+  let span = null, spanned = false;
+  const barAt = (x) => { const r = R.ruler.getBoundingClientRect(); return clamp(Math.floor((x - r.left) / ppb), 0, total() - 1); };
+  const markLoop = (range) => { for (const b of R.ruler.children) b.classList.toggle('loop', !!range && +b.dataset.bar >= range[0] && +b.dataset.bar < range[1]); };
+  R.ruler.addEventListener('pointerdown', (e) => {
+    spanned = false;
+    const b = e.target.closest('button');
+    if (b && e.button === 0 && e.pointerType === 'mouse') span = { a: +b.dataset.bar, z: +b.dataset.bar, x: e.clientX };
+  });
+  window.addEventListener('pointermove', (e) => {
+    if (!span || Math.abs(e.clientX - span.x) < 5) return;
+    span.z = barAt(e.clientX); spanned = true;
+    markLoop([Math.min(span.a, span.z), Math.max(span.a, span.z) + 1]);
+  });
+  window.addEventListener('pointerup', () => {
+    const s = span; span = null;
+    if (s && spanned) api.setLoop([Math.min(s.a, s.z), Math.max(s.a, s.z) + 1]);
+  });
+  R.ruler.addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b || spanned) { spanned = false; return; }
+    barFocus = +b.dataset.bar; api.playFrom(barFocus);
+  });
   R.ruler.addEventListener('keydown', (e) => {
     const b = e.target.closest('button'); if (!b) return;
     const d = { ArrowLeft: -1, ArrowRight: 1, PageUp: -4, PageDown: 4 }[e.key];
@@ -423,6 +450,11 @@ Zik.arrange = function (api) {
     R.add.textContent = 'Ajouter ' + letter + ' à la fin';
     R.insert.textContent = 'Insérer ' + letter + ' avant';
     R.del.disabled = z - a + 1 >= n;
+    const loop = api.loop();
+    R.loop.textContent = loop ? 'Quitter la boucle' : 'Boucler';
+    R.loop.title = loop ? 'Mesures ' + (loop[0] + 1) + ' à ' + Math.min(loop[1], bars) + ' répétées' : 'Répéter à l\u2019écoute les blocs choisis (ou tirez sur les numéros de mesure)';
+    R.loop.setAttribute('aria-pressed', String(!!loop));
+    R.loop.classList.toggle('on', !!loop);
     R.toggle.setAttribute('aria-expanded', String(open));
     R.toggle.classList.toggle('on', open);
     R.tools.hidden = !open;
@@ -434,7 +466,7 @@ Zik.arrange = function (api) {
       : zoom || Math.round(clamp(room / Math.max(bars, 16), 22, 72));
     R.fit.setAttribute('aria-pressed', String(zoom === 'tout'));
     R.fit.classList.toggle('on', zoom === 'tout');
-    const next = JSON.stringify([p.chain, p.patterns.map((x) => [x.bars, x.name]), open ? p.auto : 0, list, ppb, a, z, focus,
+    const next = JSON.stringify([api.loop(), p.chain, p.patterns.map((x) => [x.bars, x.name]), open ? p.auto : 0, list, ppb, a, z, focus,
       list.map((k) => So.TARGETS[k].mixer(p)), p.gestes]);
     if (next === sig) return;
     sig = next;
@@ -452,6 +484,7 @@ Zik.arrange = function (api) {
       R.ruler.append(h('button', { type: 'button', 'data-bar': i, tabindex: i === barFocus ? '0' : '-1', style: 'width:' + ppb + 'px',
         class: ((tight ? num : i % 4 === 0) ? 'b4' : '') + (num ? ' num' : ''), text: num ? String(i + 1) : '', 'aria-label': 'Lire à partir de la mesure ' + (i + 1), title: 'Lire à partir de la mesure ' + (i + 1) }));
     }
+    markLoop(api.loop());
     R.blocks.textContent = '';
     p.chain.forEach((pi, i) => {
       const w = p.patterns[pi].bars;

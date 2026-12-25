@@ -187,7 +187,7 @@ engine = newEngine();
 const ui = {
   tab: 'groovebox', slot: 0, bar: 0, view: 1, box: null, cells: null, follow: true, mode: 'pattern', track: 'bass', chromatic: false,
   sel: null, chordType: 'triad', allKnobs: false, sliceNum: 0, clip: null,
-  gview: 'tout', kbd: false, oct: { bass: 2, chords: 4, lead: 5 }, solo: null, expSource: 'pattern', loops: 2, kbps: 192
+  gview: 'tout', multi: null, nclip: null, kbd: false, oct: { bass: 2, chords: 4, lead: 5 }, solo: null, expSource: 'pattern', loops: 2, kbps: 192
 };
 try {
   const saved = JSON.parse(store.get('zik.ui') || '{}');
@@ -406,7 +406,16 @@ function applyMetro() {
 function setMetro(change) { Object.assign(metro, change); store.set('zik.metro', JSON.stringify(metro)); applyMetro(); }
 /* « Enregistrer les pads » de la découpe : une mesure de décompte quand le métronome est en route */
 const wantsCountIn = () => metro.on && !!ui.padRec;
+/* Passage en boucle de la frise : pour l'écoute seulement, ni dans le projet ni dans les exports. */
+let loopRange = null;
+function setLoop(range) {
+  loopRange = range;
+  if (engine) engine.loopRange = range;
+  if (range && ui.mode !== 'song') setMode('song');
+  render();
+}
 function playFrom(bar) {
+  if (loopRange && (bar < loopRange[0] || bar >= loopRange[1])) setLoop(null);
   wantPlay = true;
   if (ui.mode !== 'song') { ui.mode = 'song'; saveUi(); renderTransport(); }
   ensureAudio().then(() => {
@@ -631,7 +640,7 @@ function setGView(id) {
   const a = document.activeElement;
   if (a && R.view.contains(a) && !a.getClientRects().length) a.blur();
   if (!shownIn('rythme')) { ui.box = null; hovered = null; }
-  if (!shownIn('melodie')) { ui.sel = null; endHeldNotes(); }
+  if (!shownIn('melodie')) { ui.sel = null; ui.multi = null; endHeldNotes(); }
   if (id !== 'tout') ui.zone = id === 'rythme' ? 'drums' : id === 'melodie' ? 'melo' : null;
   window.scrollTo(0, 0);
   renderGroovebox(); paintBox(); renderRoll(true);
@@ -721,7 +730,7 @@ function buildGroovebox(root) {
     h('label', { class: 'check', title: 'La grille suit la lecture' }, R.follow, 'Suivre'),
     h('span', { class: 'sep' }),
     styleBox);
-  R.arr = Zik.arrange({ h, btn, opt, P, commit: (label, fn) => commit(label, fn), preview, toast, ui, setSlot, playFrom, store, openRhythm });
+  R.arr = Zik.arrange({ h, btn, opt, P, commit: (label, fn) => commit(label, fn), preview, toast, ui, setSlot, playFrom, store, openRhythm, setLoop, loop: () => loopRange });
 
   /* Batterie */
   R.cells = {}; R.rows = {};
@@ -1518,6 +1527,14 @@ function buildMelodic() {
   R.velo = h('div', { class: 'bars', title: 'Force des notes' });
   for (let c = 0; c < 16; c++) R.velo.append(h('i', null, h('b')));
   R.insp = h('div', { class: 'row insp' });
+  R.ncount = h('span', { class: 'mono' });
+  R.npaste = btn('Coller', { id: 'npaste', title: 'Ctrl + V : au début de la mesure affichée, dans la piste affichée', onclick: pasteMulti });
+  const need = (label, attrs, fn) => btn(label, Object.assign({ 'data-need': '1', onclick: fn }, attrs));
+  R.nbar = h('div', { class: 'row', id: 'notebar', hidden: true, role: 'group', 'aria-label': 'Notes choisies' }, R.ncount,
+    need('Octave au-dessus', { id: 'nup', title: 'Maj + flèche haut' }, () => moveMulti(0, 0, 12)),
+    need('Octave au-dessous', { id: 'ndown', title: 'Maj + flèche bas' }, () => moveMulti(0, 0, -12)),
+    need('Copier', { id: 'ncopy', title: 'Ctrl + C' }, copyMulti), R.npaste,
+    need('Vider', { id: 'nclear', title: 'Suppr' }, deleteMulti));
   R.kbdBtn = btn('Clavier de l\u2019ordinateur', { id: 'kbdmode', onclick: () => { ui.kbd = !ui.kbd; if (!ui.kbd) endHeldNotes(); renderRecBar(); renderKeyboard(true); toast(ui.kbd ? 'Jouez avec les rangées du milieu et du haut. Octave : les deux premières touches du bas.' : 'Clavier de l\u2019ordinateur coupé.'); } });
   R.octLbl = h('span', { class: 'mono' });
   R.kbd = h('div', { class: 'kbd', 'aria-label': 'Clavier' });
@@ -1530,7 +1547,7 @@ function buildMelodic() {
     R.rollbox,
     R.hint = h('p', { class: 'drop-note', id: 'rollhint' }),
     h('div', { class: 'velo' }, h('span', { text: 'Force' }), R.velo),
-    R.insp,
+    R.insp, R.nbar,
     h('div', { class: 'playzone' },
       h('div', { class: 'row rec-row' }, R.kbdBtn, h('span', { class: 'grow' }),
         h('span', { class: 'oct-grp' }, btn('Octave -', { onclick: () => oct(-1) }), R.octLbl, btn('Octave +', { onclick: () => oct(1) }))),
@@ -1555,10 +1572,134 @@ function scrollRoll() {
   const mid = notes.length ? notes.reduce((a, n) => a + parseFloat(n.style.top), 0) / notes.length : R.rows_.length * rh / 2;
   R.rollbox.scrollTop = Math.max(0, mid - R.rollbox.clientHeight / 2);
 }
+/* ---------- Plusieurs notes à la fois ---------- */
+/* ui.multi = { track, slot, keys } ; une clé « pas:note ». Il ne vaut que pour la piste et le motif où il a été fait. */
+const noteKey = (s, n) => s + ':' + n;
+function multiKeys() {
+  const m = ui.multi;
+  if (!m || m.track !== ui.track || m.slot !== ui.slot) return new Set();
+  const arr = trackArr();
+  return new Set([...m.keys].filter(k => { const [s, n] = k.split(':').map(Number); return notesOf(arr[s]).includes(n); }));
+}
+function setMulti(keys) {
+  ui.multi = keys.size ? { track: ui.track, slot: ui.slot, keys } : null;
+  if (keys.size) ui.sel = null;
+}
+/* Les notes choisies, avec leur force, leur longueur et leurs détails. */
+function pickNotes(pat, track, keys) {
+  return [...keys].map(k => {
+    const [s, n] = k.split(':').map(Number), ev = pat[track][s];
+    return { s, n, len: ev.len, v: ev.v, slide: !!ev.slide, mod: clone(St.get(pat, track, s) || null) };
+  }).sort((a, b) => a.s - b.s || a.n - b.n);
+}
+function dropNotes(pat, track, items) {
+  const arr = pat[track];
+  for (const it of items) {
+    const ev = arr[it.s]; if (!ev) continue;
+    if (Array.isArray(ev.n) && ev.n.some(x => x !== it.n)) ev.n = ev.n.filter(x => x !== it.n);
+    else { arr[it.s] = null; St.set(pat, track, it.s, null); }
+  }
+}
+function putNotes(pat, track, items) {
+  const arr = pat[track], chords = track === 'chords';
+  for (const it of items) {
+    const ev = arr[it.s];
+    if (chords && ev) { ev.n = Array.from(new Set([...notesOf(ev), it.n])).sort((a, b) => a - b); continue; }
+    const next = { n: chords ? [it.n] : it.n, v: it.v, len: it.len };
+    if (track === 'bass') next.slide = it.slide;
+    placeEvent(arr, it.s, next);
+    St.set(pat, track, it.s, it.mod);
+  }
+}
+/* Décale le groupe entier de « ds » pas et « dr » lignes (ou « semis » demi-tons), sans en sortir une seule note :
+   null si rien ne bouge. */
+function shifted(items, ds, dr, semis) {
+  const end = P().patterns[ui.slot].bars * 16, range = S.RANGES[ui.track];
+  ds = clamp(ds, -Math.min(...items.map(i => i.s)), end - 1 - Math.max(...items.map(i => i.s)));
+  const rows = rollRows();
+  if (dr) {
+    const at = items.map(i => rows.indexOf(i.n));
+    dr = clamp(dr, -Math.min(...at), rows.length - 1 - Math.max(...at));
+  }
+  const out = items.map(i => Object.assign({}, i, { s: i.s + ds, n: dr ? rows[rows.indexOf(i.n) + dr] : i.n + (semis || 0) }));
+  if (range && out.some((o, k) => o.n !== items[k].n && (o.n < range[0] || o.n > range[1]))) out.forEach((o, k) => { o.n = items[k].n; });
+  return out.some((o, k) => o.s !== items[k].s || o.n !== items[k].n) ? out : null;
+}
+function moveMulti(ds, dr, semis) {
+  const keys = multiKeys(); if (!keys.size) return;
+  const items = pickNotes(P().patterns[ui.slot], ui.track, keys), out = shifted(items, ds, dr, semis);
+  if (!out) return;
+  const slot = ui.slot, t = ui.track;
+  setMulti(new Set(out.map(o => noteKey(o.s, o.n))));
+  editTrack('Déplacer des notes', (a, p) => { dropNotes(p.patterns[slot], t, items); putNotes(p.patterns[slot], t, out); });
+  if (out[0].n !== items[0].n) hear([out[0].n], out[0].v, 0.25);
+}
+function deleteMulti() {
+  const keys = multiKeys(); if (!keys.size) return;
+  const items = pickNotes(P().patterns[ui.slot], ui.track, keys), slot = ui.slot, t = ui.track;
+  ui.multi = null;
+  editTrack('Supprimer des notes', (a, p) => dropNotes(p.patterns[slot], t, items));
+}
+/* Copier garde la place dans la mesure : coller repose le bloc au même temps de la mesure affichée. */
+function copyMulti() {
+  const keys = multiKeys(); if (!keys.size) return;
+  const items = pickNotes(P().patterns[ui.slot], ui.track, keys), first = Math.floor(items[0].s / 16) * 16;
+  ui.nclip = items.map(i => Object.assign({}, i, { s: i.s - first }));
+  toast(items.length + (items.length > 1 ? ' notes copiées.' : ' note copiée.'));
+  renderRoll(true);
+}
+function pasteMulti() {
+  if (!ui.nclip) return;
+  const end = P().patterns[ui.slot].bars * 16, range = S.RANGES[ui.track], slot = ui.slot, t = ui.track;
+  let items = ui.nclip.map(i => Object.assign({}, i, { s: i.s + ui.bar * 16 })).filter(i => i.s < end);
+  /* d'une piste à l'autre, les notes hors tessiture reviennent d'une ou plusieurs octaves */
+  if (range) for (const i of items) { while (i.n > range[1]) i.n -= 12; while (i.n < range[0]) i.n += 12; }
+  /* basse et mélodie ne jouent qu'une note à la fois : la plus grave d'un accord */
+  if (t !== 'chords') items = items.filter((i, k) => !k || items[k - 1].s !== i.s);
+  if (!items.length) { toast('Rien ne tient ici : le motif est trop court.'); return; }
+  setMulti(new Set(items.map(i => noteKey(i.s, i.n))));
+  editTrack('Coller des notes', (a, p) => putNotes(p.patterns[slot], t, items));
+}
+function selectAllNotes() {
+  const keys = new Set(), arr = trackArr(), end = P().patterns[ui.slot].bars * 16;
+  for (let s = 0; s < end; s++) for (const n of notesOf(arr[s])) keys.add(noteKey(s, n));
+  setMulti(keys); renderRoll(true);
+}
+function multiKey(e) {
+  if (ui.zone !== 'melo' || !shownIn('melodie') || e.altKey || e.target.tagName === 'SELECT' || e.target.tagName === 'INPUT') return false;
+  const mod = e.ctrlKey || e.metaKey, key = e.key.toLowerCase(), n = multiKeys().size;
+  if (mod) {
+    if (e.shiftKey) return false;
+    if (key === 'a') { selectAllNotes(); return true; }
+    if ((key === 'c' || key === 'x') && n && String(window.getSelection()) === '') { copyMulti(); if (key === 'x') deleteMulti(); return true; }
+    if (key === 'v' && ui.nclip) { pasteMulti(); return true; }
+    return false;
+  }
+  if (!n) return false;
+  if (e.key === 'Escape') { ui.multi = null; renderRoll(true); return true; }
+  if (e.key === 'Delete' || e.key === 'Backspace') { deleteMulti(); return true; }
+  if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { moveMulti(e.key === 'ArrowLeft' ? -1 : 1, 0); return true; }
+  if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+    const up = e.key === 'ArrowUp';
+    if (e.shiftKey) moveMulti(0, 0, up ? 12 : -12); else moveMulti(0, up ? -1 : 1);
+    return true;
+  }
+  return false;
+}
+/* La barre sous la grille : ce qu'on peut faire du groupe, et coller ce qui a été copié. */
+function renderMultiBar() {
+  const n = multiKeys().size, show = !(Zik.phone && Zik.phone()) && (n > 0 || !!ui.nclip);
+  R.nbar.hidden = !show;
+  if (!show) return;
+  R.ncount.textContent = n ? n + (n > 1 ? ' notes choisies' : ' note choisie') : '';
+  for (const b of R.nbar.querySelectorAll('[data-need]')) b.hidden = !n;
+  R.npaste.hidden = !ui.nclip;
+}
+
 function renderRoll(force) {
   const p = P(), pat = p.patterns[ui.slot], arr = pat[ui.track], base = ui.bar * 16;
   const rows = rollRows(), rh = matchMedia('(max-width:759px)').matches || (Zik.phone && Zik.phone()) ? 24 : 18;
-  const sig = [ui.track, ui.slot, ui.bar, p.root, p.scale, rh, rows.join(), JSON.stringify(arr), JSON.stringify((pat.mods || {})[ui.track] || 0), ui.sel ? ui.sel.step + '.' + ui.sel.n : ''].join('|');
+  const sig = [ui.track, ui.slot, ui.bar, p.root, p.scale, rh, rows.join(), JSON.stringify(arr), JSON.stringify((pat.mods || {})[ui.track] || 0), ui.sel ? ui.sel.step + '.' + ui.sel.n : '', [...multiKeys()].join(), ui.nclip ? 1 : 0].join('|');
   R.trackBtns.forEach(b => pressed(b, b.dataset.track === ui.track));
   renderOffSign(R.noteOff, p, ui.track);
   R.chordType.hidden = ui.track !== 'chords';
@@ -1579,6 +1720,7 @@ function renderRoll(force) {
   (R.keysCol.querySelector('[data-note="' + R.keyNote + '"]') || R.keysCol.children[rows.length >> 1]).tabIndex = 0;
   for (let c = 1; c < 16; c++) R.lane.append(h('div', { class: 'vline' + (c % 4 ? '' : ' beat'), style: 'left:' + c / 16 * 100 + '%' }));
   R.lane.append(R.head);
+  const multi = multiKeys();
   for (let s = 0; s < 64; s++) {
     const ev = arr[s]; if (!ev) continue;
     const from = s - base, to = from + (ev.len || 1);
@@ -1586,7 +1728,7 @@ function renderRoll(force) {
     for (const n of notesOf(ev)) {
       const row = rows.indexOf(n); if (row < 0) continue;
       const a = Math.max(0, from), b = Math.min(16, to);
-      const sel = ui.sel && ui.sel.step === s && ui.sel.n === n;
+      const sel = (ui.sel && ui.sel.step === s && ui.sel.n === n) || multi.has(noteKey(s, n));
       const m = St.get(pat, ui.track, s);
       const el = h('button', { type: 'button', class: 'note v' + levelOf(ev.v) + (sel ? ' sel' : ''), 'data-s': s, 'data-n': n, 'data-from': a, 'data-to': b,
         'aria-label': noteName(n) + ', pas ' + (s + 1) + ', longueur ' + ev.len + (m ? ', ' + modText(m) : ''),
@@ -1597,12 +1739,12 @@ function renderRoll(force) {
     }
   }
   R.hint.textContent = rollHint();
-  renderVelo(); renderInspector();
+  renderVelo(); renderInspector(); renderMultiBar();
 }
 function rollHint() {
   const t = Zik.touch(), chords = ui.track === 'chords';
   const add = (t ? 'Touchez' : 'Cliquez') + (chords ? ' pour poser un accord, ou une colonne occupée pour y ajouter une note.' : ' pour poser une note, tirez vers la droite pour l\u2019allonger.');
-  return add + (t ? ' Glissez une note pour la déplacer, touchez-la deux fois pour l\u2019effacer.' : ' Glissez une note pour la déplacer ; double-clic, clic droit ou Suppr l\u2019efface.');
+  return add + (t ? ' Glissez une note pour la déplacer, touchez-la deux fois pour l\u2019effacer.' : ' Glissez une note pour la déplacer ; double-clic, clic droit ou Suppr l\u2019efface. Maj + glisser : choisir plusieurs notes.');
 }
 /* Nom d'une note, à gauche de la grille : un clic (Entrée ou Espace au clavier) la joue.
    « click » et non « pointerdown » : au doigt, rien ne sonne pendant un défilement. */
@@ -1691,6 +1833,31 @@ function rollEvents() {
     /* sinon un champ ou une liste garde le clavier, et Suppr n'atteint pas la note */
     if (document.activeElement && /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName)) document.activeElement.blur();
     const at = locate(e), noteEl = e.target.closest('.note'), base = ui.bar * 16, arr = trackArr();
+    const multi = multiKeys();
+    if (e.shiftKey && !detailOn()) {
+      /* Maj : sur une note, elle entre ou sort du groupe ; dans le vide, on tire un cadre */
+      last = null;
+      if (ui.sel && !multi.size) multi.add(noteKey(ui.sel.step, ui.sel.n));
+      if (noteEl) {
+        const k = noteKey(+noteEl.dataset.s, +noteEl.dataset.n);
+        if (!multi.delete(k)) multi.add(k);
+        setMulti(multi); renderRoll(true);
+        return;
+      }
+      const r = lane.getBoundingClientRect(), box = h('div', { class: 'lasso' });
+      lane.append(box);
+      g = { type: 'lasso', x: e.clientX - r.left, y: e.clientY - r.top, box, keep: multi };
+      try { lane.setPointerCapture(e.pointerId); } catch (err) { /* doigt déjà levé */ }
+      return;
+    }
+    if (noteEl && multi.size > 1 && multi.has(noteKey(+noteEl.dataset.s, +noteEl.dataset.n))) {
+      last = null;
+      g = { type: 'group', at, ds: 0, dr: 0, items: pickNotes(P().patterns[ui.slot], ui.track, multi) };
+      noteEl.blur();
+      try { lane.setPointerCapture(e.pointerId); } catch (err) { /* doigt déjà levé */ }
+      return;
+    }
+    ui.multi = null;
     if (noteEl && detailOn()) { ui.sel = { step: +noteEl.dataset.s, n: +noteEl.dataset.n }; listen([ui.sel.n], arr[ui.sel.step].v); renderRoll(); stepPanel(ui.track, ui.sel.step); return; }
     if (noteEl) {
       const s = +noteEl.dataset.s, n = +noteEl.dataset.n, now = performance.now();
@@ -1727,7 +1894,17 @@ function rollEvents() {
   lane.addEventListener('pointermove', e => {
     if (!g) return;
     const at = locate(e), base = ui.bar * 16;
-    if (g.type === 'draw') {
+    if (g.type === 'lasso') {
+      const r = lane.getBoundingClientRect(), x = clamp(e.clientX - r.left, 0, r.width), y = clamp(e.clientY - r.top, 0, r.height);
+      Object.assign(g.box.style, { left: Math.min(x, g.x) + 'px', top: Math.min(y, g.y) + 'px', width: Math.abs(x - g.x) + 'px', height: Math.abs(y - g.y) + 'px' });
+    } else if (g.type === 'group') {
+      g.ds = at.col - g.at.col; g.dr = at.row - g.at.row;
+      const out = shifted(g.items, g.ds, g.dr) || g.items, rh = lane.clientHeight / R.rows_.length;
+      g.items.forEach((it, k) => {
+        const el = lane.querySelector('.note[data-s="' + it.s + '"][data-n="' + it.n + '"]');
+        if (el) { el.style.left = (out[k].s - base) / 16 * 100 + '%'; el.style.top = (R.rows_.indexOf(out[k].n) * rh + 1) + 'px'; }
+      });
+    } else if (g.type === 'draw') {
       const len = Math.max(g.len, at.col - g.at.col + 1);
       if (len === (g.last || g.len)) return;
       g.last = len;
@@ -1752,7 +1929,16 @@ function rollEvents() {
   function end() {
     if (!g) return;
     const c = g; g = null;
-    if (c.type === 'draw') {
+    if (c.type === 'lasso') {
+      const b = c.box.getBoundingClientRect(), keys = c.keep;
+      for (const el of lane.querySelectorAll('.note')) {
+        const r = el.getBoundingClientRect();
+        if (b.width + b.height > 4 && r.left < b.right && r.right > b.left && r.top < b.bottom && r.bottom > b.top) keys.add(noteKey(+el.dataset.s, +el.dataset.n));
+      }
+      c.box.remove(); setMulti(keys);
+    } else if (c.type === 'group') {
+      if (c.ds || c.dr) moveMulti(c.ds, c.dr);
+    } else if (c.type === 'draw') {
       if (c.last) editTrack('Longueur', a => { const ev = a[c.s]; ev.len = c.last; placeEvent(a, c.s, ev); });
     } else if (c.type === 'resize') {
       if (c.to.len !== c.ev.len) editTrack('Longueur', a => { const ev = a[c.s]; ev.len = c.to.len; placeEvent(a, c.s, ev); });
@@ -1784,6 +1970,7 @@ function rollEvents() {
   });
   lane.addEventListener('keydown', e => {
     const el = e.target.closest('.note'); if (!el) return;
+    if (multiKeys().size) return;                    // le groupe : voir multiKey
     ui.sel = { step: +el.dataset.s, n: +el.dataset.n };
     const f = { p: 'p', c: 'c' }[e.key.toLowerCase()];
     if (f && !e.ctrlKey && !e.metaKey && !ui.kbd) { e.preventDefault(); noteDetails(el, f); return; }
@@ -3432,7 +3619,8 @@ applyTheme();
 darkQuery.addEventListener('change', applyTheme);
 function replaceProject(p, label) {
   stop();
-  ui.slot = 0; ui.bar = 0; ui.sel = null; ui.box = null; ui.solo = null; ui.style = null;
+  loopRange = null; if (engine) engine.loopRange = null;
+  ui.slot = 0; ui.bar = 0; ui.sel = null; ui.multi = null; ui.box = null; ui.solo = null; ui.style = null;
   commit(label, d => { for (const k of Object.keys(d)) delete d[k]; Object.assign(d, clone(p)); }, { raw: true });
   loadSounds(P());
 }
@@ -3602,7 +3790,8 @@ const SHORTCUTS = [
   ['Groovebox', [
     ['Flèches', 'se déplacer dans la grille'], ['Entrée', 'allumer ou éteindre le pas'],
     ['Maj + clic, Maj + glisser, Maj + flèches', 'sélectionner un bloc de cases de la batterie'], ['Suppr', 'vider les cases sélectionnées'],
-    ['Ctrl ou Cmd + C, X, V', 'copier, couper, coller les cases'], ['Échap', 'désélectionner'], ['Ctrl + molette sur la grille', 'afficher 1, 2 ou 4 mesures'], ['Ctrl + molette sur la frise', 'zoomer le morceau'], ['1 à 9, 0', 'force du coup survolé ou sélectionné, 0 l\u2019efface'],
+    ['Ctrl ou Cmd + C, X, V', 'copier, couper, coller les cases ou les notes'],
+    ['Maj + glisser ou Maj + clic sur les notes', 'en choisir plusieurs (Ctrl ou Cmd + A : toutes)'], ['Flèches, Maj + haut ou bas', 'déplacer les notes choisies, d\u2019une octave avec Maj'], ['Échap', 'désélectionner'], ['Ctrl + molette sur la grille', 'afficher 1, 2 ou 4 mesures'], ['Ctrl + molette sur la frise', 'zoomer le morceau'], ['1 à 9, 0', 'force du coup survolé ou sélectionné, 0 l\u2019efface'],
     ['P, R, C', 'sur un coup : probabilité, répétition, condition'], ['P, C', 'sur une note : probabilité, condition (hors mode clavier)'],
     ['1 à 9', 'sur la ligne des tranches : choisir la tranche'], ['Suppr, double-clic, clic droit', 'effacer la note'],
     ['Mode clavier : rangées Q et Z', 'jouer la piste choisie'], ['Mode clavier : W et X', 'octave plus bas, plus haut'],
@@ -3759,7 +3948,7 @@ document.addEventListener('keydown', e => {
   const mod = e.ctrlKey || e.metaKey, key = e.key.toLowerCase();
   /* dans un champ de nombre, Espace ne s'écrit pas : il lance la lecture */
   if (typing(e.target) && !(e.target.type === 'number' && e.code === 'Space' && !mod)) return;
-  if (ui.tab === 'groovebox' && R.built && boxKey(e)) { e.preventDefault(); return; }
+  if (ui.tab === 'groovebox' && R.built && (boxKey(e) || multiKey(e))) { e.preventDefault(); return; }
   if (mod) {
     if (key === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo(); }
     else if (key === 'y') { e.preventDefault(); redo(); }

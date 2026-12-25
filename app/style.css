@@ -542,3 +542,6 @@ dialog.confirm .dlg-head{justify-content:flex-start}
 
 /* 42 : sur ordinateur, « Importer des sons » est déjà dans la colonne */
 @media (min-width:760px){html:not(.phone) :is(.sons-import,.zone-pick){display:none}}
+
+/* cadre de sélection des notes */
+.lasso{position:absolute;z-index:4;border:1px dashed var(--ink);background:color-mix(in srgb,var(--ink) 10%,transparent);pointer-events:none}
