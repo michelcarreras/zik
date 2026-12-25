@@ -107,7 +107,7 @@ const DEFAULT = ['morceau', 'batterie', 'notes', 'console', 'direct'];
   await page.click('.arr > .fold-btn');
   await settings('apparence');
   await page.click('[data-cadre="console"] [data-move="-1"]');
-  await page.uncheck('[aria-label="Afficher : Morceau"]');
+  await page.uncheck('[aria-label="Afficher : Arrangement"]');
   await page.click('#defaultlayout');
   check(same(await frames(), DEFAULT) && !await page.locator('.panel.folded').count(), 'ordre, visibilité et panneaux de départ', await frames());
   check(await page.locator('#cadres input:checked').count() === 5 && same(await page.evaluate(() => Array.from(document.querySelectorAll('#cadres li'), l => l.dataset.cadre)), DEFAULT), 'la liste suit');

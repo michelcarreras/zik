@@ -486,7 +486,7 @@ async function realDrag(js, from, to) {
   });
   await step('micro : enregistrement d’une prise (micro simulé)', async () => {
     const before = (await library()).length;
-    await click('#view-decoupe button', 'Enregistrer au micro');
+    await click('#view-decoupe button', 'Prise au micro');
     await waitFor(() => /Micro prêt|refusé|Aucun micro|pas disponible|occupé/.test(document.querySelector('#view-decoupe').textContent), null, 15000);
     if (!await js(() => /Micro prêt/.test(document.querySelector('#view-decoupe').textContent))) return { ko: true, message: 'micro indisponible dans ce pilote' };
     await click('#view-decoupe button', 'Démarrer');

@@ -127,7 +127,7 @@ html.avance .simple-only{display:none!important}
 .play-m{display:none}
 /* Vues de la Groovebox : sous-liste en retrait sous son onglet */
 .gviews{display:flex;flex-direction:column;padding:3px 0 3px 4px;border-bottom:1px solid var(--line)}
-.gview{font:500 12px/1 var(--font);color:var(--ink2);background:none;border:0;border-left:2px solid var(--hair);min-height:25px;padding:0 0 0 4px;text-align:left;cursor:pointer}
+.gview{font:500 11px/1 var(--font);color:var(--ink2);background:none;border:0;border-left:2px solid var(--hair);min-height:25px;padding:0 0 0 4px;text-align:left;cursor:pointer}
 .gview:hover{color:var(--ink);background:var(--panel2)}
 .gview[aria-current]{color:var(--ink);font-weight:700;border-left-color:var(--accent);background:var(--panel2)}
 html.phone .gviews{display:none}
@@ -521,3 +521,24 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
 .drums.v4 .rhead{gap:6px;font-size:12px}
 .drums.v4 .rhead .beats{display:none}
 .drums.v4 .rhead h2{display:none}
+
+/* Fenêtres de confirmation : « Annuler » suffit */
+dialog.confirm .dlg-head{justify-content:flex-start}
+/* 18 et 17 : le nom prend la place libre ; « Tonalité » s'affiche quand elle tient */
+@media (min-width:1280px){
+  .top-id{flex:1 1 0;min-width:200px;max-width:300px}
+  .top-id .namewrap{flex:1 1 auto}
+  .top-id #pname{width:100%}
+}
+@media (min-width:1420px) and (max-width:1500px){.top label[for="root"]{display:inline}}
+/* 23 : en fenêtre moyenne, les volumes des voix restent, en plus court */
+@media (min-width:760px) and (max-width:1100px){
+  .drow{grid-template-columns:232px minmax(0,1fr)}
+  .drums:not(.v4) .dhead input[type=range]{display:block;width:38px;min-width:0}
+}
+/* 24 : champ inactif visible, message de fin d'export lisible */
+.field:disabled,.check:has(input:disabled),.row:has(>#loops:disabled){opacity:.45}
+#expmsg{color:var(--ink);font-weight:600;font-size:13px}
+
+/* 42 : sur ordinateur, « Importer des sons » est déjà dans la colonne */
+@media (min-width:760px){html:not(.phone) :is(.sons-import,.zone-pick){display:none}}

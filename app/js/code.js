@@ -79,7 +79,7 @@
     for (const c of list) { const x = distance(w, norm(c)); if (x < d) { d = x; best = c; } }
     return best && d < Math.max(2, w.length) ? best : null;
   }
-  const hint = (word, list) => { const n = near(word, list); return n ? ` Voulais-tu dire « ${n} » ?` : ''; };
+  const hint = (word, list) => { const n = near(word, list); return n ? ` Vouliez-vous dire « ${n} » ?` : ''; };
   const short = s => s.length > 24 ? s.slice(0, 22) + '…' : s;
 
   function hash(str) {
@@ -897,7 +897,7 @@
     const head = [`tempo ${p.bpm || 120}`];
     head.push(`swing ${round(p.swing || 0, 1000)}`);
     head.push(`gamme ${NOTE_FR[(p.root | 0) % 12]} ${MODE_FR[p.scale] || 'mineur'}`);
-    if (p.kit) head.push(`kit ${p.kit}`);
+    if (p.kit) head.push(`kit ${p.kit === 'basse808' ? 'trap' : p.kit}`);
     const rows = [];
     let longest = 1;
     const row = (name, list, extra, sep) => {
@@ -1049,7 +1049,7 @@
       'ohh      ..x.*4 | force 0.5 | chaque 4 vite 2'
     ]),
     ex('trap', 'Trap nocturne', 'Roulements de charleston et grave très long.', [
-      'tempo 142   swing 0   gamme fa mineur   kit basse808   graine 9',
+      'tempo 142   swing 0   gamme fa mineur   kit trap   graine 9',
       '',
       'kick     x......x..x..... / x.........x.x...',
       'clap     ........x.......',

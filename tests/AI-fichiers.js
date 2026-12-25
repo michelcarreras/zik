@@ -130,7 +130,7 @@ const FAKE = () => {
   await setBpm(c, 101);
   s = await written(2, () => c.keyboard.press('Control+s'));
   check(s.picks === 1 && s.writes === 'choix1.zik.json,choix1.zik.json' && await c.evaluate(() => JSON.parse(__fs.files['choix1.zik.json']).bpm) === 101, 'Ctrl+S réécrit le même fichier', s);
-  s = await written(3, async () => { await c.click('#pmore'); await c.click('#nm-disk'); });
+  s = await written(3, async () => { await c.click('#pmore'); await c.click('#nm-saveas'); });
   check(s.picks === 2, 'le menu propose de choisir où', s);
   s = await written(4, () => c.keyboard.press('Control+Shift+S'));
   check(s.picks === 3, 'Ctrl+Maj+S : autre fichier', s);
@@ -150,7 +150,7 @@ const FAKE = () => {
   check(await bpm(c) === 102 && /Pas encore/.test(await note(c)), 'annuler l’ouverture délie le fichier', [await bpm(c), await note(c)]);
   s = await written(6, () => c.keyboard.press('Control+s'));
   check(s.picks === 4, 'il n’est donc pas écrasé', s);
-  await c.click('#pmore'); await c.click('#nm-new'); await c.click('dialog[open] button:text-is("Nouveau projet")');
+  await c.click('#pmore'); await c.click('#nm-new'); await c.click('#newok');
   await c.waitForFunction(() => /Pas encore/.test(document.querySelector('#nm-file').textContent));
   check(true, 'Nouveau : plus de fichier lié');
   await c.click('#share'); 

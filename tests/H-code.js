@@ -98,13 +98,13 @@ test('erreurs', () => {
     assert(r.errors[0].col >= 1);
     assert(!r.errors.some(e => e.msg.includes('—')));
   };
-  bad('kik x...', /Voulais-tu dire « kick »/);
+  bad('kik x...', /Vouliez-vous dire « kick »/);
   bad('tempo vite', /attend un nombre/);
   bad('tempo 300', /60 à 180/);
   bad('kick x..z', /x, X, o/);
   bad('basse la1 sel2', /n’est pas une note/);
   bad('basse la1 | acid2 ', /ni transformation ni son/);
-  bad('kick x | invers', /Voulais-tu dire « inverse »/);
+  bad('kick x | invers', /Vouliez-vous dire « inverse »/);
   bad('kick x | vite', /attend un nombre/);
   bad('accords Am7 [ C', /pas refermé/);
   bad('basse Am7', /une note à la fois/);

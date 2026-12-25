@@ -67,7 +67,7 @@ Zik.arrange = function (api) {
     anchor = focus = 0; shown.clear();
     commit('Vider le morceau', (p) => { p.chain = [ui.slot]; p.auto = {}; delete p.gestes; });
     render();
-    toast('Morceau vidé : il reste un bloc ' + L[ui.slot] + '. Annuler permet de tout retrouver.');
+    toast('Arrangement vidé : il reste un bloc ' + L[ui.slot] + '. Annuler permet de tout retrouver.');
   }
 
   /* ---------- Structure ---------- */
@@ -79,7 +79,7 @@ Zik.arrange = function (api) {
   R.times = h('input', { class: 'field num', id: 'arrtimes', type: 'number', min: 2, max: 64, value: 4, 'aria-label': 'Nombre de fois' });
   R.rep = btn('Répéter', { id: 'arrrep', title: 'La sélection est jouée ce nombre de fois de suite', onclick: () => repeat(clamp(Math.round(+R.times.value) || 2, 2, 64)) });
   R.del = btn('Retirer', { id: 'arrdel', title: 'Retire les blocs sélectionnés (Suppr)', onclick: remove });
-  R.clear = btn('Vider le morceau', { id: 'arrclear', onclick: clearSong });
+  R.clear = btn('Vider l\u2019arrangement', { id: 'arrclear', onclick: clearSong });
   R.toggle = btn('Automation', { id: 'autotoggle', onclick: () => { open = !open; api.store.set('zik.auto', open ? '1' : '0'); render(); } });
   R.zoomOut = btn('−', { class: 'btn arr-zoom', 'aria-label': 'Réduire la frise', onclick: () => zoomBy(1 / 1.5) });
   R.zoomIn = btn('+', { class: 'btn arr-zoom', 'aria-label': 'Agrandir la frise', onclick: () => zoomBy(1.5) });
@@ -108,8 +108,8 @@ Zik.arrange = function (api) {
   R.head = h('div', { class: 'arr-head', hidden: true, 'aria-hidden': 'true' });
   R.content = h('div', { class: 'arr-content' }, R.ruler, R.blocks, R.gestes, R.lanes, R.head);
   R.scroll = h('div', { class: 'arr-scroll' }, R.content);
-  const el = h('section', { class: 'panel arr', 'aria-label': 'Morceau' },
-    h('div', { class: 'row arr-bar' }, h('h2', { text: 'Morceau' }), R.info, R.add, R.insert, R.dup,
+  const el = h('section', { class: 'panel arr', 'aria-label': 'Arrangement' },
+    h('div', { class: 'row arr-bar' }, h('h2', { text: 'Arrangement' }), R.info, R.add, R.insert, R.dup,
       h('span', { class: 'row arr-rep' }, R.rep, R.times), R.del, R.clear, h('span', { class: 'grow' }), R.toggle),
     R.tools, view, h('div', { class: 'arr-body' }, R.names, R.scroll));
   el.addEventListener('focusin', () => { ui.zone = 'arr'; });
@@ -415,6 +415,8 @@ Zik.arrange = function (api) {
   function render() {
     const p = P(), n = p.chain.length, s = starts(), bars = s[n];
     anchor = clamp(anchor, 0, n - 1); focus = clamp(focus, 0, n - 1);
+    /* un seul bloc choisi : il suit le motif affiché */
+    if (anchor === focus && p.chain[focus] !== ui.slot && p.chain.includes(ui.slot)) anchor = focus = p.chain.indexOf(ui.slot);
     const [a, z] = range(), letter = L[ui.slot];
     const sec = bars * 4 * 60 / p.bpm;
     R.info.textContent = bars + (bars > 1 ? ' mesures, ' : ' mesure, ') + Math.floor(sec / 60) + ':' + String(Math.round(sec % 60)).padStart(2, '0');

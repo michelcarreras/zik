@@ -344,6 +344,7 @@
     root.classList.toggle('mo-other', !cables);
     els.view.hidden = !cables;
     els.panel.hidden = cables;
+    els.panel.dataset.view = mode;
     arm(null);
     S.sig = '';
     if (!cables) views.show(mode);

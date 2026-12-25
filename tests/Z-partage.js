@@ -107,7 +107,7 @@ const pack = obj => 'z1.' + zlib.deflateRawSync(typeof obj === 'string' ? obj : 
     Storage.prototype.setItem = function (k, v) { if (/^zik\.project/.test(k)) throw new Error('QuotaExceededError'); return set.call(this, k, v); };
   });
   await go(b, pack({ patterns: [], bpm: 140 }));
-  await b.waitForSelector('dialog[aria-label=Confirmation][open]');
+  await b.waitForSelector('dialog.confirm[open]');
   await b.click('dialog[open] button:text-is("Annuler")');
   await b.waitForFunction(() => !location.hash);
   check((await current(b)).bpm === 91, 'stockage plein, refus : travail intact');
