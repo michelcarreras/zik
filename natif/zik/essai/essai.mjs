@@ -148,16 +148,19 @@ try {
   verifier('titre de la fenêtre', await attendre(() => titre().startsWith('deux.zik.json')), titre());
 
   const midi = path.join(sortie, 'export.mid'), wav = path.join(sortie, 'export.wav');
-  await page.click('#expmidi');
+  const fermerDialogue = () => page.evaluate(() => document.querySelectorAll('dialog[open]').forEach((d) => d.close()));
+  /* les exports sont dans la fenêtre « Export » : on la rouvre à chaque fois et on la referme après */
+  const exporter = async (bouton) => { await fermerDialogue(); await page.click('#export'); await page.click(bouton); };
+  await exporter('#expmidi');
   await dialogue(midi);
   verifier('export MIDI', await attendre(() => fs.existsSync(midi)) && fs.readFileSync(midi).subarray(0, 4).toString() === 'MThd');
-  await page.click('#expwav');
+  await exporter('#expwav');
   await pause(8000);
   await dialogue(wav);
   verifier('export WAV', await attendre(() => fs.existsSync(wav) && fs.statSync(wav).size > 100000, 60000), fs.existsSync(wav) ? `${fs.statSync(wav).size} octets` : '');
+  await fermerDialogue();
 
   /* ---------- les VST ---------- */
-  const fermerDialogue = () => page.evaluate(() => document.querySelectorAll('dialog[open]').forEach((d) => d.close()));
   const choisir = (place, nom) => page.evaluate(([place, nom]) => {
     const s = document.querySelector('#vst-' + place);
     const o = [...s.options].find((o) => o.textContent.startsWith(nom + ' ('));
@@ -224,7 +227,7 @@ try {
   page.on('console', (m) => messages.push(m.type() + ' ' + m.text().slice(0, 500)));
   await page.evaluate(() => { const t = document.querySelector('#toast'); new MutationObserver(() => console.log('toast ' + t.textContent)).observe(t, { childList: true, characterData: true, subtree: true }); });
   const pidAvant = processus();
-  await page.click('#expwav');
+  await exporter('#expwav');
   const calcule = await attendre(() => page.evaluate(() => window.exportPret), 150000);
   console.log('export avec VST : ' + JSON.stringify({ calcule, message: await page.locator('#toast').textContent() }));
   console.log(`moteur ${pidAvant} puis ${processus()}\n${messages.join('\n')}`);
@@ -235,6 +238,7 @@ try {
   await pause(2000);
   if (fs.existsSync(wavVst)) { const a = analyser(wavVst); verifier('export avec VST : pas de trou ni de saturation, stéréo', sainWav(a), resume(a)); }
   await pause(4000);
+  await fermerDialogue();
   /* le moteur plante, puis se fige : le morceau reste, Zik continue */
   const sain = async () => await page.evaluate(() => !!(Zik.natif && Zik.app.engine.ctx && Zik.app.engine.ctx.createWorklet));
   const panne = async (ordre) => {
@@ -307,11 +311,12 @@ try {
   await dialogue(quatre);
   verifier('enregistrer pistes et effets', await attendre(() => fs.existsSync(quatre) && JSON.parse(fs.readFileSync(quatre)).tracks?.length === 1));
   await page.evaluate(() => { window.exportPret = false; });
-  await page.click('#expwav');
+  await exporter('#expwav');
   const calcule4 = await attendre(() => page.evaluate(() => window.exportPret), 150000);
   if (calcule4) await dialogue(wav4);
   verifier('export WAV avec pistes et effets', await attendre(() => fs.existsSync(wav4) && fs.statSync(wav4).size > 100000, 90000), fs.existsSync(wav4) ? `${fs.statSync(wav4).size} octets` : 'pas de fichier');
   await pause(3000);
+  await fermerDialogue();
   if (fs.existsSync(wav4)) {
     const a = analyser(wav4);
     verifier('export avec effets : pas de trou ni de saturation, stéréo', sainWav(a), resume(a));
@@ -319,11 +324,12 @@ try {
     await page.evaluate(() => Zik.app.history.commit('essai sec', (d) => { delete d.fxchain; delete d.vst; }, { raw: true }));
     await pause(2000);
     const sec4 = path.join(sortie, 'sec.wav');
-    await page.click('#expwav');
+    await exporter('#expwav');
     await pause(8000);
     await dialogue(sec4);
     verifier('export sans effets', await attendre(() => fs.existsSync(sec4) && fs.statSync(sec4).size > 100000, 60000));
     await pause(1500);
+    await fermerDialogue();
     if (fs.existsSync(sec4)) {
       const b = analyser(sec4);
       let ecart = 0, total = 0;
