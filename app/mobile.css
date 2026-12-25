@@ -112,7 +112,7 @@ html.phone .ch{border-left:0;padding:0 0 10px!important;border-bottom:1px solid 
 html.phone .ch .chead .btn{min-width:48px}
 html.phone .fx-wrap{grid-template-columns:minmax(0,1fr)}
 html.phone:not(.m-fine) #view-groovebox .knobs{display:none}
-html.phone .hold{flex:1 1 40%}
+html.phone .holds{grid-template-columns:repeat(2,minmax(0,1fr));width:100%}
 
 /* la consigne à la souris est remplacée par celle au doigt, au-dessus de la grille */
 html.phone .insp>.lbl:only-child{display:none}

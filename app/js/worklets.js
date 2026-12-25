@@ -590,6 +590,86 @@ class HP {
   }
 }
 
+/* Effets maintenus « En direct » (Sans grave, Arrêt de bande, Hachoir, Écrasé), à l'entrée du maître, donc avant
+   le limiteur. Pilotés par les paramètres fx* de zik-master (0 ou 1, planifiables). Au repos, rien n'est calculé
+   et le son passe sans être touché. */
+const LOWCUT = 220, CRUSH_RATE = 7500, CRUSH_STEPS = 24;
+class Jeu {
+  constructor() {
+    let size = 1; while (size < sampleRate * 0.75) size <<= 1;
+    this.mask = size - 1; this.tL = new Float32Array(size); this.tR = new Float32Array(size);
+    this.low = 0; this.chop = 0; this.crush = 0; this.stop = 0; this.tape = false;
+    this.l = 0; this.r = 0; this.p = null;
+  }
+  /* vrai s'il y a quelque chose à faire dans ce bloc */
+  wants(p) {
+    this.p = p;
+    if (this.low || this.chop || this.crush || this.tape) return true;
+    for (const a of [p.fxLow, p.fxStop, p.fxChop, p.fxCrush]) if (a && (a[0] > 0.5 || a[a.length - 1] > 0.5)) return true;
+    return false;
+  }
+  run(i, l, r) {
+    const p = this.p, on = (a) => (a.length > 1 ? a[i] : a[0]) > 0.5;
+    const toward = (v, up, time) => (up ? Math.min(1, v + 1 / (time * sampleRate)) : Math.max(0, v - 1 / (time * sampleRate)));
+
+    /* Écrasé : échantillonneur-bloqueur et quantification, niveau efficace rendu égal à celui de l'entrée */
+    const crush = on(p.fxCrush);
+    if (crush || this.crush) {
+      if (!this.crush) { this.ph = 1; this.msD = this.msW = 0; this.cg = this.cgT = 1; this.cn = 0; this.hl = this.hr = 0; }
+      this.crush = toward(this.crush, crush, 0.008);
+      this.ph += CRUSH_RATE / sampleRate;
+      if (this.ph >= 1) { this.ph %= 1; this.hl = Math.round(l * CRUSH_STEPS) / CRUSH_STEPS; this.hr = Math.round(r * CRUSH_STEPS) / CRUSH_STEPS; }
+      const k = 30 / sampleRate;
+      this.msD += (l * l + r * r - this.msD) * k; this.msW += (this.hl * this.hl + this.hr * this.hr - this.msW) * k;
+      if (!(this.cn++ & 31)) this.cgT = this.msW > 1e-9 ? Math.min(1.5, Math.max(0.6, Math.sqrt(this.msD / this.msW))) : 1;
+      this.cg += (this.cgT - this.cg) * 0.004;
+      l += this.crush * (this.hl * this.cg - l); r += this.crush * (this.hr * this.cg - r);
+    }
+
+    /* Sans grave : passe-haut à 24 dB par octave sur tout le mixage */
+    const low = on(p.fxLow);
+    if (low || this.low) {
+      if (!this.low) this.hp = [new HP(LOWCUT), new HP(LOWCUT), new HP(LOWCUT), new HP(LOWCUT)];
+      this.low = toward(this.low, low, 0.025);
+      const h = this.hp;
+      l += this.low * (h[1].run(h[0].run(l)) - l); r += this.low * (h[3].run(h[2].run(r)) - r);
+    }
+
+    /* Arrêt de bande : on enregistre depuis l'appui et on relit de plus en plus lentement ; au relâchement,
+       fondu vers le direct, qui n'a jamais cessé d'avancer : le morceau revient en mesure */
+    const stop = on(p.fxStop);
+    if (stop && !this.tape) {
+      this.tape = true; this.stop = 1; this.w = 0; this.rd = 0; this.x = 0;
+      this.len = Math.min(p.fxStopDur[0] * sampleRate, this.mask * 1.8);
+    }
+    if (this.tape) {
+      if (!stop) this.stop = toward(this.stop, false, 0.015); else this.stop = 1;
+      const m = this.mask;
+      this.tL[this.w & m] = l; this.tR[this.w & m] = r; this.w++;
+      const v = Math.max(0, 1 - this.x++ / this.len), g = Math.min(1, v / 0.3);
+      const a = Math.floor(this.rd), f = this.rd - a;
+      const yl = g * (this.tL[a & m] * (1 - f) + (f ? this.tL[(a + 1) & m] * f : 0));
+      const yr = g * (this.tR[a & m] * (1 - f) + (f ? this.tR[(a + 1) & m] * f : 0));
+      this.rd += v;
+      l += this.stop * (yl - l); r += this.stop * (yr - r);
+      if (!this.stop) this.tape = false;
+    }
+
+    /* Hachoir : ouvert la première moitié de chaque double croche, calé sur la grille */
+    const chop = on(p.fxChop);
+    if (chop || this.chop) {
+      this.chop = toward(this.chop, chop, 0.005);
+      const per = p.fxChopPer[0];
+      let at = (((currentFrame + i) / sampleRate - p.fxChopOff[0]) % per);
+      if (at < 0) at += per;
+      const g = Math.max(0, Math.min(1, at / 0.002, (per * 0.5 - at) / 0.005));
+      const k = 1 - this.chop * (1 - g);
+      l *= k; r *= k;
+    }
+    this.l = l; this.r = r;
+  }
+}
+
 /* Interpolation x8 pour la crête inter-échantillons (48 coefficients) */
 const TP_T = 48, TP_D = 24;
 const TP = [1, 2, 3, 4, 5, 6, 7].map((ph) => {
@@ -605,7 +685,12 @@ const TP = [1, 2, 3, 4, 5, 6, 7].map((ph) => {
 
 class ZikMaster extends AudioWorkletProcessor {
   /* level : volume imposé par l'automation du morceau ; négatif = volume de la console */
-  static get parameterDescriptors() { return [{ name: 'level', defaultValue: -1, automationRate: 'a-rate' }]; }
+  /* fx* : effets maintenus (voir Jeu) ; durée de l'arrêt de bande, période et phase du hachoir en secondes */
+  static get parameterDescriptors() {
+    const fx = (name, defaultValue, automationRate) => ({ name, defaultValue, automationRate: automationRate || 'a-rate' });
+    return [fx('level', -1), fx('fxLow', 0), fx('fxStop', 0), fx('fxChop', 0), fx('fxCrush', 0),
+      fx('fxStopDur', 0.5, 'k-rate'), fx('fxChopPer', 0.125, 'k-rate'), fx('fxChopOff', 0, 'k-rate')];
+  }
   constructor(options) {
     super();
     const o = (options && options.processorOptions) || {};
@@ -613,6 +698,7 @@ class ZikMaster extends AudioWorkletProcessor {
     this.meterOn = o.meter !== false;
     this.hpL = new HP(30); this.hpR = new HP(30); this.hpS = new HP(120); this.hpS2 = new HP(120);
     this.comp = new Comp();
+    this.jeu = new Jeu();
     this.vol = this.p.vol; this.glue = this.p.glue; this.setGlue();
     this.ceil = Math.pow(10, -1.15 / 20);
     const W = this.W = Math.max(8, Math.round(0.003 * sampleRate));
@@ -640,9 +726,11 @@ class ZikMaster extends AudioWorkletProcessor {
     const mask = this.mask, dL = this.dL, dR = this.dR, W = this.W, D = this.D, ceil = this.ceil;
     if (Math.abs(this.p.glue - this.glue) > 0.002) { this.glue += (this.p.glue - this.glue) * 0.2; this.setGlue(); }
     const vs = 1 - Math.exp(-1 / (0.015 * sampleRate));
+    const jeu = parameters && parameters.fxLow && this.jeu.wants(parameters) ? this.jeu : null;
     for (let i = 0; i < oL.length; i++) {
       let l = iL ? iL[i] : 0, r = iR ? iR[i] : 0;
       if (l * 0 !== 0) l = 0; if (r * 0 !== 0) r = 0;
+      if (jeu) { jeu.run(i, l, r); l = jeu.l; r = jeu.r; }
       l = this.hpL.run(l); r = this.hpR.run(r);
       const mid = (l + r) * 0.5, side = this.hpS2.run(this.hpS.run((l - r) * 0.5));   // grave mono
       l = mid + side; r = mid - side;

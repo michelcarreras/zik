@@ -321,7 +321,10 @@ html.phone .drum-tools h2,html.phone .drum-tools .sep{display:none}
 .dj::-moz-range-thumb{width:24px;height:38px;background:var(--ink)}
 .djl{display:flex;justify-content:space-between;font-size:11px;color:var(--ink2)}
 .live{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:flex-end}
-.live-dj{width:100%}
+.live-dj{width:100%;display:flex;flex-direction:column;gap:4px}
+.live-dj>.btn{align-self:center}
+.holds{display:grid;grid-template-columns:repeat(4,auto);gap:8px}
+@media (max-width:759px){.holds{grid-template-columns:repeat(2,minmax(0,1fr));width:100%}}
 /* le cadre se limite à son contenu, avec un curseur court */
 @media (min-width:760px){
   html:not(.phone) .fx-wrap{justify-items:start}
@@ -329,7 +332,12 @@ html.phone .drum-tools h2,html.phone .drum-tools .sep{display:none}
   html:not(.phone) .live-dj{width:400px;max-width:100%}
 }
 #view-groovebox>.cadre-off{display:none!important}
-.hold{min-height:44px;min-width:76px;touch-action:none}
+.hold{display:inline-flex;flex-direction:column;align-items:center;justify-content:center;min-height:44px;min-width:76px;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+/* la touche du clavier, discrète ; inutile au doigt */
+.hold::after{content:attr(data-key);font-size:10px;line-height:1.1;color:var(--ink2)}
+.hold.on::after{color:inherit}
+@media (pointer:coarse){.hold::after{display:none}}
+html.phone .hold::after{display:none}
 .hold.on{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
 
 /* Réglages : onglets et ordre des cadres */

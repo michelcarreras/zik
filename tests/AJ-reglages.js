@@ -117,10 +117,10 @@ const DEFAULT = ['morceau', 'batterie', 'notes', 'console', 'direct'];
   await page.locator('.fx-wrap').scrollIntoViewIfNeeded();
   const size = await page.evaluate(() => {
     const r = s => document.querySelector(s).getBoundingClientRect();
-    const holds = Array.from(document.querySelectorAll('.live .btn'), b => { const q = b.getBoundingClientRect(); return Math.round(q.top + q.height / 2); });
-    return { slider: r('#dj').width, panel: r('[aria-label="Jeu en direct"]').width, main: r('#view-groovebox').width, rows: new Set(holds).size, side: r('.live .row').left > r('#dj').right };
+    const holds = Array.from(document.querySelectorAll('.live .hold'), b => { const q = b.getBoundingClientRect(); return Math.round(q.top + q.height / 2); });
+    return { slider: r('#dj').width, panel: r('[aria-label="Jeu en direct"]').width, main: r('#view-groovebox').width, rows: new Set(holds).size, side: r('.holds').left > r('#dj').right };
   });
-  check(size.slider <= 401 && size.rows === 1 && size.side && size.panel < size.main - 100, 'compact : curseur court, boutons à côté sur une ligne', size);
+  check(size.slider <= 401 && size.rows === 2 && size.side && size.panel < size.main - 100, 'compact : curseur court, huit boutons à côté sur deux lignes', size);
   await shot('direct');
 
   console.log('Téléphone');
