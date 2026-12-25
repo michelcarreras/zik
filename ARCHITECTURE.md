@@ -102,6 +102,15 @@ Sobre, comme une vraie machine : aplat gris acier clair #d5dbe0, noir #111, blan
 Conçu d'abord pour l'ordinateur (la version téléphone est abandonnée). Onglets en colonne à gauche. Réglages en haut à droite. Aide « ? » avec un lien vers le formulaire de contact. Panneaux réductibles à leur titre (`Zik.fold`, `zik.replie`). Signature « byMdS » discrète en bas à gauche, à côté des mentions légales, des crédits et du contact.
 La liste des onglets est donnée plus bas. Rien pour les fonctions non codées.
 
+## Jeu en direct (cadre « En direct »)
+- `engine.gesture(name, value, t)` : `t` = instant du contexte audio (absent ou passé : tout de suite). Noms dans `Zik.Engine.GESTURES` : `roll` (2 = 1/8, 4 = 1/16, null), `rev`, `dly`, `low`, `stop`, `chop`, `crush` (vrai = tenu), `dj` (-1 à 1, null = réglage du projet).
+- Rendu hors ligne : `engine.render(projet, { gestures: [{ t, name, value }] })`, `t` en secondes depuis le début. Même code que le direct (`Graph.gesture`) ; le roll réécrit les pas du séquenceur. Sans `gestures`, le rendu est inchangé ; les exports n'en passent pas. Les pistes séparées ignorent `low`, `stop`, `chop`, `crush` (effets du maître). C'est le point d'entrée prévu pour enregistrer ces gestes dans la frise.
+- `low`, `stop`, `chop`, `crush` sont dans `zik-master` (classe `Jeu`, avant le limiteur), pilotés par les paramètres `fxLow`, `fxStop`, `fxChop`, `fxCrush`, `fxStopDur`, `fxChopPer`, `fxChopOff`. Au repos, rien n'est calculé et aucun nœud n'est ajouté. Ordre : Écrasé, Sans grave, Arrêt de bande, Hachoir.
+  - Sans grave : passe-haut 220 Hz, 24 dB par octave, sur tout le mixage (boucles et Strudel compris), fondu 25 ms.
+  - Arrêt de bande : vitesse de 1 à 0 en ligne droite sur un temps (0,35 à 1 s), volume baissé sous 30 % de la vitesse, silence tant que tenu ; au relâchement, fondu de 15 ms vers le direct qui n'a pas cessé d'avancer.
+  - Hachoir : double croche, ouvert la première moitié (2 ms d'ouverture, 5 ms de fermeture), calé sur la grille sans swing.
+  - Écrasé : 7500 Hz, pas de 1/24, niveau efficace ramené à celui de l'entrée (gain borné 0,6 à 1,5).
+
 # Révision 2 : les cinq outils dans la même version (prime sur ce qui précède en cas d'écart)
 
 Consigne de l'utilisateur : tout livrer maintenant ; les sons doivent pouvoir être remplacés ou ajoutés directement dans le site.

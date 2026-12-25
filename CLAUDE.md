@@ -19,6 +19,7 @@ Studio de musique dans le navigateur, affiché « Zik byMdS » (le dépôt, les 
 - Pas de panneau Générateur : style et « Créer » dans la barre Motif, « Bloquer » et « Relancer » dans l'en-tête de la batterie et dans les notes ; au téléphone `mobile.js` les regroupe dans l'écran « Style ». Petits menus : `popMenu` (« Plus » du motif, ▾ de « Créer », nom du morceau). Remplacer un projet depuis le menu du nom range d'abord le travail (`secureWork`). Double-clic ou Entrée sur un bloc de la frise : vue Rythme. Essai `tests/AH-conception.js`.
 - Grille de batterie (`ui.js`) : 1, 2 ou 4 mesures affichées (`ui.view` ; une seule au téléphone et en fenêtre étroite), `ui.bar` reste la mesure de la grille des notes ; une case = `drumBase() + data-c`. Bloc de cases `ui.box` (Maj, Suppr, Ctrl+C/X/V), absent du piano roll. Essai `tests/AE-grille.js`.
 - `state.js` : modèle du projet, préréglages, validation, annuler/rétablir, sauvegarde, détails des pas.
+- « En direct » : boutons maintenus (`holdButton` dans `ui.js`, touches `HOLDKEYS` : V B N , ; : ! ù), `engine.gesture` et `render` avec `gestures` (voir `ARCHITECTURE.md`). Essai `tests/AK-direct.js`.
 - `generator.js` : générateur de boucles par style.
 - `engine.js` : moteur audio, séquenceur, rendu hors ligne.
 - `worklets.js` : synthé `zik-synth`, compresseur, limiteur.

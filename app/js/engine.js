@@ -46,6 +46,16 @@ function djValues(dj, ny) {
 /* cibles d'automation qui ont des points, en lecture du morceau */
 const autoKeys = (p) => Object.keys(p.auto || {}).filter((k) => Zik.song && Zik.song.TARGETS[k] && p.auto[k].length);
 
+/* Gestes « En direct » : voir Graph.gesture et ARCHITECTURE.md */
+const FX_PARAM = { low: 'fxLow', stop: 'fxStop', chop: 'fxChop', crush: 'fxCrush' };
+const GESTURES = ['roll', 'rev', 'dly', 'low', 'stop', 'chop', 'crush', 'dj'];
+/* Roll : pas réellement joué, quand le pas de la grille est `step` ; `base` retient le début de la boucle courte */
+function rolled(step, roll, base) {
+  const L = Math.max(1, Math.round(4 / roll));
+  if (base == null) base = Math.floor(step / L) * L;
+  return { base, step: base + (((step - base) % L) + L) % L, maxLen: L };
+}
+
 /* addModule : URL directe, puis Blob, puis data: (iframe d'origine opaque, CSP) */
 const workletTexts = new Map();
 async function addWorklet(ctx, url) {
@@ -482,6 +492,33 @@ class Graph {
     }
   }
 
+  /* Un geste à l'instant t (temps des évènements du séquenceur), en direct comme dans un rendu.
+     name : 'rev' | 'dly' | 'low' | 'stop' | 'chop' | 'crush' (value : vrai = tenu) ou 'dj' (value : -1 à 1,
+     null = réglage du projet). info : { sd : durée d'un pas, grid : instant d'un pas quelconque, p : projet }.
+     Le roll est une affaire de séquenceur : voir Engine.gesture et l'option gestures de render. */
+  gesture(name, value, t, info = {}) {
+    if (name === 'rev' || name === 'dly') {
+      const g = name === 'dly' ? this.throwDly.gain : this.throwRev.gain;
+      g.setTargetAtTime(value ? (name === 'dly' ? 0.7 : 0.9) : 0, t, value ? 0.01 : 0.03);
+      return;
+    }
+    if (name === 'dj') {
+      const v = clamp(num(value, num(info.p && info.p.master && info.p.master.dj, 0)), -1, 1);
+      for (const [a, x] of this.autoParams(info.p, 'dj', v)) a.setTargetAtTime(x, t + this.autoLag('dj'), 0.015);
+      return;
+    }
+    const par = this.master.parameters, a = par.get(FX_PARAM[name]);
+    if (!a) return;                                   // pistes séparées : pas de maître
+    const lag = this.autoLag('vol'), at = t + lag, sd = info.sd || 0.125;
+    if (value && name === 'stop') par.get('fxStopDur').setValueAtTime(clamp(sd * 4, 0.35, 1), at);
+    if (value && name === 'chop') {
+      const off = ((num(info.grid, t) + lag) % sd + sd) % sd;
+      par.get('fxChopPer').setValueAtTime(sd, at);
+      par.get('fxChopOff').setValueAtTime(off, at);
+    }
+    a.setValueAtTime(value ? 1 : 0, at);
+  }
+
   setIR(irBuffer, key) {
     if (this.irKey === key) return;
     this.irKey = key;
@@ -845,6 +882,7 @@ class Engine {
     this.metronome = { on: false, vol: 0.6 }; this._clicks = []; this._startAt = 0;
     this._bend = { bass: 0, chords: 0, lead: 0 };
     this.mode = 'pattern'; this.slot = 0; this.queued = null; this.chainIndex = 0; this.roll = null;
+    this._rolls = []; this._chop = false;
     this._watchLibrary();
   }
 
@@ -1160,6 +1198,7 @@ class Engine {
     if (!this.graph) return;
     this._syncAuto();
     this.graph.apply(project, false);
+    this._syncChop();
     this._syncSynths();
     this._syncMods(this.graph, project);
     const sr = this.ctx.sampleRate, need = this._needed(project);
@@ -1310,11 +1349,10 @@ class Engine {
       if (this._step >= len) this._step = 0;
       const sd = stepDuration(p);
       let step = this._step, opts = { loop: this._loops[slot] };
+      while (this._rolls.length && this._rolls[0].t <= this._next + 1e-4) this.setRoll(this._rolls.shift().n);
       if (this.roll) {
-        const L = Math.max(1, Math.round(4 / this.roll));
-        if (this._rollBase == null) this._rollBase = Math.floor(step / L) * L;
-        step = this._rollBase + (((step - this._rollBase) % L) + L) % L;
-        opts.maxLen = L;
+        const r = rolled(step, this.roll, this._rollBase);
+        this._rollBase = r.base; step = r.step; opts.maxLen = r.maxLen;
       }
       // le swing suit le pas réel, le contenu vient du pas répété (même parité)
       const grid = this._next + (this.roll ? swingOffset(p, this._step, sd) - swingOffset(p, step, sd) : 0);
@@ -1367,6 +1405,7 @@ class Engine {
     this._startAt = this._next;
     this._syncAuto();
     if (p) this.graph.apply(p, false);
+    this._syncChop();
     this._count = count;
     this._emit({ type: 'start', time: this._next });
     this._tick();
@@ -1374,7 +1413,7 @@ class Engine {
 
   stop() {
     if (!this.playing && !this.player) return;
-    this.playing = false; this.queued = null; this.roll = null; this._pos = [];
+    this.playing = false; this.queued = null; this.roll = null; this._rolls = []; this._pos = [];
     this._held.clear();
     this._stopClicks(); this._startAt = 0;
     if (this.player) this.player.stopAll();
@@ -1391,11 +1430,27 @@ class Engine {
   queueSlot(i) { if (this.playing && this.mode === 'pattern') this.queued = i === this.slot ? null : i; else this.slot = i; }
   setRoll(n) { this.roll = n || null; this._rollBase = null; }
 
-  throwFx(kind, on) {
+  throwFx(kind, on) { this.gesture(kind, on); }
+
+  /* Jeu en direct : name dans Zik.Engine.GESTURES, t = instant du contexte audio (absent : tout de suite).
+     'roll' : value = 2 (1/8), 4 (1/16) ou null. Les autres : voir Graph.gesture. */
+  gesture(name, value, t) {
     if (!this.graph) return;
-    const g = kind === 'dly' ? this.graph.throwDly.gain : this.graph.throwRev.gain;
-    g.setTargetAtTime(on ? (kind === 'dly' ? 0.7 : 0.9) : 0, this.ctx.currentTime, on ? 0.01 : 0.03);
+    const now = this.ctx.currentTime, at = t > now ? t : now;
+    if (name === 'roll') {
+      if (at > now && this.playing) { this._rolls.push({ t: at, n: value }); this._rolls.sort((a, b) => a.t - b.t); }
+      else this.setRoll(value);
+      return;
+    }
+    if (name === 'chop') this._chop = !!value;
+    this.graph.gesture(name, value, at, this._gestureInfo());
   }
+  _gestureInfo() {
+    const p = this.project;
+    return { p, sd: p ? stepDuration(p) : 0.125, grid: this.playing ? this._next : undefined };
+  }
+  /* le tempo ou le départ a changé pendant que le Hachoir est tenu : le recaler */
+  _syncChop() { if (this._chop && this.graph) this.graph.gesture('chop', true, this.ctx.currentTime, this._gestureInfo()); }
 
   position() {
     const out = { slot: this.slot, step: 0, chainIndex: this.chainIndex, playing: this.playing };
@@ -1521,7 +1576,7 @@ class Engine {
     document.removeEventListener('visibilitychange', this._onTick);
     for (const ev of ['pointerdown', 'touchend', 'keydown']) window.removeEventListener(ev, this._unlock, true);
     const c = this.ctx;
-    this.ctx = null; this.graph = null; this.player = null; this._ready = null;
+    this.ctx = null; this.graph = null; this.player = null; this._ready = null; this._chop = false;
     if (c && c.state !== 'closed') await c.close();
   }
 
@@ -1566,14 +1621,28 @@ class Engine {
     } else { graph.mStage.output.connect(graph.master); graph.master.connect(ctx.destination); }
     if (auto.length) { graph.auto = new Set(); graph.setAuto(project, auto, 0); }
     this._applyIR(graph, project, need);
+    /* gestes « En direct » : [{ t (secondes depuis le début), name, value }], comme Engine.gesture */
+    const gestures = (opts.gestures || []).filter((g) => GESTURES.includes(g.name)).sort((a, b) => a.t - b.t);
+    for (const g of gestures) if (g.name !== 'roll') graph.gesture(g.name, g.value, g.t, { p: project, sd: stepDuration(project), grid: 0 });
     await this._syncMods(graph, project);
     // première passe : les évènements de synthé ; le reste est programmé au fil du rendu
     const list = [];
     let t = 0;
     const passes = new Array(PATTERNS).fill(0);
+    const rolls = gestures.filter((g) => g.name === 'roll');
+    let roll = null, base = null;
     for (const pi of order) {
       const len = patternLength(project.patterns[pi]), o = { loop: passes[pi]++ };
-      for (let s = 0; s < len; s++) { list.push([pi, s, t, o]); t += sd; }
+      for (let s = 0; s < len; s++) {
+        while (rolls.length && rolls[0].t <= t + 1e-4) { roll = rolls.shift().value; base = null; }
+        if (roll) {
+          const r = rolled(s, roll, base);
+          base = r.base;
+          list.push([pi, r.step, t + swingOffset(project, s, sd) - swingOffset(project, r.step, sd), { loop: o.loop, maxLen: r.maxLen }]);
+        } else list.push([pi, s, t, o]);
+        t += sd;
+      }
+      base = null;
     }
     const synths = new Player(this, graph); synths.only = 'synth';
     for (const [pi, s, at, o] of list) synths.step(project, pi, s, at, o);
@@ -1636,6 +1705,7 @@ class Engine {
   }
 }
 
+Engine.GESTURES = GESTURES;
 Zik.Engine = Engine;
 Zik.addWorklet = addWorklet;
 })();

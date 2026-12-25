@@ -16,7 +16,7 @@
     noteOn(t, m) { log.push(['on', t, m]); }
     noteOff(t, m) { log.push(['off', t, m]); }
     preview() {} playKit(k, v) { log.push(['kit', k, v]); } playRef(r) { log.push(['ref', r]); } playSlice() {}
-    setRoll(n) { log.push(['roll', n]); } throwFx(k, on) { log.push(['fx', k, on]); }
+    setRoll(n) { log.push(['roll', n]); } throwFx(k, on) { log.push(['fx', k, on]); } gesture(n, v) { log.push(['gesture', n, v]); }
     async render(p, o, cb) { cb && cb(1, 1); return { length: 10, o }; }
   };
   Zik.export = { wav: () => new Blob(['RIFF'], { type: 'audio/wav' }), midi: () => new Blob(['MThd'], { type: 'audio/midi' }) };

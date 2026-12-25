@@ -584,6 +584,7 @@ function frameOff(view) {
 }
 function applyLayout() {
   if (!R.frames) return;
+  releaseHolds();
   const { order, off } = layout();
   const now = Array.from(R.view.children).filter(el => Object.values(R.frames).includes(el));
   if (order.some((id, i) => R.frames[id] !== now[i])) for (const id of order) R.view.append(R.frames[id]);
@@ -614,6 +615,7 @@ function markGView() {
 }
 function setGView(id) {
   if (id === ui.gview) return;
+  releaseHolds();
   ui.gview = id; saveUi(); markGView();
   /* rien de caché ne garde le focus, la sélection ou des notes tenues */
   const a = document.activeElement;
@@ -765,7 +767,7 @@ function buildGroovebox(root) {
   Zik.fold(melo, 'notes', 'Notes', on => { if (on) ui.sel = null; renderRoll(true); if (!on) scrollRoll(); });
   Zik.fold(sound, 'son', 'Son');
   Zik.fold(mixer, 'console', 'Console');
-  Zik.fold(perf, 'direct', 'En direct');
+  Zik.fold(perf, 'direct', 'En direct', releaseHolds);
   R.frames = { morceau: R.arr.el, batterie: grid, notes: melo.parentElement, console: mixer, direct: perf.parentElement };
   R.emptyNote = h('p', { class: 'drop-note', id: 'cadresvides', hidden: true, text: 'Les cadres de cette vue sont masqués : Réglages, Apparence.' });
   R.built = true;
@@ -2138,22 +2140,39 @@ function renderMixer() {
   for (const [k, get] of R.glob) k.set(get());
 }
 
-function holdButton(label, on, off) {
-  let down = false;
-  const b = btn(label, { class: 'btn hold' });
+/* ---------- En direct : boutons maintenus, au pointeur (plusieurs doigts) et au clavier ---------- */
+/* Touches physiques libres dans tous les modes (mode clavier compris) ; libellés d'un clavier français à défaut. */
+const HOLDKEYS = { KeyV: 'V', KeyB: 'B', KeyN: 'N', KeyM: ',', Comma: ';', Period: ':', Slash: '!', Quote: 'ù' };
+const holds = new Map();                 // touche -> bouton
+const releaseHolds = () => { for (const b of holds.values()) b.release(); };
+function holdButton(label, code, on, off) {
+  const sources = new Set();             // pointeurs, touche, Entrée ou Espace : le bouton tient tant qu'il en reste un
+  const b = btn(label, { class: 'btn hold', 'aria-label': label, 'data-key': HOLDKEYS[code], 'aria-keyshortcuts': HOLDKEYS[code] });
   let byMouse = false;           // après un clic, Espace reste la lecture
   b.addEventListener('pointerdown', () => { byMouse = true; });
-  b.addEventListener('blur', () => { byMouse = false; });
-  const start = () => { if (down) return; down = true; b.classList.add('on'); withAudio(() => { if (down) on(); }); };
-  const end = () => { if (!down) return; down = false; b.classList.remove('on'); if (audioReady) off(); };
-  b.addEventListener('pointerdown', e => { if (e.button === 0) { b.setPointerCapture(e.pointerId); start(); } });
-  b.addEventListener('pointerup', end); b.addEventListener('pointercancel', end); b.addEventListener('lostpointercapture', end);
-  b.addEventListener('keydown', e => { if ((e.key === 'Enter' || (e.key === ' ' && !byMouse)) && !e.repeat) { e.preventDefault(); e.stopPropagation(); start(); } });
-  b.addEventListener('keyup', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); end(); } });
-  b.addEventListener('blur', end);
+  const start = src => {
+    const first = !sources.size;
+    sources.add(src);
+    if (first) { b.classList.add('on'); withAudio(() => { if (sources.size) on(); }); }
+  };
+  const end = src => { if (!sources.delete(src) || sources.size) return; b.classList.remove('on'); if (audioReady) off(); };
+  b.start = start; b.end = end;
+  b.release = () => { for (const src of Array.from(sources)) end(src); };
+  b.addEventListener('pointerdown', e => { if (e.button === 0) { try { b.setPointerCapture(e.pointerId); } catch (x) { /* pointeur déjà levé */ } start('p' + e.pointerId); } });
+  for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(t, e => end('p' + e.pointerId));
+  b.addEventListener('keydown', e => { if ((e.key === 'Enter' || (e.key === ' ' && !byMouse)) && !e.repeat) { e.preventDefault(); e.stopPropagation(); start('focus'); } });
+  b.addEventListener('keyup', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); end('focus'); } });
+  b.addEventListener('blur', () => { byMouse = false; end('focus'); });
   b.addEventListener('contextmenu', e => e.preventDefault());
+  holds.set(code, b);
   return b;
 }
+/* deux rolls tenus : le dernier appuyé l'emporte, puis l'autre reprend */
+let rolls = [];
+const rollButton = (label, code, n) => holdButton(label, code,
+  () => { rolls = rolls.filter(x => x !== n).concat(n); engine.setRoll(n); },
+  () => { rolls = rolls.filter(x => x !== n); engine.setRoll(rolls.length ? rolls[rolls.length - 1] : null); });
+const fxButton = (label, code, name) => holdButton(label, code, () => engine.gesture(name, true), () => engine.gesture(name, false));
 function buildPerf() {
   R.dj = h('input', { type: 'range', class: 'dj', id: 'dj', min: -1, max: 1, step: 0.01, 'aria-label': 'Filtre DJ : à gauche passe-bas, à droite passe-haut' });
   const set = (label, v) => commit(label, p => { p.master.dj = v; });
@@ -2161,16 +2180,21 @@ function buildPerf() {
   R.dj.addEventListener('change', () => set('Filtre DJ', Math.abs(+R.dj.value) < 0.04 ? 0 : +R.dj.value));
   const center = () => { R.dj.value = 0; set('Filtre DJ au centre', 0); };
   R.dj.addEventListener('dblclick', center);
+  if (navigator.keyboard && navigator.keyboard.getLayoutMap) navigator.keyboard.getLayoutMap().then(m => {
+    for (const [code, b] of holds) { const k = (m.get(code) || '').toUpperCase(); if (k) { b.dataset.key = k; b.setAttribute('aria-keyshortcuts', k); } }
+  }).catch(() => {});
   return h('section', { class: 'panel', 'aria-label': 'Jeu en direct' }, h('h2', { text: 'En direct' }),
     h('div', { class: 'live' },
       h('div', { class: 'live-dj' },
-        h('div', { class: 'djl' }, h('span', { text: 'Passe-bas' }), h('span', { text: Zik.touch() ? 'Filtre DJ' : 'Filtre DJ (double-clic : centre)' }), h('span', { text: 'Passe-haut' })), R.dj),
-      h('div', { class: 'row' }, btn('Recentrer', { onclick: center }),
-        holdButton('Roll 1/8', () => engine.setRoll(2), () => engine.setRoll(null)),
-        holdButton('Roll 1/16', () => engine.setRoll(4), () => engine.setRoll(null)),
-        holdButton('Réverbe', () => engine.throwFx('rev', true), () => engine.throwFx('rev', false)),
-        holdButton('Délai', () => engine.throwFx('dly', true), () => engine.throwFx('dly', false)))),
-    h('p', { class: 'drop-note', text: 'Les quatre boutons agissent tant qu\u2019ils sont maintenus.' }));
+        h('div', { class: 'djl' }, h('span', { text: 'Passe-bas' }), h('span', { text: Zik.touch() ? 'Filtre DJ' : 'Filtre DJ (double-clic : centre)' }), h('span', { text: 'Passe-haut' })), R.dj,
+        btn('Recentrer', { onclick: center })),
+      h('div', { class: 'holds' },
+        rollButton('Roll 1/8', 'KeyV', 2), rollButton('Roll 1/16', 'KeyB', 4),
+        holdButton('Réverbe', 'KeyN', () => engine.throwFx('rev', true), () => engine.throwFx('rev', false)),
+        holdButton('Délai', 'KeyM', () => engine.throwFx('dly', true), () => engine.throwFx('dly', false)),
+        fxButton('Sans grave', 'Comma', 'low'), fxButton('Arrêt de bande', 'Period', 'stop'),
+        fxButton('Hachoir', 'Slash', 'chop'), fxButton('Écrasé', 'Quote', 'crush'))),
+    h('p', { class: 'drop-note', text: Zik.touch() ? 'Les boutons agissent tant qu\u2019ils sont maintenus, plusieurs à la fois si on veut.' : 'Les boutons agissent tant qu\u2019ils sont maintenus, à la souris ou avec la touche marquée, plusieurs à la fois si on veut.' }));
 }
 /* Tout l'export dans une fenêtre, ouverte par le bouton « Export » de l'en-tête. */
 const durText = s => { const t = Math.max(1, Math.round(s)); return t < 60 ? t + ' s' : Math.floor(t / 60) + ' min ' + String(t % 60).padStart(2, '0'); };
@@ -2816,7 +2840,7 @@ function goTo(id) {
   if (!next || (id === 'code' && !advanced)) return;
   const prev = tabs.find(t => t.id === ui.tab);
   try { if (prev && prev !== next && prev.mounted && prev.hide) prev.hide(); } catch (e) { console.warn(e); }
-  if (prev && prev !== next) endHeldNotes();
+  if (prev && prev !== next) { endHeldNotes(); releaseHolds(); }
   ui.tab = id;
   gvBox.hidden = !(id === 'groovebox' && gvOpen);
   $('#tabbtn-groovebox').setAttribute('aria-expanded', String(!gvBox.hidden));
@@ -3143,7 +3167,9 @@ const SHORTCUTS = [
     ['Ctrl ou Cmd + C, X, V', 'copier, couper, coller les cases'], ['Échap', 'désélectionner'], ['Ctrl + molette sur la grille', 'afficher 1, 2 ou 4 mesures'], ['Ctrl + molette sur la frise', 'zoomer le morceau'], ['1 à 9, 0', 'force du coup survolé ou sélectionné, 0 l\u2019efface'],
     ['P, R, C', 'sur un coup : probabilité, répétition, condition'], ['P, C', 'sur une note : probabilité, condition (hors mode clavier)'],
     ['1 à 9', 'sur la ligne des tranches : choisir la tranche'], ['Suppr, double-clic, clic droit', 'effacer la note'],
-    ['Mode clavier : rangées Q et Z', 'jouer la piste choisie'], ['Mode clavier : W et X', 'octave plus bas, plus haut']
+    ['Mode clavier : rangées Q et Z', 'jouer la piste choisie'], ['Mode clavier : W et X', 'octave plus bas, plus haut'],
+    ['V, B, N, virgule (maintenues)', 'En direct : Roll 1/8, Roll 1/16, Réverbe, Délai'],
+    ['Point-virgule, deux-points, !, ù (maintenues)', 'En direct : Sans grave, Arrêt de bande, Hachoir, Écrasé']
   ]],
   ['Frise du morceau', [
     ['Flèches gauche et droite, Début, Fin', 'changer de bloc, avec Maj pour en prendre plusieurs'], ['Alt + flèches gauche et droite', 'déplacer les blocs'],
@@ -3309,15 +3335,24 @@ document.addEventListener('keydown', e => {
   if ((e.key === 'Delete' || e.key === 'Backspace') && ui.sel && ui.zone === 'melo') { e.preventDefault(); deleteSelected(false); return; }
   /* le reste (flèches, lettres, chiffres) appartient à la liste qui a le focus */
   if (e.target.tagName === 'SELECT') return;
+  /* En direct : seulement si le bouton est à l'écran (vue, cadre masqué ou réduit) */
+  const hb = holds.get(e.code);
+  if (hb && shownIn('mixage') && hb.getClientRects().length) { e.preventDefault(); if (!e.repeat) hb.start('key'); return; }
   if (cellKey(e)) e.preventDefault();
 });
 /* Espace ne doit pas en plus « cliquer » le bouton qui a le focus. */
 document.addEventListener('keyup', e => {
   if (e.code === 'Space' && !typing(e.target) && !document.querySelector('dialog[open]')) e.preventDefault();
   noteEnd(e.code);
+  const hb = holds.get(e.code);
+  if (hb) hb.end('key');
 });
 /* la fenêtre perd le focus : les touches de l'ordinateur ne reviendront pas, le clavier MIDI oui */
 window.addEventListener('blur', () => { for (const id of Array.from(held.keys())) if (!String(id).startsWith('midi:')) noteEnd(id); });
+/* aucun effet maintenu ne reste coincé : fenêtre quittée, onglet caché, touche Cmd (les relâchements se perdent) */
+window.addEventListener('blur', releaseHolds);
+document.addEventListener('visibilitychange', () => { if (document.hidden) releaseHolds(); });
+document.addEventListener('keydown', e => { if (e.key === 'Meta') releaseHolds(); });
 
 buildNameMenu();
 $('#export').addEventListener('click', () => exportDialog());
