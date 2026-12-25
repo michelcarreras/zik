@@ -424,6 +424,7 @@ function play() {
 function stop() {
   wantPlay = false; auditionKit = null;
   if (engine && engine.playing) engine.stop();
+  recStop();
   endHeldNotes();
   renderTransport(); clearHead();
 }
@@ -2176,9 +2177,9 @@ function holdButton(label, code, on, off) {
   const start = src => {
     const first = !sources.size;
     sources.add(src);
-    if (first) { b.classList.add('on'); withAudio(() => { if (sources.size) on(); }); }
+    if (first) { b.classList.add('on'); withAudio(() => { if (sources.size) { on(); b.held = true; recSync(); } }); }
   };
-  const end = src => { if (!sources.delete(src) || sources.size) return; b.classList.remove('on'); if (audioReady) off(); };
+  const end = src => { if (!sources.delete(src) || sources.size) return; b.classList.remove('on'); b.held = false; if (audioReady) off(); recSync(); };
   b.start = start; b.end = end;
   b.release = () => { for (const src of Array.from(sources)) end(src); };
   b.addEventListener('pointerdown', e => { if (e.button === 0) { try { b.setPointerCapture(e.pointerId); } catch (x) { /* pointeur déjà levé */ } start('p' + e.pointerId); } });
@@ -2195,18 +2196,125 @@ let rolls = [];
 const rollButton = (label, code, n) => holdButton(label, code,
   () => { rolls = rolls.filter(x => x !== n).concat(n); engine.setRoll(n); },
   () => { rolls = rolls.filter(x => x !== n); engine.setRoll(rolls.length ? rolls[rolls.length - 1] : null); });
-const fxButton = (label, code, name) => holdButton(label, code, () => engine.gesture(name, true), () => engine.gesture(name, false));
+const fxButton = (label, code, name) => {
+  const b = holdButton(label, code, () => engine.gesture(name, true), () => engine.gesture(name, false));
+  b.fx = name;
+  return b;
+};
+
+/* ---------- Enregistrer les gestes ---------- */
+/* Pendant la lecture du morceau, ce qu'on joue dans « En direct » s'écrit dans la frise (project.gestes).
+   rec.open : effet tenu -> mesure de départ ; rec.dj : filtre en cours, { at, pts }. Une prise = une annulation. */
+let rec = null, recEngine = null;
+const heldEffects = () => {
+  const out = new Set();
+  for (const b of holds.values()) if (b.held && b.fx) out.add(b.fx);
+  if (rolls.length) out.add('roll' + rolls[rolls.length - 1]);
+  return out;
+};
+const recording = () => !!(rec && engine && engine.songBar() != null);
+/* bloc terminé à la mesure end (depuis le départ, boucles comprises) */
+const takeOf = (n, at, end, pts) => (end != null && end - at >= 0.001 ? { n, at, len: end - at, pts } : null);
+function recCommit(list) {
+  list = list.filter(Boolean);
+  if (list.length) commit('Geste enregistré', p => { for (const g of list) Zik.song.addGeste(p, g); });
+}
+/* ferme le filtre ; end : mesure de fin */
+function recEndDj(end) {
+  const d = rec && rec.dj;
+  if (!d) return null;
+  rec.dj = null;
+  if (end != null && end > d.at) d.pts.push([end - d.at, d.pts[d.pts.length - 1][1]]);
+  engine.gesture('dj', null);
+  R.dj.value = P().master.dj;
+  return takeOf('dj', d.at, end, d.pts);
+}
+/* aligne les blocs ouverts sur les effets réellement tenus */
+function recSync() {
+  if (!rec || !engine || !engine.playing || engine.mode !== 'song') return;
+  const want = heldEffects(), done = [];
+  for (const n of want) if (!rec.open.has(n)) rec.open.set(n, engine.songBar(n.startsWith('roll')));
+  for (const [n, at] of rec.open) {
+    if (want.has(n)) continue;
+    rec.open.delete(n);
+    done.push(takeOf(n, at, engine.songBar(n.startsWith('roll'))));
+  }
+  recCommit(done);
+}
+/* v : position du filtre (déjà ramenée à 0 près du centre) */
+function recDj(v) {
+  engine.gesture('dj', v);
+  const u = engine.songBar();
+  if (!rec.dj) { rec.dj = { at: u, pts: [[0, v]] }; return; }
+  const pts = rec.dj.pts, x = u - rec.dj.at, last = pts[pts.length - 1];
+  if (x - last[0] < 1 / 64 && pts.length > 1) { last[1] = v; return; }
+  if (x - last[0] > 1 / 16) pts.push([x - 1 / 64, last[1]]);       // tenu sans bouger : la valeur reste, sans pente
+  pts.push([x, v]);
+}
+/* ferme tout ; bar : fin des effets et du filtre, next : fin des rolls (prochain pas) */
+function recClose(bar, next) {
+  if (!rec) return;
+  const done = [];
+  for (const [n, at] of rec.open) done.push(takeOf(n, at, n.startsWith('roll') ? next : bar));
+  rec.open.clear();
+  done.push(recEndDj(bar));
+  recCommit(done);
+}
+function recStop(bar, next) {
+  if (!rec) return;
+  if (bar === undefined && engine) { bar = engine.songBar(); next = engine.songBar(true); }
+  recClose(bar, next);
+  rec = null;
+  paintRec();
+}
+function recEvent(ev) {
+  if (!rec) return;
+  if (ev.type === 'stop') recStop(ev.bar, ev.next);
+  else if (ev.type === 'seek') recClose(ev.bar, ev.next);
+  else if (ev.type === 'start') { if (engine.mode === 'song') recSync(); else recStop(); }
+}
+function paintRec() {
+  if (!R.rec) return;
+  R.rec.textContent = rec ? 'Arrêter l\u2019enregistrement' : 'Enregistrer les gestes';
+  R.rec.setAttribute('aria-pressed', String(!!rec));
+  R.rec.classList.toggle('on', !!rec);
+  R.recNote.textContent = rec ? 'Enregistrement : jouez, le morceau tourne.' : '';
+}
+function toggleRec() {
+  if (rec) { recStop(); return; }
+  rec = { open: new Map(), dj: null };
+  paintRec();
+  ensureAudio().then(() => {
+    if (!rec) return;
+    if (recEngine !== engine) { recEngine = engine; engine.onTransport(recEvent); }
+    if (engine.playing && engine.mode === 'song') recSync(); else playFrom(0);
+  }).catch(() => { rec = null; paintRec(); });
+}
 function buildPerf() {
   R.dj = h('input', { type: 'range', class: 'dj', id: 'dj', min: -1, max: 1, step: 0.01, 'aria-label': 'Filtre DJ : à gauche passe-bas, à droite passe-haut' });
   const set = (label, v) => commit(label, p => { p.master.dj = v; });
-  R.dj.addEventListener('input', () => preview(p => { p.master.dj = Math.abs(+R.dj.value) < 0.04 ? 0 : +R.dj.value; }));
-  R.dj.addEventListener('change', () => set('Filtre DJ', Math.abs(+R.dj.value) < 0.04 ? 0 : +R.dj.value));
-  const center = () => { R.dj.value = 0; set('Filtre DJ au centre', 0); };
+  const value = () => (Math.abs(+R.dj.value) < 0.04 ? 0 : +R.dj.value);
+  /* pendant l'enregistrement, le filtre s'écrit dans les gestes et la console ne change pas */
+  R.dj.addEventListener('input', () => { if (recording()) recDj(value()); else preview(p => { p.master.dj = value(); }); });
+  R.dj.addEventListener('change', () => {
+    if (recording() && rec.dj) { if (!value()) recCommit([recEndDj(engine.songBar())]); }
+    else set('Filtre DJ', value());
+  });
+  const center = () => {
+    R.dj.value = 0;
+    if (recording()) { if (rec.dj) { recDj(0); recCommit([recEndDj(engine.songBar())]); } }
+    else set('Filtre DJ au centre', 0);
+  };
+  R.rec = btn('', { id: 'gesterec', class: 'btn', 'aria-pressed': 'false', onclick: toggleRec,
+    title: 'Ce que vous jouez ici pendant le morceau s\u2019écrit dans la frise' });
+  R.recNote = h('span', { class: 'lbl', id: 'gesterecnote', role: 'status' });
+  paintRec();
   R.dj.addEventListener('dblclick', center);
   if (navigator.keyboard && navigator.keyboard.getLayoutMap) navigator.keyboard.getLayoutMap().then(m => {
     for (const [code, b] of holds) { const k = (m.get(code) || '').toUpperCase(); if (k) { b.dataset.key = k; b.setAttribute('aria-keyshortcuts', k); } }
   }).catch(() => {});
   return h('section', { class: 'panel', 'aria-label': 'Jeu en direct' }, h('h2', { text: 'En direct' }),
+    h('div', { class: 'row gest-bar' }, R.rec, R.recNote),
     h('div', { class: 'live' },
       h('div', { class: 'live-dj' },
         h('div', { class: 'djl' }, h('span', { text: 'Passe-bas' }), h('span', { text: Zik.touch() ? 'Filtre DJ' : 'Filtre DJ (double-clic : centre)' }), h('span', { text: 'Passe-haut' })), R.dj,
@@ -2573,7 +2681,7 @@ function renderGroovebox() {
   renderFollow();
   R.paste.disabled = !ui.clip;
   R.arr.render(); renderGrid(); renderRoll(); renderKeyboard(); renderSoundPanel(); renderMixer();
-  setVal(R.dj, p.master.dj);
+  if (!(rec && rec.dj)) setVal(R.dj, p.master.dj);
   paintHead();
 }
 function render() {

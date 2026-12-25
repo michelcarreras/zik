@@ -44,7 +44,40 @@ function djValues(dj, ny) {
     qlp: dj < 0 ? res : 0, qhp: dj > 0 ? res : 0 };
 }
 /* cibles d'automation qui ont des points, en lecture du morceau */
-const autoKeys = (p) => Object.keys(p.auto || {}).filter((k) => Zik.song && Zik.song.TARGETS[k] && p.auto[k].length);
+const autoKeys = (p) => {
+  const out = Object.keys(p.auto || {}).filter((k) => Zik.song && Zik.song.TARGETS[k] && p.auto[k].length);
+  // un filtre enregistré dans les gestes est suivi comme une courbe
+  if (!out.includes('dj') && (p.gestes || []).some((g) => g.n === 'dj')) out.push('dj');
+  return out;
+};
+/* valeur d'une cible à la mesure x : le filtre d'un geste l'emporte sur la courbe, la courbe sur la console */
+function curveValue(p, key, x, before) {
+  if (key === 'dj' && p.gestes) {
+    const g = Zik.song.gestesAt(p, x, before).dj;
+    if (g) return Zik.song.valueAt(g.pts, x - g.at, before);
+  }
+  const points = p.auto && p.auto[key];
+  return points && points.length ? Zik.song.valueAt(points, x, before) : Zik.song.TARGETS[key].mixer(p);
+}
+/* roll enregistré à la mesure x (2, 4 ou null) */
+function songRoll(p, x) {
+  if (!p.gestes) return null;
+  const on = Zik.song.gestesAt(p, x);
+  return on.roll4 ? 4 : on.roll2 ? 2 : null;
+}
+const SONG_FX = ['rev', 'dly', 'low', 'stop', 'chop', 'crush'];
+/* Gestes du morceau sur la double croche qui va de x à x + 1/16 (t : son instant, sd : sa durée).
+   state : ce qui est déjà engagé ; send(nom, tenu, instant) n'est appelé que pour ce qui change. Un effet commencé
+   avant le départ est donc repris. Même code en direct et hors ligne. */
+function songFx(p, x, t, sd, state, send) {
+  const marks = [x];
+  for (const g of p.gestes || []) for (const m of [g.at, g.at + g.len]) if (m > x + 1e-6 && m < x + 1 / 16 - 1e-6) marks.push(m);
+  marks.sort((a, b) => a - b);
+  for (const m of marks) {
+    const on = p.gestes ? Zik.song.gestesAt(p, m) : {}, at = t + (m - x) * 16 * sd;
+    for (const name of SONG_FX) if (!!on[name] !== !!state[name]) { state[name] = !!on[name]; send(name, state[name], at); }
+  }
+}
 
 /* Gestes « En direct » : voir Graph.gesture et ARCHITECTURE.md */
 const FX_PARAM = { low: 'fxLow', stop: 'fxStop', chop: 'fxChop', crush: 'fxCrush' };
@@ -446,7 +479,7 @@ class Graph {
     this.set(this.fbL.gain, clamp(num(fx.dlyFb, 0.35), 0, 0.9));
     this.set(this.fbR.gain, clamp(num(fx.dlyFb, 0.35), 0, 0.9));
     const dj = clamp(num(m.dj, 0), -1, 1);
-    if (!this.auto.has('dj')) {
+    if (!this.auto.has('dj') && !this.handDj) {
       const f = djValues(dj, ny);
       this.set(this.djLP.frequency, f.lp); this.set(this.djHP.frequency, f.hp);
       this.set(this.djLP.Q, f.qlp); this.set(this.djHP.Q, f.qhp);
@@ -502,6 +535,12 @@ class Graph {
     if (param.cancelAndHoldAtTime) param.cancelAndHoldAtTime(t);
     else { const v = param.value; param.cancelScheduledValues(t); param.setValueAtTime(v, t); }
   }
+  holdDj(t) { for (const a of [this.djLP.frequency, this.djHP.frequency, this.djLP.Q, this.djHP.Q]) this.hold(a, t); }
+  /* retire ce qui est programmé pour un effet (direct seulement) */
+  unschedule(name, t) {
+    const a = name === 'rev' ? this.throwRev.gain : name === 'dly' ? this.throwDly.gain : this.master.parameters.get(FX_PARAM[name]);
+    if (a) a.cancelScheduledValues(t);
+  }
   /* cibles suivies ; x = mesure où commence la lecture. Les cibles abandonnées reviennent à la console (apply). */
   setAuto(p, keys, x) {
     const next = new Set(keys), now = this.ctx.currentTime;
@@ -510,15 +549,15 @@ class Graph {
       if (key === 'vol') {
         const a = this.master.parameters.get('level');
         a.cancelScheduledValues(now); a.setValueAtTime(-1, now);
-      } else if (key === 'dj') for (const a of [this.djLP.frequency, this.djHP.frequency, this.djLP.Q, this.djHP.Q]) this.hold(a, now);
+      } else if (key === 'dj') { if (!this.handDj) this.holdDj(now); }
       else {
         const T = Zik.song.TARGETS[key], s = this.strip[T.track];
         this.hold(T.key === 'cut' ? s.cut.frequency : s.vol.gain, now);
       }
     }
     for (const key of next) {
-      if (this.auto.has(key)) continue;
-      for (const [a, v] of this.autoParams(p, key, Zik.song.valueAt(p.auto[key], x))) {
+      if (this.auto.has(key) || (key === 'dj' && this.handDj)) continue;
+      for (const [a, v] of this.autoParams(p, key, curveValue(p, key, x))) {
         this.hold(a, now);
         if (key === 'vol' || this.offline) a.setValueAtTime(v, now);
         else { a.setValueAtTime(a.value, now); a.linearRampToValueAtTime(v, now + 0.02); }
@@ -527,14 +566,13 @@ class Graph {
     this.auto = next;
   }
   /* un pas du morceau, de la mesure x à x + 1/16 ; t = temps du pas, sans swing */
-  autoStep(p, x, t, sd) {
+  autoStep(p, x, t, sd, gx = x) {
     for (const key of this.auto) {
-      const points = p.auto && p.auto[key];
-      if (!points || !points.length) continue;
+      if (key === 'dj' && this.handDj) continue;          // le filtre tenu à la main a la priorité
       const at = t + this.autoLag(key);
       for (let i = 0; i <= 4; i++) {
         const bar = x + i / 64;
-        const v = Zik.song.valueAt(points, bar, i === 4), when = i ? at + sd * i / 4 : at + 0.004;
+        const v = curveValue(p, key, key === 'dj' && p.gestes ? gx + i / 64 : bar, i === 4), when = i ? at + sd * i / 4 : at + 0.004;
         for (const [a, value, expo] of this.autoParams(p, key, v)) {
           if (expo) a.exponentialRampToValueAtTime(Math.max(1, value), when);
           else a.linearRampToValueAtTime(value, when);
@@ -944,6 +982,7 @@ class Engine {
     this.metronome = { on: false, vol: 0.6 }; this._clicks = []; this._startAt = 0;
     this._bend = { bass: 0, chords: 0, lead: 0 };
     this.mode = 'pattern'; this.slot = 0; this.queued = null; this.chainIndex = 0; this.roll = null;
+    this._hand = {}; this._song = {}; this._songRoll = null; this._wraps = 0;   // gestes : tenus à la main, joués par le morceau
     this._rolls = []; this._chop = false;
     this._watchLibrary();
   }
@@ -1291,6 +1330,34 @@ class Engine {
     return (starts[this.chainIndex % (starts.length - 1)] || 0) + (this._step || 0) / 16;
   }
 
+  /* mesure de la prochaine double croche à programmer, sans revenir à zéro quand le morceau reboucle */
+  _uNext() {
+    const starts = Zik.song.barStarts(this.project);
+    return this._wraps * starts[starts.length - 1] + this._barNow();
+  }
+  /* Mesure (depuis le départ, boucles comprises) pendant la lecture du morceau, sinon null. roll : celle de la
+     prochaine double croche (un roll ne change qu'à un pas) ; sans : celle qu'un effet tenu maintenant touche. */
+  songBar(roll) {
+    if (!this.playing || this.mode !== 'song' || !this.project) return null;
+    if (roll) return this._uNext();
+    const now = this.ctx.currentTime;
+    let e = this._pos[0];
+    for (const q of this._pos) { if (q.g <= now) e = q; else break; }
+    return e ? e.u + clamp((now - e.g) / e.sd / 16, 0, 1 / 16) : this._uNext();
+  }
+  /* oublie les gestes joués par le morceau ; aucun effet ne reste coincé */
+  _dropSong() {
+    if (this.graph && this.ctx) {
+      const t = this.ctx.currentTime;
+      for (const name in this._song) {
+        if (this._hand[name]) continue;
+        this.graph.unschedule(name, t);
+        this.graph.gesture(name, false, t, this._gestureInfo());
+      }
+    }
+    this._song = {}; this._songRoll = null; this._wraps = 0;
+  }
+
   /* ---- métronome et décompte : en direct seulement, jamais dans un rendu ---- */
   _click(t, accent) {
     const ctx = this.ctx;
@@ -1450,25 +1517,37 @@ class Engine {
       const sd = stepDuration(p);
       let step = this._step, opts = { loop: this._loops[slot] };
       while (this._rolls.length && this._rolls[0].t <= this._next + 1e-4) this.setRoll(this._rolls.shift().n);
-      if (this.roll) {
-        const r = rolled(step, this.roll, this._rollBase);
+      const x = this.mode === 'song' ? this._barNow() : 0;
+      if (this.mode === 'song' && (p.gestes || Object.values(this._song).some(Boolean))) {
+        const t = this._next;
+        songFx(p, x, t, sd, this._song, (name, on, at) => { if (!this._hand[name]) this.graph.gesture(name, on, at, { p, sd, grid: t }); });
+      }
+      const sr = this.mode === 'song' ? songRoll(p, x) : null;
+      if (sr !== this._songRoll) { this._songRoll = sr; this._rollBase = null; }
+      const roll = this.roll || sr;
+      if (roll) {
+        const r = rolled(step, roll, this._rollBase);
         this._rollBase = r.base; step = r.step; opts.maxLen = r.maxLen;
       }
       // le swing suit le pas réel, le contenu vient du pas répété (même parité)
-      const grid = this._next + (this.roll ? swingOffset(p, this._step, sd) - swingOffset(p, step, sd) : 0);
+      const grid = this._next + (roll ? swingOffset(p, this._step, sd) - swingOffset(p, step, sd) : 0);
       if (this.graph.auto.size) this.graph.autoStep(p, this._barNow(), this._next, sd);
       this.player.step(p, slot, step, grid, opts);
       if (this.metronome.on && this._step % 4 === 0) this._click(this._next, this._step % 16 === 0);
       // index : doubles croches depuis le départ (16 par mesure), sans swing
       this._emit({ type: 'step', index: this._count++, time: this._next, dur: sd });
-      this._pos.push({ time: this._next + swingOffset(p, this._step, sd), step: this._step, slot, chainIndex: this.chainIndex });
+      this._pos.push({ time: this._next + swingOffset(p, this._step, sd), step: this._step, slot, chainIndex: this.chainIndex,
+        g: this._next, sd, u: this.mode === 'song' ? this._uNext() : 0 });
       if (this._pos.length > 128) this._pos.shift();
       this._next += sd;
       this._step++;
       if (this._step >= len) {
         this._step = 0; this._rollBase = null;
         this._loops[slot]++;
-        if (this.mode === 'song') this.chainIndex = (this.chainIndex + 1) % ((p.chain && p.chain.length) || 1);
+        if (this.mode === 'song') {
+          this.chainIndex = (this.chainIndex + 1) % ((p.chain && p.chain.length) || 1);
+          if (!this.chainIndex) this._wraps++;
+        }
         else if (this.queued != null) { this.slot = this.queued; this.queued = null; }
       }
     }
@@ -1478,7 +1557,8 @@ class Engine {
   play(opts = {}) {
     if (!this.graph) { this.init().then(() => this.play(opts), (e) => console.warn(e)); return; }
     this._resume();
-    if (this.playing) this.player.stopAll();
+    if (this.playing) { this._emit({ type: 'seek', bar: this.songBar(), next: this.songBar(true) }); this.player.stopAll(); }
+    this._dropSong();
     this._stopClicks();
     const p = this.project;
     this.mode = opts.mode === 'song' ? 'song' : 'pattern';
@@ -1513,6 +1593,8 @@ class Engine {
 
   stop() {
     if (!this.playing && !this.player) return;
+    const bar = this.songBar(), next = this.songBar(true);
+    this._dropSong();
     this.playing = false; this.queued = null; this.roll = null; this._rolls = []; this._pos = [];
     this._held.clear();
     this._stopClicks(); this._startAt = 0;
@@ -1520,7 +1602,7 @@ class Engine {
     const mon = this.graph && this.graph.mon;
     if (mon && mon.player) mon.player.stopAll();
     if (this.graph && this.graph.auto.size && this.project) { this.graph.setAuto(this.project, [], 0); this.graph.apply(this.project, false); }
-    this._emit({ type: 'stop' });
+    this._emit({ type: 'stop', bar, next });
   }
 
   /* un motif supprimé : les indices suivants descendent d'un cran */
@@ -1545,6 +1627,15 @@ class Engine {
       return;
     }
     if (name === 'chop') this._chop = !!value;
+    if (name === 'dj') {
+      /* null : la main lâche, la courbe ou la console reprend */
+      if (value != null && !this.graph.handDj) this.graph.holdDj(now);
+      this.graph.handDj = value != null;
+    } else {
+      this._hand[name] = !!value;
+      if (!value && this._song[name]) return;                 // le morceau le tient encore
+      if (value && name in this._song) this.graph.unschedule(name, now);
+    }
     this.graph.gesture(name, value, at, this._gestureInfo());
   }
   _gestureInfo() {
@@ -1694,7 +1785,7 @@ class Engine {
     document.removeEventListener('visibilitychange', this._onTick);
     for (const ev of ['pointerdown', 'touchend', 'keydown']) window.removeEventListener(ev, this._unlock, true);
     const c = this.ctx;
-    this.ctx = null; this.graph = null; this.player = null; this._ready = null; this._chop = false;
+    this.ctx = null; this.graph = null; this.player = null; this._ready = null; this._chop = false; this._hand = {};
     if (c && c.state !== 'closed') await c.close();
   }
 
@@ -1750,11 +1841,15 @@ class Engine {
     let t = 0;
     const passes = new Array(PATTERNS).fill(0);
     const rolls = gestures.filter((g) => g.name === 'roll');
-    let roll = null, base = null;
+    let hand = null, roll = null, base = null;
+    /* gestes enregistrés dans le morceau : mêmes instants que la lecture, repris à chaque boucle */
+    const rec = mode === 'song' && project.gestes, bars = rec ? Zik.song.barStarts(project).pop() : 1;
     for (const pi of order) {
       const len = patternLength(project.patterns[pi]), o = { loop: passes[pi]++ };
       for (let s = 0; s < len; s++) {
-        while (rolls.length && rolls[0].t <= t + 1e-4) { roll = rolls.shift().value; base = null; }
+        while (rolls.length && rolls[0].t <= t + 1e-4) { hand = rolls.shift().value; base = null; }
+        const want = hand || (rec ? songRoll(project, (list.length / 16) % bars) : null);
+        if (want !== roll) { roll = want; base = null; }
         if (roll) {
           const r = rolled(s, roll, base);
           base = r.base;
@@ -1768,6 +1863,7 @@ class Engine {
     for (const [pi, s, at, o] of list) synths.step(project, pi, s, at, o);
     const player = new Player(this, graph); player.only = 'rest';
     let next = 0, extNext = 0;
+    const fxState = {};
     const extFeed = async (until) => {
       const waits = [];
       while (ext && extNext < steps && extNext * sd < until) { waits.push(ext.step(extNext, extNext * sd, sd)); extNext++; }
@@ -1777,7 +1873,14 @@ class Engine {
       const pending = this._pendingKit; this._pendingKit = null;
       while (next < list.length && list[next][2] < until) {
         const [pi, s, at, o] = list[next];
-        if (graph.auto.size) graph.autoStep(project, next / 16, at, sd);
+        const gx = rec ? (next / 16) % bars : next / 16;
+        if (graph.auto.size) graph.autoStep(project, next / 16, at, sd, gx);
+        if (rec) {
+          const grid = next * sd;
+          songFx(project, gx, grid, sd, fxState, (name, on, when) => graph.gesture(name, on, when, { p: project, sd, grid }));
+          /* à la fin, plus rien n'est envoyé vers la réverbe ni le délai : la queue sonne seule */
+          if (next === list.length - 1) for (const name of ['rev', 'dly']) if (fxState[name]) graph.gesture(name, false, grid + sd);
+        }
         next++;
         player.step(project, pi, s, at, o);
       }
