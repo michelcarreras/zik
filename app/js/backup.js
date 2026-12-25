@@ -53,7 +53,7 @@
           variant: word(d.variant) ? d.variant : '', learned: Zik.midi ? Zik.midi.cleanLearned(d.learned) : null })));
     },
     'zik.metro': raw => json(raw, { on: bool, vol: between(0, 1), countIn: bool }),
-    'zik.ui': raw => json(raw, { slot: between(0, 15), follow: bool, mode: x => x === 'pattern' || x === 'song', track: x => ['bass', 'chords', 'lead'].includes(x), chromatic: bool, loops: between(1, 64) }),
+    'zik.ui': raw => json(raw, { slot: between(0, 15), follow: bool, mode: x => x === 'pattern' || x === 'song', track: x => ['bass', 'chords', 'lead'].includes(x), chromatic: bool, loops: between(1, 64), kbps: between(128, 320) }),
     'zik.score': raw => json(raw, { view: word, track: word, names: bool, entry: bool, dur: between(0, 64), dot: bool }),
     'zik.strudel': raw => json(raw, { solo: bool, vol: between(0, 2) })
   };

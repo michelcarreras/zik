@@ -148,6 +148,12 @@ async function scenario(browser, hostUrl, { same, downloads }) {
     const before = await frame.evaluate(() => window.__saved.length);
     await frame.click('#expwav');
     await frame.waitForFunction(() => /Strudel est inclus|n.est pas disponible/.test(document.querySelector('#expmsg').textContent), null, { timeout: 90000 });
+    if (downloads) {
+      const n = await frame.evaluate(() => window.__saved.length);
+      await frame.click('#expmp3');
+      await frame.waitForFunction((k) => window.__saved.length > k && /Strudel est inclus dans le MP3/.test(document.querySelector('#expmsg').textContent), n, { timeout: 90000 });
+      need(await frame.evaluate((k) => /\.mp3$/.test(window.__saved[k].filename) && window.__saved[k].head === 'ID', n), 'MP3 non enregistré');
+    }
     await tab('Code');
     await frame.click('.st-stop');
     await frame.click('[data-lang=zik]');

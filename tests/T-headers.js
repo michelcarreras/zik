@@ -121,6 +121,11 @@ function wavFile() {
     return out[0].length > 40000 && window.__workers >= before;
   }));
   await step('export WAV', async () => (await download(() => page.click('#expwav'), '.wav')).slice(0, 4).toString() === 'RIFF');
+  await step('export MP3 (encodeur et Worker chargés à la demande)', async () => {
+    const before = await page.evaluate(() => window.__workers);
+    const data = await download(() => page.click('#expmp3'), '.mp3');
+    return data.slice(0, 3).toString() === 'ID3' && await page.evaluate(n => window.__workers > n, before);
+  });
   await step('pistes séparées (.zip)', async () => (await download(() => page.click('#expstems'), '.zip')).slice(0, 2).toString() === 'PK');
   await step('export MIDI', async () => { await download(() => page.click('#expmidi'), '.mid'); });
   await step('projet .json', async () => { await download(() => page.click('#expjson'), '.json'); });

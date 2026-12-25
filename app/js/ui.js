@@ -148,13 +148,13 @@ engine = newEngine();
 const ui = {
   tab: 'groovebox', slot: 0, bar: 0, follow: true, mode: 'pattern', track: 'bass', chromatic: false,
   sel: null, chordType: 'triad', allKnobs: false, sliceNum: 0, clip: null,
-  kbd: false, rec: false, quant: 1, oct: { bass: 2, chords: 4, lead: 5 }, solo: null, expSource: 'pattern', loops: 2
+  kbd: false, rec: false, quant: 1, oct: { bass: 2, chords: 4, lead: 5 }, solo: null, expSource: 'pattern', loops: 2, kbps: 192
 };
 try {
   const saved = JSON.parse(store.get('zik.ui') || '{}');
-  for (const k of ['slot', 'follow', 'mode', 'track', 'chromatic', 'loops']) if (saved[k] != null) ui[k] = saved[k];
+  for (const k of ['slot', 'follow', 'mode', 'track', 'chromatic', 'loops', 'kbps']) if (saved[k] != null) ui[k] = saved[k];
 } catch (e) { /* réglages d'affichage illisibles : on garde ceux par défaut */ }
-const saveUi = () => store.set('zik.ui', JSON.stringify({ slot: ui.slot, follow: ui.follow, mode: ui.mode, track: ui.track, chromatic: ui.chromatic, loops: ui.loops }));
+const saveUi = () => store.set('zik.ui', JSON.stringify({ slot: ui.slot, follow: ui.follow, mode: ui.mode, track: ui.track, chromatic: ui.chromatic, loops: ui.loops, kbps: ui.kbps }));
 
 /* Modification en cours de glissement : entendue tout de suite, validée au relâchement. */
 let draft = null;
@@ -1747,8 +1747,13 @@ function buildExport() {
   const loops = h('input', { class: 'field num', id: 'loops', type: 'number', min: 1, max: 16, value: ui.loops, onchange: () => { ui.loops = clamp(Math.round(+loops.value) || 1, 1, 16); loops.value = ui.loops; saveUi(); } });
   const bar = h('progress', { max: 1, value: 0, hidden: true });
   const msg = h('p', { class: 'lbl', id: 'expmsg', role: 'status' });
-  const wav = btn('Audio WAV', { id: 'expwav', onclick: async () => {
-    wav.disabled = true; bar.hidden = false;
+  const kbps = h('select', { class: 'select', id: 'expkbps', 'aria-label': 'Débit du MP3', onchange: () => { ui.kbps = +kbps.value; saveUi(); } },
+    Zik.mp3.RATES.map(k => opt(k, k + ' kbit/s')));
+  kbps.value = Zik.mp3.RATES.includes(ui.kbps) ? ui.kbps : 192;
+  /* WAV et MP3 : même rendu, toujours en pleine qualité (même en mode Léger) */
+  const audio = async format => {
+    const NAME = format.toUpperCase();
+    wav.disabled = mp3.disabled = true; bar.hidden = false;
     /* sans rendu découpé (Firefox), l'avancement n'est pas connu : barre animée plutôt que figée à zéro */
     if (window.OfflineAudioContext && OfflineAudioContext.prototype.suspend) bar.value = 0; else bar.removeAttribute('value');
     try {
@@ -1765,24 +1770,34 @@ function buildExport() {
         if (peak > 0.99) for (const d of chans) for (let i = 0; i < d.length; i++) d[i] *= 0.99 / peak;
         buffer = Zik.export.toBuffer(chans, 44100);
       }
-      const done = await save(fileName('wav'), await Zik.export.wav(buffer, 24));
-      msg.textContent = done + (external ? ' Strudel est inclus dans le WAV.' : (P().strudel ? (advanced ? ' Strudel n\u2019est pas inclus : appliquez le code avant d\u2019exporter.' : ' Le code Strudel gardé dans ce projet n\u2019est pas inclus, car il n\u2019est pas appliqué (mode Avancé, onglet Code).') : ''));
+      let file;
+      if (format === 'mp3') {
+        msg.textContent = 'Encodage en MP3';
+        bar.value = 0;
+        file = await Zik.mp3.encode(buffer, { kbps: +kbps.value, title: p.name || 'Zik byMdS' }, ratio => { bar.value = ratio; });
+      } else file = await Zik.export.wav(buffer, 24);
+      const done = await save(fileName(format), file);
+      msg.textContent = done + (external ? ' Strudel est inclus dans le ' + NAME + '.' : (P().strudel ? (advanced ? ' Strudel n\u2019est pas inclus : appliquez le code avant d\u2019exporter.' : ' Le code Strudel gardé dans ce projet n\u2019est pas inclus, car il n\u2019est pas appliqué (mode Avancé, onglet Code).') : '')) +
+        (loop && format === 'mp3' ? ' Le MP3 ajoute un très court blanc : pour une boucle sans couture, prenez le WAV.' : '');
     } catch (e) { console.warn(e); msg.textContent = 'Export impossible : ' + ((e && e.message) || 'erreur inconnue'); }
-    wav.disabled = false; bar.hidden = true;
-  } });
+    wav.disabled = mp3.disabled = false; bar.hidden = true;
+  };
+  const wav = btn('Audio WAV', { id: 'expwav', onclick: () => audio('wav') });
+  const mp3 = btn('Audio MP3', { id: 'expmp3', onclick: () => audio('mp3') });
   const midi = btn('MIDI', { id: 'expmidi', onclick: async () => {
     try { msg.textContent = await save(fileName('mid'), await Zik.export.midi(P(), ui.expSource, ui.slot)); }
     catch (e) { console.warn(e); msg.textContent = e.message || 'Export MIDI impossible.'; }
   } });
   return h('section', { class: 'panel', 'aria-label': 'Export' }, h('h2', { text: 'Exporter' }),
     h('div', { class: 'row' }, source, h('label', { class: 'lbl', for: 'loops', text: 'Boucles' }), loops),
-    h('div', { class: 'row', style: 'margin-top:6px' }, wav, midi, btn('Projet (.json)', { id: 'expjson', onclick: exportJson }),
+    h('div', { class: 'row', style: 'margin-top:6px' }, wav, mp3, kbps),
+    h('div', { class: 'row exp-line' }, midi, btn('Projet (.json)', { id: 'expjson', onclick: exportJson }),
       Zik.share && btn('Partager par lien', { id: 'expshare', onclick: () => Zik.share.open() })),
     h('div', { class: 'row exp-line' }, h('label', { class: 'check' }, exact, 'Boucle exacte (motif : la fin revient au début)')),
     h('div', { class: 'row exp-line' }, stems, h('label', { class: 'check' }, byVoice, 'Une piste par voix de batterie')),
     h('div', { class: 'row exp-line' }, btn('Réenregistrer la boucle', { id: 'resample', onclick: () => resampleDialog() })),
     h('p', { class: 'lbl simple-only', text: 'Les pistes séparées (un .zip, sans compresseur ni limiteur généraux) et le MIDI ne contiennent que la groovebox.' }),
-    h('p', { class: 'lbl adv-only', text: 'Le WAV reprend Strudel s\u2019il est appliqué (onglet Code). Les pistes séparées (un .zip, sans compresseur ni limiteur généraux) et le MIDI ne contiennent que la groovebox : Strudel n\u2019y est pas.' }),
+    h('p', { class: 'lbl adv-only', text: 'Le WAV et le MP3 reprennent Strudel s\u2019il est appliqué (onglet Code). Les pistes séparées (un .zip, sans compresseur ni limiteur généraux) et le MIDI ne contiennent que la groovebox : Strudel n\u2019y est pas.' }),
     bar, msg);
 }
 /* ---------- Réenregistrer la boucle ---------- */
@@ -2214,7 +2229,7 @@ if (Zik.backup) Zik.backup.setup({
       if (s['zik.metro']) { Object.assign(metro, JSON.parse(s['zik.metro'])); applyMetro(); }
       if (s['zik.ui']) {                                 // sinon le prochain saveUi écraserait les valeurs restaurées
         const v = JSON.parse(s['zik.ui']);
-        for (const k of ['follow', 'mode', 'track', 'chromatic', 'loops']) if (v[k] != null) ui[k] = v[k];
+        for (const k of ['follow', 'mode', 'track', 'chromatic', 'loops', 'kbps']) if (v[k] != null) ui[k] = v[k];
         render();
       }
     } catch (e) { console.warn(e); }
@@ -2289,7 +2304,7 @@ function strudelNote() {
     $('#main').prepend(bar);
   }
   bar.firstChild.textContent = 'Du code Strudel appliqué joue avec ce morceau' + (s.solo ? ', et la groovebox est coupée tant qu\u2019il joue' : '') +
-    '. Il est repris dans le WAV, pas dans les pistes séparées ni le MIDI.';
+    '. Il est repris dans le WAV et le MP3, pas dans les pistes séparées ni le MIDI.';
 }
 
 /* ---------- Réglages, projets, remarque, aide ---------- */
@@ -2332,6 +2347,8 @@ function creditSections() {
       h('p', null, 'Zik byMdS est sous licence AGPL 3.0. Son code source est public : ', ext('https://github.com/michelcarreras/zik', 'github.com/michelcarreras/zik'), '.'),
       h('p', null, 'Le langage Strudel et le moteur de son superdough (AGPL 3.0 ou ultérieure) sont l\u2019œuvre des contributeurs de Strudel : ',
         ext('https://codeberg.org/uzu/strudel', 'codeberg.org/uzu/strudel'), '.'),
+      h('p', null, 'Export MP3 : lamejs, portage en JavaScript de LAME (LGPL 3.0), version entretenue @breezystack/lamejs : ',
+        ext('https://github.com/shijinyu/lamejs', 'code source'), ', ', ext('https://lame.sourceforge.net', 'lame.sourceforge.net'), ', ', ext('vendor/lamejs/LICENSE.txt', 'texte de la licence'), '.'),
       h('p', { class: 'lbl', text: 'Aussi : VexFlow (MIT), police Bravura (SIL OFL), acorn, tonal, fraction.js et nanostores (MIT), chord-voicings (ISC).' }),
       h('p', { class: 'lbl' }, 'Polices Inter et Inter Tight, des auteurs du projet Inter (SIL OFL 1.1) : ', ext('fonts/LICENSE.txt', 'texte de la licence'), '.'))
   ];

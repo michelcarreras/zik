@@ -12,7 +12,7 @@ Un studio de création musicale dans le navigateur, surtout pour l'électro, mai
 - **Synthé** : fabriquer un son, au choix sur une façade à potentiomètres, en tirant des courbes, en enchaînant des
   effets, en mélangeant quatre sons dans un carré ou en branchant des câbles.
 - **Code** : écrire la musique en petites lignes, au choix dans le langage de Zik ou en [Strudel](https://strudel.cc/learn),
-  joué avec les sons du site, au même tempo que la groovebox et repris dans l'export WAV.
+  joué avec les sons du site, au même tempo que la groovebox et repris dans les exports WAV et MP3.
 
 Sur chaque pas : une chance de jouer, un roulement, « une fois sur ». Un clavier MIDI peut jouer le site
 (Réglages ; Chrome, Edge ou Firefox, pas Safari) ; avec deux claviers branchés, chacun peut jouer sa piste.
@@ -29,7 +29,7 @@ ordinateur sans rien écraser (les réglages, eux, sont remplacés).
 
 L'interrupteur « Avancé », en haut à droite, ajoute l'onglet Code et les câbles du synthé.
 
-Export en WAV, MIDI, SVG et MusicXML. « Boucle exacte » donne un WAV de motif à la mesure près, prêt à boucler ;
+Export en WAV, MP3 (stéréo, 44,1 kHz, 128, 192 ou 320 kbit/s, avec le titre du morceau), MIDI, SVG et MusicXML. « Boucle exacte » donne un WAV de motif à la mesure près, prêt à boucler ;
 « Pistes séparées » donne un .zip avec un WAV par piste (sans compresseur ni limiteur généraux ; Strudel n'y est pas).
 
 ## Partager un morceau
@@ -71,6 +71,7 @@ Le code est sous licence AGPL 3.0 (voir `LICENSE`).
 | Kits Huit, Neuf, Acier, Velours, Trap et réverbérations | Fabriqués pour Zik byMdS (`tools/render_electronic.py`) | AGPL 3.0 |
 | Langage Strudel et moteur de son superdough (`app/vendor/strudel/`) | [Strudel](https://codeberg.org/uzu/strudel), contributeurs de Strudel | AGPL 3.0 ou ultérieure |
 | Embarqués avec Strudel | acorn, @tonaljs/tonal, fraction.js, nanostores ; chord-voicings | MIT ; ISC |
+| Encodeur MP3 (`app/vendor/lamejs/`, produit par `tools/build_lame.py`) | [@breezystack/lamejs](https://github.com/shijinyu/lamejs) 1.2.7, version entretenue de lamejs, portage de [LAME](https://lame.sourceforge.net) | LGPL 3.0 (`app/vendor/lamejs/LICENSE.txt`) |
 | Gravure musicale | [VexFlow](https://github.com/0xfe/vexflow), police Bravura | MIT, SIL OFL |
 | Polices de l'interface (`app/fonts/`) | [Inter](https://github.com/rsms/inter) et [Inter Tight](https://github.com/rsms/inter-tight), The Inter Project Authors, fichiers des paquets @fontsource | SIL OFL 1.1 (`app/fonts/LICENSE.txt`) |
 

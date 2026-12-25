@@ -18,6 +18,7 @@ Studio de musique dans le navigateur, affiché « Zik byMdS » (le dépôt, les 
 - `worklets.js` : synthé `zik-synth`, compresseur, limiteur.
 - `perf.js` : qualité du son (`zik.qualite` : Automatique, Léger, Complet) et proposition quand le son accroche (`zik.qualite.non`). Léger ne touche qu'à la lecture (32 kHz, gros tampon, pas de suréchantillonnage ni d'élargisseur, 5 voix, unisson 3, réverbe 1,6 s, synthé modulaire allégé : variantes `LIGHT` dans `modular.js`, carré calculé à demi-fréquence, rack endormi en silence ; écran moins redessiné) ; `render` (exports) reste en pleine qualité et Complet ne doit pas changer d'un nœud. Essai `tests/AB-leger.js` (compare à `HEAD`).
 - `export.js` : fichiers WAV et MIDI.
+- `mp3.js` : export MP3 (Worker créé depuis le texte de l'encodeur, sinon dans la page), titre en ID3 ; `app/vendor/lamejs/` (LGPL 3.0) chargé à la demande, produit par `tools/build_lame.py`. Pistes séparées : WAV seulement. Essai `tests/AD-mp3.js`.
 - `library.js` : sons de l'utilisateur (IndexedDB, `.zikpack`), banques et définitions des kits et instruments.
 - `backup.js` : « Tout sauvegarder » / « Tout restaurer » (Réglages). Toute nouvelle donnée persistante doit y entrer (liste `SETTINGS` ou contenu).
 - `banks.js` (dossiers, `.zip`, reconnaissance des voix, kits), `sf2.js` (lecture des SoundFont), `import-ui.js` (fenêtres d'importation).
@@ -36,7 +37,7 @@ Studio de musique dans le navigateur, affiché « Zik byMdS » (le dépôt, les 
 - Mode « Avancé » (interrupteur en haut à droite, `zik.avance`, désactivé par défaut) : ne fait que montrer l'onglet Code et la vue Câbles (classe `avance` sur `<html>`, classes `adv-only` et `simple-only`). Il ne doit jamais changer le son ni les exports.
 - `arrange.js` (+ `app/arrange.css`) : frise du morceau et courbes d'automation ; motifs et courbes (logique) : `Zik.song` dans `state.js`.
 
-Ailleurs : `app/style.css`, `app/themes.css` (thèmes de couleur, variables seulement) et `app/tab-*.css` (apparence), `app/fonts.css` et `app/fonts/` (polices Inter hébergées avec le site), `app/samples/` (sons et `manifest-*.json`), `app/vendor/` (Strudel, VexFlow, ne pas modifier à la main), `tools/` (fabrication des sons, de Strudel, `pack.py`), `deploy/` (envoi, `.htaccess` : en-têtes, CSP ; `contact.php` du formulaire et `config-contact.py`), `dist/` (généré, ne pas modifier).
+Ailleurs : `app/style.css`, `app/themes.css` (thèmes de couleur, variables seulement) et `app/tab-*.css` (apparence), `app/fonts.css` et `app/fonts/` (polices Inter hébergées avec le site), `app/samples/` (sons et `manifest-*.json`), `app/vendor/` (Strudel, VexFlow, lamejs, ne pas modifier à la main), `tools/` (fabrication des sons, de Strudel, `pack.py`), `deploy/` (envoi, `.htaccess` : en-têtes, CSP ; `contact.php` du formulaire et `config-contact.py`), `dist/` (généré, ne pas modifier).
 
 ## Où travailler
 - Raccourci, bouton, grille, dialogue, aide : `ui.js` (+ `style.css`).
