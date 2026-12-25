@@ -1904,13 +1904,36 @@ function inScale(midi) {
   for (const d of [0, -1, 1, -2, 2, -3, 3]) if (steps.includes((midi + d - root + 1200) % 12)) return midi + d;
   return midi;
 }
+/* la case où le calage met une note de la prise */
+function priseStep(e) {
+  const total = priseTotal(), q = prise.quant, step = Math.round(e.s / q) * q;
+  return step <= 0 ? 0 : prise.loop ? step % total : Math.min(step, total - q);
+}
+/* après le jeu, la grille des notes va jusqu'à ce qui vient d'être enregistré (mesure, hauteur, et en largeur
+   sur un écran étroit). La page, elle, ne bouge pas. */
+function priseShow() {
+  const got = prise.events.filter(e => e.key === ui.track)
+    .map(e => ({ s: priseStep(e), n: prise.gamme ? inScale(e.midi) : e.midi })).sort((a, b) => a.s - b.s);
+  if (!got.length) return;
+  if (!got.some(e => Math.floor(e.s / 16) === ui.bar)) ui.bar = Math.floor(got[0].s / 16);
+  render(); renderRoll(true);
+  const here = got.filter(e => Math.floor(e.s / 16) === ui.bar), rows = here.map(e => R.rows_.indexOf(e.n)).filter(i => i >= 0);
+  const box = R.rollbox;
+  if (!rows.length || !box.clientHeight) return;
+  const rh = parseFloat(box.style.getPropertyValue('--rh')) || 18;
+  const top = Math.min(...rows) * rh, bottom = (Math.max(...rows) + 1) * rh;
+  /* tout tient : au milieu ; sinon on part de la première note */
+  const y = bottom - top <= box.clientHeight ? (top + bottom) / 2 : R.rows_.indexOf(here[0].n) * rh + rh / 2;
+  box.scrollTop = Math.max(0, y - box.clientHeight / 2);
+  const col = R.lane.clientWidth / 16, x = R.keysCol.offsetWidth + (here[0].s % 16) * col;
+  box.scrollLeft = Math.max(0, x + col - box.clientWidth);
+}
 /* le motif d'avant, avec la prise calée ; lost : les notes tombées sur la même case */
 function priseBuild() {
   const pat = clone(prise.base), total = priseTotal(), q = prise.quant, lost = [], taken = new Set();
   const where = step => ' au pas ' + (step + 1);
   for (const e of prise.events.slice().sort((a, b) => a.s - b.s)) {
-    let step = Math.round(e.s / q) * q;
-    step = step <= 0 ? 0 : prise.loop ? step % total : Math.min(step, total - q);
+    const step = priseStep(e);
     const len = Math.min(Math.max(q, Math.round(e.len / q) * q), total - step);
     if (TRACKS.includes(e.key)) {
       const midi = prise.gamme ? inScale(e.midi) : e.midi, arr = pat[e.key], cur = arr[step];
@@ -1937,7 +1960,7 @@ function priseBuild() {
 function priseWrite() {
   const built = priseBuild(), slot = prise.slot;
   prise.lost = built.lost;
-  commit('Prise', p => { p.patterns[slot] = built.pat; }, { take: prise.id });
+  commit('Prise', p => { p.patterns[slot] = built.pat; }, { take: prise.id, played: true });
   renderPrise();
 }
 function priseRestore() {
@@ -2013,6 +2036,7 @@ function priseStopRec(write = true) {
   if (late) priseWrite();
   if (!prise.events.length) { priseClose(); toast('Aucune note jouée : rien n\u2019a changé.'); return; }
   renderPrise();
+  if (write) priseShow();
 }
 /* oublie la prise en cours (l'historique est déjà réglé) */
 function priseClose() {

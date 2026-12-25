@@ -238,6 +238,36 @@ const PLAY = async list => {
   await tel.locator('#takekeep').tap();
   check(await tel.locator('#takebar').isHidden() && await tel.evaluate(() => Zik.app.history.get().patterns[0].lead.some(Boolean)), 'gardée au doigt');
 
+  console.log('-- même octave qu\u2019au piano, notes en vue');
+  for (const [nom, pg] of [['ordinateur', page], ['téléphone', tel]]) {
+    for (const [track, oct] of [['lead', -2], ['bass', 3], ['chords', -2]]) {
+      await pg.evaluate(() => Zik.app.stop());
+      await pg.evaluate(RESET);
+      await pg.click('.melo .seg [data-track="' + track + '"]');
+      const turn = async d => { for (let i = 0; i < Math.abs(d); i++) await pg.click('.oct-grp button >> nth=' + (d > 0 ? 1 : 0)); };
+      await turn(oct);
+      await pg.locator('#rec').click();
+      await pg.waitForFunction(() => __eng.playing && __eng.heardStep() >= 0, null, { timeout: 20000 });
+      const midi = await pg.$$eval('.kbd button[data-midi]', k => Math.min(...k.map(e => +e.dataset.midi)));
+      const k = pg.locator('.kbd button[data-midi="' + midi + '"]');
+      await k.dispatchEvent('pointerdown', { pointerId: 9 });
+      await pg.waitForTimeout(150);
+      await k.dispatchEvent('pointerup', { pointerId: 9 });
+      await pg.locator('#rec').click();
+      await pg.waitForSelector('#takekeep', { state: 'visible' });
+      const got = await pg.evaluate(t => {
+        const box = document.querySelector('.rollbox').getBoundingClientRect(), el = document.querySelector('#lane .note');
+        const r = el && el.getBoundingClientRect();
+        return { n: [].concat(...Zik.app.history.get().patterns[0][t].filter(Boolean).map(e => e.n)),
+          seen: !!r && r.top >= box.top - 1 && r.bottom <= box.bottom + 1 && r.left >= box.left - 1 && r.left < box.right };
+      }, track);
+      check(got.n.length === 1 && got.n[0] === midi, nom + ', ' + track + ' : écrite à la hauteur jouée', { joue: midi, ecrit: got.n });
+      check(got.seen, nom + ', ' + track + ' : la note est en vue dans la grille');
+      await pg.locator('#takecancel').click();
+      await turn(-oct);
+    }
+  }
+
   check(!errors.length, 'aucune erreur dans la page', errors);
   await browser.close(); server.close();
   console.log(fails ? fails + ' ÉCHEC(S)' : 'Tout est bon. Captures : ' + SHOTS);

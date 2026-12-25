@@ -971,13 +971,14 @@
         future.length = 0; lastLabel = null;
       },
       /* fn modifie un clone, ou renvoie un nouveau projet (générateur).
-         o.raw : remplacement ou transposition, ni bornes ni marque de retouche ; o.generated : bornes sans marque */
+         o.raw : remplacement ou transposition, ni bornes ni marque de retouche ; o.generated : bornes sans marque ;
+         o.played : notes jouées au piano, écrites à la hauteur entendue (pas de retour dans la tessiture) */
       commit(label, fn, o = {}) {
         let next = structuredClone(cur);
         const r = fn(next);
         if (isObj(r) && Array.isArray(r.patterns)) next = structuredClone(r);
         pruneMods(next);
-        if (!o.raw && !o.generated) { keepInRange(cur, next); markHand(cur, next); followLengths(cur, next); }
+        if (!o.raw && !o.generated) { if (!o.played) keepInRange(cur, next); markHand(cur, next); followLengths(cur, next); }
         if (serialize(next) === serialize(cur)) return cur;
         if (guard && o.take == null) guard(cur, next);
         const now = Date.now();
