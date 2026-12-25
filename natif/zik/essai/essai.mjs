@@ -12,6 +12,8 @@ const ps = (code) => execFileSync('powershell', ['-NoProfile', '-Command', code]
 let echecs = 0;
 const verifier = (nom, ok, detail = '') => { console.log(`${ok ? 'ok   ' : 'ECHEC'} ${nom} ${detail}`); if (!ok) echecs++; };
 const attendre = async (cond, ms = 15000) => { for (let t = 0; t < ms; t += 250) { if (await cond()) return true; await pause(250); } return false; };
+/* Windows crée puis efface le fichier en validant « Enregistrer sous » : il peut disparaître entre deux lectures */
+const taille = (f) => { try { return fs.statSync(f).size; } catch { return 0; } };
 
 const ecran = (nom) => ps(`Add-Type -AssemblyName System.Windows.Forms,System.Drawing
 $r=[Windows.Forms.Screen]::PrimaryScreen.Bounds; $i=[Drawing.Bitmap]::new($r.Width,$r.Height)
@@ -157,7 +159,7 @@ try {
   await exporter('#expwav');
   await pause(8000);
   await dialogue(wav);
-  verifier('export WAV', await attendre(() => fs.existsSync(wav) && fs.statSync(wav).size > 100000, 60000), fs.existsSync(wav) ? `${fs.statSync(wav).size} octets` : '');
+  verifier('export WAV', await attendre(() => taille(wav) > 100000, 60000), fs.existsSync(wav) ? `${taille(wav)} octets` : '');
   await fermerDialogue();
 
   /* ---------- les VST ---------- */
@@ -221,7 +223,7 @@ try {
   const trois = path.join(sortie, 'vst.zik.json'), wavVst = path.join(sortie, 'vst.wav');
   await page.keyboard.press('Control+Shift+s');
   await dialogue(trois);
-  verifier('le fichier enregistré contient les réglages des VST', await attendre(() => fs.existsSync(trois)) && Object.keys(JSON.parse(fs.readFileSync(trois)).vstEtats || {}).length >= 1, fs.existsSync(trois) ? `${fs.statSync(trois).size} octets` : '');
+  verifier('le fichier enregistré contient les réglages des VST', await attendre(() => fs.existsSync(trois)) && Object.keys(JSON.parse(fs.readFileSync(trois)).vstEtats || {}).length >= 1, fs.existsSync(trois) ? `${taille(trois)} octets` : '');
   await page.evaluate(() => { window.exportPret = false; window.addEventListener('click', (e) => { if (e.target.closest && e.target.closest('a[download]')) window.exportPret = true; }, true); });
   const messages = [];
   page.on('console', (m) => messages.push(m.type() + ' ' + m.text().slice(0, 500)));
@@ -234,7 +236,7 @@ try {
   if (fs.existsSync(path.join(sortie, 'moteur.log'))) console.log('journal du moteur :\n' + fs.readFileSync(path.join(sortie, 'moteur.log'), 'utf8').slice(-4000));
   if (calcule) await dialogue(wavVst);
   const creteWav = () => { const o = fs.readFileSync(wavVst); let max = 0; for (let i = 44; i + 3 <= o.length; i += 99) max = Math.max(max, Math.abs(o.readIntLE(i, 3))); return max; };
-  verifier('export WAV avec les VST', await attendre(() => fs.existsSync(wavVst) && fs.statSync(wavVst).size > 100000, 90000) && creteWav() > 80000, fs.existsSync(wavVst) ? `${fs.statSync(wavVst).size} octets, crête ${creteWav()}` : 'pas de fichier');
+  verifier('export WAV avec les VST', await attendre(() => taille(wavVst) > 100000, 90000) && creteWav() > 80000, fs.existsSync(wavVst) ? `${taille(wavVst)} octets, crête ${creteWav()}` : 'pas de fichier');
   await pause(2000);
   if (fs.existsSync(wavVst)) { const a = analyser(wavVst); verifier('export avec VST : pas de trou ni de saturation, stéréo', sainWav(a), resume(a)); }
   await pause(4000);
@@ -314,7 +316,7 @@ try {
   await exporter('#expwav');
   const calcule4 = await attendre(() => page.evaluate(() => window.exportPret), 150000);
   if (calcule4) await dialogue(wav4);
-  verifier('export WAV avec pistes et effets', await attendre(() => fs.existsSync(wav4) && fs.statSync(wav4).size > 100000, 90000), fs.existsSync(wav4) ? `${fs.statSync(wav4).size} octets` : 'pas de fichier');
+  verifier('export WAV avec pistes et effets', await attendre(() => taille(wav4) > 100000, 90000), fs.existsSync(wav4) ? `${taille(wav4)} octets` : 'pas de fichier');
   await pause(3000);
   await fermerDialogue();
   if (fs.existsSync(wav4)) {
@@ -327,7 +329,7 @@ try {
     await exporter('#expwav');
     await pause(8000);
     await dialogue(sec4);
-    verifier('export sans effets', await attendre(() => fs.existsSync(sec4) && fs.statSync(sec4).size > 100000, 60000));
+    verifier('export sans effets', await attendre(() => taille(sec4) > 100000, 60000));
     await pause(1500);
     await fermerDialogue();
     if (fs.existsSync(sec4)) {
