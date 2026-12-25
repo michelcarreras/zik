@@ -146,15 +146,15 @@ function newEngine() { try { return Zik.Engine ? new Zik.Engine() : null; } catc
 engine = newEngine();
 
 const ui = {
-  tab: 'groovebox', slot: 0, bar: 0, follow: true, mode: 'pattern', track: 'bass', chromatic: false,
+  tab: 'groovebox', slot: 0, bar: 0, view: 1, box: null, cells: null, follow: true, mode: 'pattern', track: 'bass', chromatic: false,
   sel: null, chordType: 'triad', allKnobs: false, sliceNum: 0, clip: null,
   kbd: false, rec: false, quant: 1, oct: { bass: 2, chords: 4, lead: 5 }, solo: null, expSource: 'pattern', loops: 2, kbps: 192
 };
 try {
   const saved = JSON.parse(store.get('zik.ui') || '{}');
-  for (const k of ['slot', 'follow', 'mode', 'track', 'chromatic', 'loops', 'kbps']) if (saved[k] != null) ui[k] = saved[k];
+  for (const k of ['slot', 'view', 'follow', 'mode', 'track', 'chromatic', 'loops', 'kbps']) if (saved[k] != null) ui[k] = saved[k];
 } catch (e) { /* réglages d'affichage illisibles : on garde ceux par défaut */ }
-const saveUi = () => store.set('zik.ui', JSON.stringify({ slot: ui.slot, follow: ui.follow, mode: ui.mode, track: ui.track, chromatic: ui.chromatic, loops: ui.loops, kbps: ui.kbps }));
+const saveUi = () => store.set('zik.ui', JSON.stringify({ slot: ui.slot, view: ui.view, follow: ui.follow, mode: ui.mode, track: ui.track, chromatic: ui.chromatic, loops: ui.loops, kbps: ui.kbps }));
 
 /* Modification en cours de glissement : entendue tout de suite, validée au relâchement. */
 let draft = null;
@@ -417,7 +417,7 @@ function renderFollow() {
   R.refollow.hidden = ui.follow;
 }
 function setSlot(i) {
-  ui.slot = i; ui.bar = 0; ui.sel = null; saveUi();
+  ui.slot = i; ui.bar = 0; ui.sel = null; ui.box = null; saveUi();
   if (playing() && ui.mode === 'pattern') engine.queueSlot(i);
   render();
 }
@@ -471,9 +471,10 @@ function paintHead() {
   $$('.slot', R.view).forEach((b, i) => b.classList.toggle('playing', !!(lastPos && lastPos.slot === i)));
   R.arr.head(lastPos && ui.mode === 'song' ? lastPos : null);
   if (!lastPos || lastPos.slot !== ui.slot) return;
+  const inView = lastPos.step - drumBase();
+  if (inView >= 0 && inView < R.cols * 16) for (const row of R.colCells) row[inView].classList.add('ph');
   const col = lastPos.step - ui.bar * 16;
   if (col < 0 || col > 15) return;
-  for (const row of R.colCells) row[col].classList.add('ph');
   R.head.style.display = 'block';
   R.head.style.transform = 'translateX(' + col * 100 + '%)';
   for (const n of R.lane.querySelectorAll('.note')) if (+n.dataset.from <= col && col < +n.dataset.to) n.classList.add('ph');
@@ -548,19 +549,21 @@ function buildGroovebox(root) {
   R.cells = {}; R.rows = {};
   const ruler = h('div', { class: 'drow ruler' }, h('div', { class: 'rhead' }, h('h2', { text: 'Batterie' }), R.barNow, h('span', { class: 'lbl beats', text: 'Temps' })), stepsBox());
   R.ruler = $$('.steps', ruler)[0];
-  for (let c = 0; c < 16; c++) R.ruler.append(h('span', { 'aria-hidden': 'true', text: c % 4 ? '' : String(c / 4 + 1) }));
   R.detailBtn = btn('Détails du pas', { id: 'stepmode', 'aria-pressed': 'false', onclick: () => setDetails(!ui.detail) });
-  const tools = h('div', { class: 'row drum-tools' }, R.detailBtn, R.refollow, h('span', { class: 'drop-note', text: 'Chance, roulement, une fois sur. Aussi par clic droit, appui long, ou les touches P, R, C.' }));
+  R.viewBtns = [1, 2, 4].map(n => btn(String(n), { 'data-view': n, 'aria-label': 'Afficher ' + n + (n > 1 ? ' mesures' : ' mesure'), onclick: () => setView(n) }));
+  const view = h('span', { class: 'row view-ctl', title: 'Aussi avec Ctrl + molette sur la grille' }, h('span', { class: 'lbl', text: 'Mesures affichées' }), h('span', { class: 'seg' }, R.viewBtns));
+  R.boxCount = h('span', { class: 'mono' });
+  R.boxPaste = btn('Coller', { id: 'boxpaste', onclick: pasteCells });
+  R.boxBar = h('span', { class: 'row box-bar', id: 'boxbar', hidden: true, role: 'group', 'aria-label': 'Cases sélectionnées' }, R.boxCount,
+    btn('Vider', { id: 'boxclear', onclick: () => emptyCells('Vider des cases') }), btn('Copier', { id: 'boxcopy', onclick: copyCells }), R.boxPaste);
+  R.stepNote = h('span', { class: 'drop-note', text: 'Chance, roulement, une fois sur. Aussi par clic droit, appui long, ou les touches P, R, C.' });
+  const tools = h('div', { class: 'row drum-tools' }, R.detailBtn, view, R.refollow, R.boxBar, R.stepNote);
   const grid = h('section', { class: 'panel drums', id: 'drums', 'aria-label': 'Grille de batterie' }, tools, ruler);
   grid.addEventListener('pointerdown', e => { ui.zone = 'drums'; if (e.target.closest('.cell')) unfollow(); }, true);
   grid.addEventListener('focusin', () => { ui.zone = 'drums'; });
   VOICES.forEach((v, r) => {
     const steps = stepsBox();
     R.cells[v] = [];
-    for (let c = 0; c < 16; c++) {
-      const cell = h('button', { type: 'button', class: 'cell' + (Math.floor(c / 4) % 2 ? ' beat' : ''), 'data-v': v, 'data-c': c, tabindex: r === 0 && c === 0 ? '0' : '-1' });
-      R.cells[v].push(cell); steps.append(cell);
-    }
     const name = btn(VNAME[v], { class: 'btn name', title: 'Écouter', onpointerdown: e => { if (e.button === 0) hit(v); }, onclick: e => { if (e.detail === 0) hit(v); } });
     const mute = btn('M', { class: 'btn mini mute', title: 'Couper', 'aria-label': 'Couper ' + VNAME[v], onclick: () => { ui.solo = null; commit('Couper une voix', p => { p.voices[v].mute = !p.voices[v].mute; }); } });
     const solo = btn('S', { class: 'btn mini solo', title: 'Seule', 'aria-label': 'Écouter seule : ' + VNAME[v], onclick: () => soloVoice(v) });
@@ -570,20 +573,20 @@ function buildGroovebox(root) {
     const son = btn('Son', { class: 'btn son', 'aria-label': 'Réglages du son : ' + VNAME[v], onclick: () => voicePanel(v) });
     const row = h('div', { class: 'drow', 'data-row': v }, h('div', { class: 'dhead' }, name, mute, solo, vol, son), steps);
     dropTarget(row, f => setVoiceFile(v, f));
-    R.rows[v] = { row, mute, solo, vol, son, name };
+    R.rows[v] = { row, steps, mute, solo, vol, son, name };
     grid.append(row);
   });
   /* Tranches */
   R.sliceCells = [];
-  const sliceSteps = stepsBox();
-  for (let c = 0; c < 16; c++) { const b = h('button', { type: 'button', class: 'cell slice-cell', 'data-c': c }); R.sliceCells.push(b); sliceSteps.append(b); }
+  const sliceSteps = R.sliceSteps = stepsBox();
   R.sliceSel = h('select', { class: 'select', 'aria-label': 'Tranche à placer', onchange: () => { ui.sliceNum = +R.sliceSel.value; } });
   R.sliceRow = h('div', { class: 'drow' }, h('div', { class: 'dhead' }, h('span', { class: 'lbl', text: 'Tranches' }), R.sliceSel,
     btn('Écouter', { onclick: () => withAudio(() => engine.playSlice && engine.playSlice(ui.sliceNum, 0.85)) })), sliceSteps);
-  grid.append(R.sliceRow, h('div', { class: 'drop-note', text: 'Glissez un fichier audio sur une ligne pour remplacer son son. Glissez vers le haut ou le bas sur un pas allumé pour régler sa force.' }));
+  grid.append(R.sliceRow, h('div', { class: 'drop-note', text: 'Glissez un fichier audio sur une ligne pour remplacer son son. Glissez vers le haut ou le bas sur un pas allumé pour régler sa force. Maj + clic ou Maj + glisser : sélectionner plusieurs cases (Suppr les vide, Ctrl + C et V les copient). Ctrl + molette : plus ou moins de mesures.' }));
+  boxEvents(grid);
   gridEvents(grid);
   sliceEvents(sliceSteps);
-  R.colCells = [R.ruler.children, ...VOICES.map(v => R.cells[v]), R.sliceCells];
+  setColumns(1);
 
   root.append(gen, pat, R.arr.el, grid, h('div', { class: 'melo-wrap' }, buildMelodic(), buildSoundPanel()), buildMixer(), h('div', { class: 'fx-wrap' }, buildPerf(), buildExport()));
   R.built = true;
@@ -628,7 +631,7 @@ function renderStyle() {
 
 const stepArrays = pat => [...VOICES.map(v => [pat.drums, v, 0]), ...TRACKS.map(t => [pat, t, null]), [pat, 'slices', null]];
 function clearPattern() {
-  ui.bar = 0; ui.sel = null;
+  ui.bar = 0; ui.sel = null; ui.box = null;
   commit('Vider le motif', p => {
     for (const [obj, k, empty] of stepArrays(p.patterns[ui.slot])) if (obj[k]) obj[k] = Array(64).fill(empty);
     p.patterns[ui.slot].bars = 1;
@@ -648,8 +651,32 @@ function setBars(n) {
     for (const key of St.KEYS) for (let i = old * 16; i < n * 16; i++) St.set(pat, key, i, St.get(pat, key, i % (old * 16)));
   });
 }
+/* Mesures affichées à la fois : une seule au téléphone et dans une fenêtre étroite */
+const viewBars = () => ((Zik.phone && Zik.phone()) || small.matches ? 1 : clamp(ui.view | 0, 1, P().patterns[ui.slot].bars));
+const pageBar = () => ui.bar - ui.bar % viewBars();
+const drumBase = () => pageBar() * 16;
+function setView(n) { ui.view = n; saveUi(); render(); }
+function setColumns(n) {
+  if (R.cols === n) return;
+  R.cols = n;
+  const fill = (box, make) => Array.from({ length: n * 16 }, (_, c) => { const x = make(c); x.dataset.c = c; box.append(x); return x; });
+  for (const box of [R.ruler, R.sliceSteps, ...VOICES.map(v => R.rows[v].steps)]) box.textContent = '';
+  VOICES.forEach((v, r) => {
+    R.cells[v] = fill(R.rows[v].steps, c => h('button', { type: 'button', class: 'cell' + (Math.floor(c / 4) % 2 ? ' beat' : ''), 'data-v': v, tabindex: r === 0 && c === 0 ? '0' : '-1' }));
+  });
+  R.sliceCells = fill(R.sliceSteps, () => h('button', { type: 'button', class: 'cell slice-cell' }));
+  /* en plusieurs mesures, le début de chacune porte son numéro et la choisit pour la grille des notes */
+  fill(R.ruler, c => n > 1 && c % 16 === 0
+    ? h('button', { type: 'button', class: 'barno', onclick: () => { ui.bar = pageBar() + c / 16; ui.sel = null; unfollow(); render(); } })
+    : h('span', { 'aria-hidden': 'true', text: c % 4 ? '' : String(c % 16 / 4 + 1) }));
+  R.colCells = [R.ruler.children, ...VOICES.map(v => R.cells[v]), R.sliceCells];
+  const drums = R.drums;
+  drums.classList.toggle('multi', n > 1);
+  drums.classList.toggle('v4', n === 4);
+}
 function moveBar(d) {
-  ui.bar = clamp(ui.bar + d, 0, P().patterns[ui.slot].bars - 1);
+  const n = viewBars();
+  ui.bar = clamp(pageBar() + d * n, 0, P().patterns[ui.slot].bars - n);
   ui.sel = null;
   /* choisir une mesure à la main arrête le suivi automatique */
   unfollow();
@@ -772,24 +799,25 @@ function longPress(run) {
 
 /* ---------- Grille : clic, peinture, force ---------- */
 const levelOf = v => v > 0.8 ? 3 : v > 0.5 ? 2 : 1;
-const drumAt = cell => P().patterns[ui.slot].drums[cell.dataset.v][ui.bar * 16 + +cell.dataset.c];
+const drumAt = cell => P().patterns[ui.slot].drums[cell.dataset.v][drumBase() + +cell.dataset.c];
 function paintCell(cell, v) {
   if (v > 0) cell.dataset.l = levelOf(v); else delete cell.dataset.l;
-  const m = v > 0 ? St.get(P().patterns[ui.slot], cell.dataset.v, ui.bar * 16 + +cell.dataset.c) : null;
+  const m = v > 0 ? St.get(P().patterns[ui.slot], cell.dataset.v, drumBase() + +cell.dataset.c) : null;
   decorate(cell, m);
   cell.setAttribute('aria-pressed', v > 0 ? 'true' : 'false');
-  cell.setAttribute('aria-label', VNAME[cell.dataset.v] + ', pas ' + (+cell.dataset.c + 1) + (v > 0 ? ', force ' + Math.round(v * 9) : ', vide') + (m ? ', ' + modText(m) : ''));
+  cell.setAttribute('aria-label', VNAME[cell.dataset.v] + ', ' + stepName(+cell.dataset.c) + (v > 0 ? ', force ' + Math.round(v * 9) : ', vide') + (m ? ', ' + modText(m) : ''));
 }
+const stepName = c => R.cols > 1 ? 'mesure ' + (pageBar() + Math.floor(c / 16) + 1) + ', pas ' + (c % 16 + 1) : 'pas ' + (c + 1);
 /* ouvre le panneau d'un pas de batterie, en l'allumant d'abord s'il est vide */
 function cellDetails(cell, field) {
   if (!(drumAt(cell) > 0)) toggleCell(cell);
-  stepPanel(cell.dataset.v, ui.bar * 16 + +cell.dataset.c, field);
+  stepPanel(cell.dataset.v, drumBase() + +cell.dataset.c, field);
 }
 function writeCells(label, changes) {
   if (!changes.size) return;
   unfollow();
-  const slot = ui.slot, bar = ui.bar;
-  commit(label, p => { for (const [k, v] of changes) { const [voice, c] = k.split(':'); p.patterns[slot].drums[voice][bar * 16 + +c] = v; } });
+  const slot = ui.slot, base = drumBase();
+  commit(label, p => { for (const [k, v] of changes) { const [voice, c] = k.split(':'); p.patterns[slot].drums[voice][base + +c] = v; } });
 }
 const toggleCell = cell => writeCells('Modifier la batterie', new Map([[cell.dataset.v + ':' + cell.dataset.c, drumAt(cell) > 0 ? 0 : 0.8]]));
 let hovered = null;
@@ -859,14 +887,27 @@ function gridEvents(grid) {
   grid.addEventListener('pointerleave', () => { hovered = null; });
 }
 function cellKey(e) {
-  const focused = e.target.classList && e.target.classList.contains('cell') && e.target.dataset.v ? e.target : null;
-  if (focused && e.key.startsWith('Arrow')) {
-    let r = VOICES.indexOf(focused.dataset.v), c = +focused.dataset.c;
-    if (e.key === 'ArrowLeft') c = (c + 15) % 16;
-    if (e.key === 'ArrowRight') c = (c + 1) % 16;
+  const at = cellPos(e.target);
+  const focused = at && e.target.dataset.v ? e.target : null;
+  if (at && e.key.startsWith('Arrow')) {
+    const rows = boxRows(), cols = viewBars() * 16, base = drumBase();
+    let r = at.r, s = at.s;
     if (e.key === 'ArrowUp') r = Math.max(0, r - 1);
-    if (e.key === 'ArrowDown') r = Math.min(VOICES.length - 1, r + 1);
-    focusCell(R.cells[VOICES[r]][c]);
+    if (e.key === 'ArrowDown') r = Math.min(rows.length - 1, r + 1);
+    const d = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0;
+    if (e.shiftKey) {
+      /* la sélection s'étend, en changeant de page au besoin */
+      s = clamp(s + d, 0, P().patterns[ui.slot].bars * 16 - 1);
+      const a = ui.box || { slot: ui.slot, ar: at.r, as: at.s };
+      ui.box = { slot: ui.slot, ar: a.ar, as: a.as, fr: r, fs: s };
+      unfollow();
+      if (s < base || s >= base + cols) { ui.bar = Math.floor(s / 16); ui.sel = null; render(); }
+      else paintBox();
+    } else {
+      s = base + (s - base + d + cols) % cols;
+      if (ui.box) { ui.box = null; paintBox(); }
+    }
+    focusAt(r, s);
     return true;
   }
   const m = /^(?:Digit|Numpad)([0-9])$/.exec(e.code);
@@ -895,19 +936,19 @@ function sliceEvents(box) {
   const set = (c, val) => (unfollow(), commit('Tranches', p => {
     const pat = p.patterns[ui.slot];
     if (!pat.slices) pat.slices = Array(64).fill(null);
-    pat.slices[ui.bar * 16 + c] = val;
+    pat.slices[drumBase() + c] = val;
   }));
   box.addEventListener('click', e => {
     const cell = e.target.closest('.slice-cell'); if (!cell) return;
-    const c = +cell.dataset.c, cur = (P().patterns[ui.slot].slices || [])[ui.bar * 16 + c];
+    const c = +cell.dataset.c, cur = (P().patterns[ui.slot].slices || [])[drumBase() + c];
     if (held_) { held_ = false; return; }
     if (ui.detail) { details(c); return; }
     set(c, cur ? null : { s: ui.sliceNum, v: 0.8, len: 1 });
   });
   let held_ = false, stop = null;
   const details = (c, field) => {
-    if (!(P().patterns[ui.slot].slices || [])[ui.bar * 16 + c]) set(c, { s: ui.sliceNum, v: 0.8, len: 1 });
-    stepPanel('slices', ui.bar * 16 + c, field);
+    if (!(P().patterns[ui.slot].slices || [])[drumBase() + c]) set(c, { s: ui.sliceNum, v: 0.8, len: 1 });
+    stepPanel('slices', drumBase() + c, field);
   };
   box.addEventListener('pointerdown', e => {
     const cell = e.target.closest('.slice-cell');
@@ -933,7 +974,15 @@ function sliceEvents(box) {
 }
 const sliceCount = () => Math.max(1, ((P().slicer && P().slicer.points) || []).length);
 function renderGrid() {
-  const p = P(), pat = p.patterns[ui.slot], base = ui.bar * 16;
+  setColumns(viewBars());
+  const p = P(), pat = p.patterns[ui.slot], base = drumBase();
+  $$('.barno', R.ruler).forEach((b, i) => {
+    const bar = pageBar() + i;
+    b.textContent = 'M' + (bar + 1);
+    pressed(b, bar === ui.bar);
+    b.title = 'Mesure ' + (bar + 1) + ' : la montrer dans la grille des notes';
+    b.setAttribute('aria-label', b.title);
+  });
   for (const v of VOICES) {
     const arr = pat.drums[v], cfg = p.voices[v], row = R.rows[v];
     R.cells[v].forEach((cell, c) => paintCell(cell, arr[base + c]));
@@ -947,6 +996,7 @@ function renderGrid() {
   }
   const has = !!(p.slicer && p.slicer.sample);
   R.sliceRow.hidden = !has;
+  paintBox();
   if (!has) return;
   const n = sliceCount();
   if (R.sliceSel.options.length !== n) { R.sliceSel.textContent = ''; for (let i = 0; i < n; i++) R.sliceSel.append(opt(i, 'Tranche ' + (i + 1))); }
@@ -958,8 +1008,156 @@ function renderGrid() {
     cell.classList.toggle('filled', !!x);
     const m = x ? St.get(pat, 'slices', base + c) : null;
     decorate(cell, m);
-    cell.setAttribute('aria-label', 'Tranches, pas ' + (c + 1) + (x ? ', tranche ' + (x.s + 1) : ', vide') + (m ? ', ' + modText(m) : ''));
+    cell.setAttribute('aria-label', 'Tranches, ' + stepName(c) + (x ? ', tranche ' + (x.s + 1) : ', vide') + (m ? ', ' + modText(m) : ''));
   });
+}
+
+/* ---------- Grille : sélection d'un bloc de cases ----------
+   ui.box garde deux coins en lignes et en pas du motif (pas de la page) : elle survit au changement de page. */
+const boxRows = () => (R.sliceRow.hidden ? VOICES : [...VOICES, 'slices']);
+function cellPos(el) {
+  if (!el || !el.classList || !el.classList.contains('cell')) return null;
+  return { r: el.dataset.v ? VOICES.indexOf(el.dataset.v) : VOICES.length, s: drumBase() + +el.dataset.c };
+}
+function focusAt(r, s) {
+  const c = s - drumBase(), el = r < VOICES.length ? R.cells[VOICES[r]][c] : R.sliceCells[c];
+  if (!el) return;
+  if (r < VOICES.length) focusCell(el); else el.focus();
+}
+function boxBounds() {
+  const b = ui.box;
+  if (!b) return null;
+  if (b.slot !== ui.slot || (Zik.phone && Zik.phone())) { ui.box = null; return null; }
+  const rows = boxRows().length - 1, steps = P().patterns[ui.slot].bars * 16 - 1;
+  const r1 = Math.min(b.ar, b.fr, rows), s1 = Math.min(b.as, b.fs, steps);
+  return { r1, r2: Math.min(Math.max(b.ar, b.fr), rows), s1, s2: Math.min(Math.max(b.as, b.fs), steps) };
+}
+function paintBox() {
+  const b = boxBounds(), base = drumBase();
+  const mark = (cells, r) => cells.forEach((el, c) => el.classList.toggle('sel', !!b && r >= b.r1 && r <= b.r2 && base + c >= b.s1 && base + c <= b.s2));
+  VOICES.forEach((v, r) => mark(R.cells[v], r));
+  mark(R.sliceCells, VOICES.length);
+  R.boxBar.hidden = !b;
+  R.stepNote.hidden = !!b;
+  if (!b) return;
+  const n = (b.r2 - b.r1 + 1) * (b.s2 - b.s1 + 1);
+  R.boxCount.textContent = n + (n > 1 ? ' cases' : ' case');
+  R.boxPaste.disabled = !ui.cells;
+}
+const readStep = (pat, key, s) => (key === 'slices' ? clone((pat.slices || [])[s] || null) : pat.drums[key][s] || 0);
+function copyCells() {
+  const b = boxBounds();
+  if (!b) return;
+  const pat = P().patterns[ui.slot], keys = boxRows().slice(b.r1, b.r2 + 1);
+  ui.cells = keys.map(key => ({ key, steps: Array.from({ length: b.s2 - b.s1 + 1 }, (_, i) => ({ v: readStep(pat, key, b.s1 + i), m: clone(St.get(pat, key, b.s1 + i) || null) })) }));
+  paintBox();
+  const n = keys.length * (b.s2 - b.s1 + 1);
+  toast(n + (n > 1 ? ' cases copiées.' : ' case copiée.'));
+}
+/* list : [voix ou 'slices', pas, valeur, détails] ; tout en une annulation, rien si rien ne change */
+function writeSteps(label, list) {
+  const pat = P().patterns[ui.slot], same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const changes = list.filter(([k, s, v, m]) => !same(readStep(pat, k, s), v) || !same(St.get(pat, k, s) || null, m));
+  if (!changes.length) return;
+  unfollow();
+  const slot = ui.slot;
+  commit(label, p => {
+    const to = p.patterns[slot];
+    for (const [k, s, v, m] of changes) {
+      if (k === 'slices') { if (!to.slices) to.slices = Array(64).fill(null); to.slices[s] = clone(v); }
+      else to.drums[k][s] = v;
+      St.set(to, k, s, m);
+    }
+  });
+}
+function emptyCells(label) {
+  const b = boxBounds();
+  if (!b) return;
+  const list = [];
+  for (const key of boxRows().slice(b.r1, b.r2 + 1)) for (let s = b.s1; s <= b.s2; s++) list.push([key, s, key === 'slices' ? null : 0, null]);
+  writeSteps(label, list);
+}
+/* Collé à partir du coin haut gauche de la sélection, sinon de la case qui a le clavier ; ce qui dépasse est laissé. */
+function pasteCells() {
+  const b = boxBounds(), at = b ? { r: b.r1, s: b.s1 } : cellPos(document.activeElement);
+  if (!ui.cells || !at) return;
+  const rows = boxRows(), steps = P().patterns[ui.slot].bars * 16, list = [];
+  let r2 = at.r, s2 = at.s;
+  ui.cells.forEach((line, i) => {
+    const key = rows[at.r + i];
+    /* les tranches et les coups de batterie ne se mélangent pas */
+    if (!key || (key === 'slices') !== (line.key === 'slices')) return;
+    line.steps.forEach((x, j) => {
+      if (at.s + j >= steps) return;
+      list.push([key, at.s + j, x.v, x.m]);
+      r2 = at.r + i; s2 = Math.max(s2, at.s + j);
+    });
+  });
+  if (!list.length) return;
+  ui.box = { slot: ui.slot, ar: at.r, as: at.s, fr: r2, fs: s2 };
+  writeSteps('Coller des cases', list);
+  paintBox();
+}
+/* La dernière action à la souris était-elle dans la grille ? Sinon Ctrl+C et Suppr ne sont pas pour elle. */
+let downInGrid = false, lastCell = null;
+document.addEventListener('pointerdown', e => { downInGrid = !!(e.target.closest && e.target.closest('#drums')); }, true);
+function boxEvents(grid) {
+  R.drums = grid;
+  /* case où l'on a appuyé avec Maj : un clic étend la sélection, un glissement repart d'elle */
+  let drag = null;
+  const to = at => { ui.box = { slot: ui.slot, ar: ui.box.ar, as: ui.box.as, fr: at.r, fs: at.s }; paintBox(); };
+  grid.addEventListener('pointerdown', e => {
+    const el = e.target.closest('.cell'), at = cellPos(el);
+    if (!at || e.button !== 0) return;
+    if (!e.shiftKey || (Zik.phone && Zik.phone())) {
+      lastCell = { slot: ui.slot, r: at.r, s: at.s };
+      if (ui.box) { ui.box = null; paintBox(); }
+      return;
+    }
+    /* Maj : on sélectionne, sans allumer ni éteindre */
+    e.preventDefault(); e.stopPropagation();
+    if (!boxBounds()) {
+      const a = lastCell && lastCell.slot === ui.slot ? lastCell : at;
+      ui.box = { slot: ui.slot, ar: a.r, as: a.s };
+    }
+    drag = at;
+    el.focus();
+    to(at);
+  }, true);
+  window.addEventListener('pointermove', e => {
+    if (!drag) return;
+    const el = document.elementFromPoint(e.clientX, e.clientY), at = cellPos(el && el.closest('#drums .cell'));
+    if (!at || !ui.box) return;
+    if (drag !== true && (at.r !== drag.r || at.s !== drag.s)) { ui.box.ar = drag.r; ui.box.as = drag.s; drag = true; }
+    to(at);
+  });
+  for (const t of ['pointerup', 'pointercancel']) window.addEventListener(t, () => { drag = null; });
+  grid.addEventListener('click', e => { if (e.shiftKey && e.detail > 0 && e.target.closest('.cell')) e.stopPropagation(); }, true);
+  /* Ctrl + molette : plus de mesures vers le bas, moins vers le haut */
+  let wheeled = 0;
+  grid.addEventListener('wheel', e => {
+    if (!e.ctrlKey || !e.deltaY || P().patterns[ui.slot].bars < 2 || small.matches || (Zik.phone && Zik.phone())) return;
+    e.preventDefault();
+    if (performance.now() - wheeled < 250) return;
+    wheeled = performance.now();
+    const n = viewBars(), next = clamp(e.deltaY > 0 ? n * 2 : n / 2, 1, P().patterns[ui.slot].bars);
+    if (next !== n) setView(next);
+  }, { passive: false });
+}
+function boxKey(e) {
+  const t = e.target, inGrid = t.closest && t.closest('#drums');
+  if (ui.zone !== 'drums' || !(inGrid || (t === document.body && downInGrid)) || t.tagName === 'SELECT' || t.tagName === 'INPUT' || e.altKey) return false;
+  const mod = e.ctrlKey || e.metaKey, key = e.key.toLowerCase(), has = !!boxBounds();
+  if (mod) {
+    if (e.shiftKey) return false;
+    if ((key === 'c' || key === 'x') && has && String(window.getSelection()) === '') { copyCells(); if (key === 'x') emptyCells('Couper des cases'); return true; }
+    if (key === 'v' && ui.cells && (has || cellPos(t))) { pasteCells(); return true; }
+    return false;
+  }
+  if (!has) return false;
+  if (e.key === 'Escape') { ui.box = null; paintBox(); return true; }
+  if (e.key === 'Delete' || e.key === 'Backspace') { emptyCells('Vider des cases'); return true; }
+  return false;
 }
 
 /* ---------- Panneau d'une voix ---------- */
@@ -1978,9 +2176,11 @@ function renderGroovebox() {
   }
   renderSlots();
   $$('[data-bars]', R.view).forEach(b => pressed(b, +b.dataset.bars === pat.bars));
-  R.barLbl.textContent = R.barNow.textContent = 'Mesure ' + (ui.bar + 1) + ' sur ' + pat.bars;
-  $('#barprev').disabled = ui.bar === 0;
-  $('#barnext').disabled = ui.bar >= pat.bars - 1;
+  const n = viewBars(), first = pageBar();
+  R.barLbl.textContent = R.barNow.textContent = (n > 1 ? 'Mesures ' + (first + 1) + ' à ' + (first + n) : 'Mesure ' + (first + 1)) + ' sur ' + pat.bars;
+  $('#barprev').disabled = first === 0;
+  $('#barnext').disabled = first + n >= pat.bars;
+  R.viewBtns.forEach(b => { pressed(b, +b.dataset.view === n); b.disabled = +b.dataset.view > pat.bars; });
   renderFollow();
   R.paste.disabled = !ui.clip;
   R.arr.render(); renderGrid(); renderRoll(); renderKeyboard(); renderSoundPanel(); renderMixer();
@@ -2229,7 +2429,7 @@ if (Zik.backup) Zik.backup.setup({
       if (s['zik.metro']) { Object.assign(metro, JSON.parse(s['zik.metro'])); applyMetro(); }
       if (s['zik.ui']) {                                 // sinon le prochain saveUi écraserait les valeurs restaurées
         const v = JSON.parse(s['zik.ui']);
-        for (const k of ['follow', 'mode', 'track', 'chromatic', 'loops', 'kbps']) if (v[k] != null) ui[k] = v[k];
+        for (const k of ['view', 'follow', 'mode', 'track', 'chromatic', 'loops', 'kbps']) if (v[k] != null) ui[k] = v[k];
         render();
       }
     } catch (e) { console.warn(e); }
@@ -2322,7 +2522,7 @@ applyTheme();
 darkQuery.addEventListener('change', applyTheme);
 function replaceProject(p, label) {
   stop();
-  ui.slot = 0; ui.bar = 0; ui.sel = null; ui.solo = null; ui.style = null;
+  ui.slot = 0; ui.bar = 0; ui.sel = null; ui.box = null; ui.solo = null; ui.style = null;
   commit(label, d => { for (const k of Object.keys(d)) delete d[k]; Object.assign(d, clone(p)); }, { raw: true });
   loadSounds(P());
 }
@@ -2458,7 +2658,9 @@ const SHORTCUTS = [
     ['Flèches, Début, Fin, Page haut et bas', 'tourner le bouton rond sélectionné']
   ]],
   ['Groovebox', [
-    ['Flèches', 'se déplacer dans la grille'], ['Entrée', 'allumer ou éteindre le pas'], ['1 à 9, 0', 'force du coup survolé ou sélectionné, 0 l\u2019efface'],
+    ['Flèches', 'se déplacer dans la grille'], ['Entrée', 'allumer ou éteindre le pas'],
+    ['Maj + clic, Maj + glisser, Maj + flèches', 'sélectionner un bloc de cases de la batterie'], ['Suppr', 'vider les cases sélectionnées'],
+    ['Ctrl ou Cmd + C, X, V', 'copier, couper, coller les cases'], ['Échap', 'désélectionner'], ['Ctrl + molette sur la grille', 'afficher 1, 2 ou 4 mesures'], ['1 à 9, 0', 'force du coup survolé ou sélectionné, 0 l\u2019efface'],
     ['P, R, C', 'sur un coup : probabilité, répétition, condition'], ['P, C', 'sur une note : probabilité, condition (hors mode clavier)'],
     ['1 à 9', 'sur la ligne des tranches : choisir la tranche'], ['Suppr, double-clic, clic droit', 'effacer la note'],
     ['Mode clavier : rangées Q et Z', 'jouer la piste choisie'], ['Mode clavier : W et X', 'octave plus bas, plus haut']
@@ -2605,6 +2807,7 @@ document.addEventListener('keydown', e => {
   const mod = e.ctrlKey || e.metaKey, key = e.key.toLowerCase();
   /* dans un champ de nombre, Espace ne s'écrit pas : il lance la lecture */
   if (typing(e.target) && !(e.target.type === 'number' && e.code === 'Space' && !mod)) return;
+  if (ui.tab === 'groovebox' && R.built && boxKey(e)) { e.preventDefault(); return; }
   if (mod) {
     if (key === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo(); }
     else if (key === 'y') { e.preventDefault(); redo(); }
@@ -2641,7 +2844,7 @@ history.on(() => {
 });
 if (Zik.library && Zik.library.on) Zik.library.on(() => refreshSounds());
 let small = matchMedia('(max-width:759px)');
-small.addEventListener('change', () => { if (R.built) { renderRoll(true); renderKeyboard(true); paintHead(); } });
+small.addEventListener('change', () => { if (R.built) { render(); renderRoll(true); renderKeyboard(true); paintHead(); } });
 const top = $('#top');
 if (window.ResizeObserver) new ResizeObserver(() => document.documentElement.style.setProperty('--toph', top.offsetHeight + 'px')).observe(top);
 

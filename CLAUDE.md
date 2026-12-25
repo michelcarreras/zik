@@ -12,6 +12,7 @@ Studio de musique dans le navigateur, affiché « Zik byMdS » (le dépôt, les 
 
 ## Fichiers (`app/js/`)
 - `ui.js` : coque, onglets, raccourcis, aide, groovebox, onglet Sons, console, réenregistrement.
+- Grille de batterie (`ui.js`) : 1, 2 ou 4 mesures affichées (`ui.view` ; une seule au téléphone et en fenêtre étroite), `ui.bar` reste la mesure de la grille des notes ; une case = `drumBase() + data-c`. Bloc de cases `ui.box` (Maj, Suppr, Ctrl+C/X/V), absent du piano roll. Essai `tests/AE-grille.js`.
 - `state.js` : modèle du projet, préréglages, validation, annuler/rétablir, sauvegarde, détails des pas.
 - `generator.js` : générateur de boucles par style.
 - `engine.js` : moteur audio, séquenceur, rendu hors ligne.

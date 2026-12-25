@@ -68,7 +68,7 @@ html.phone .m-pads{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));ga
 html.phone .m-pad{height:52px;border:1px solid var(--line);border-radius:2px;background:var(--panel2);color:var(--ink);font:600 12px var(--font);touch-action:manipulation;user-select:none;-webkit-user-select:none}
 html.phone .m-pad.on{background:var(--ink);color:var(--panel2)}
 html.phone .m-pad:active{background:var(--accent);color:var(--accent-ink)}
-html.phone .drums .drop-note,html.phone .drow.ruler{display:none}
+html.phone .view-ctl,html.phone .drums .drop-note,html.phone .drow.ruler{display:none}
 html.phone .drow[data-row]:not(.m-cur){display:none}
 html.phone .drow{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;padding:0;border:0}
 html.phone .dhead{flex-wrap:nowrap;gap:6px}
