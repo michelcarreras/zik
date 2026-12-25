@@ -313,7 +313,7 @@ function live() {
 function setAnalysed(ids) { analysed = new Set(ids); }
 function analysersFor(id) {
   if (!lib) return [];
-  return [...analyserKeys].filter((k) => k.slice(4).split(',').includes(String(id))).map((k) => lib.sd.getAnalyserById(k, 2048));
+  return [...analyserKeys].filter((k) => k.slice(4).split(',').includes(String(id))).map((k) => lib.sd.getAnalyserById(k, 8192));
 }
 
 /* les notes d'une double croche : index depuis le départ, instant et durée donnés par le moteur */
@@ -337,7 +337,7 @@ function schedule(program, index, time, dur) {
       const viz = (marks.zikViz || []).filter((id) => analysed.has(id));
       if (viz.length) {
         note.analyze = 'zik:' + viz.join(',');
-        note.fft = 6;
+        note.fft = 8;                 // 2^13 = 8192 échantillons, comme demandé à la lecture
         analyserKeys.add(note.analyze);
       }
       if (marks.locations && marks.locations.length && notes.length < 2000) {

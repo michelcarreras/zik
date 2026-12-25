@@ -77,7 +77,7 @@ function roll(g, w, h, o, dots) {
 
 /* ---------- onde et spectre ---------- */
 function scope(g, w, h, o) {
-  const size = 2048, sum = new Float32Array(size), one = new Float32Array(size);
+  const size = 8192, sum = new Float32Array(size), one = new Float32Array(size);
   if (o.active) {
     for (const a of o.analysers) {
       a.getFloatTimeDomainData(one);
@@ -87,7 +87,7 @@ function scope(g, w, h, o) {
   // on part d'un passage par zéro en montant : l'onde ne glisse pas
   let start = 0;
   for (let i = 1; i < size / 2; i++) if (sum[i - 1] <= 0 && sum[i] > 0) { start = i; break; }
-  const n = size / 2;
+  const n = size / 2;                                  // un dixième de seconde environ : une grosse caisse s'y voit
   g.strokeStyle = o.colors.ink; g.lineWidth = 1.5;
   g.beginPath();
   for (let i = 0; i < n; i++) {
@@ -107,14 +107,14 @@ function spectrum(g, w, h, o) {
   g.drawImage(c, -Math.round(step * scale), 0);
   g.restore();
   g.clearRect(w - step, 0, step, h);
-  const data = new Float32Array(1024), level = new Float32Array(1024).fill(-120);
+  const data = new Float32Array(4096), level = new Float32Array(4096).fill(-120);
   for (const a of o.analysers) {
     a.getFloatFrequencyData(data);
     for (let i = 0; i < level.length && i < a.frequencyBinCount; i++) level[i] = Math.max(level[i], data[i]);
   }
   g.fillStyle = o.colors.ink;
   for (let y = 0; y < h; y += 2) {
-    const bin = Math.round(Math.pow(2, (1 - y / h) * 9) + 1);        // échelle logarithmique
+    const bin = Math.round(Math.pow(2, (1 - y / h) * 11) + 1);        // échelle logarithmique
     const v = Math.max(0, Math.min(1, (level[bin] + 90) / 60));
     if (v <= 0.02) continue;
     g.globalAlpha = v;
