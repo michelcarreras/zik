@@ -101,7 +101,7 @@ Zik.arrange = function (api) {
     h('span', { class: 'drop-note', text: 'Les courbes suivent les blocs : un bloc déplacé, copié ou retiré emporte sa portion de courbe. Elles jouent en mode Morceau.' }));
 
   R.names = h('div', { class: 'arr-names' });
-  R.ruler = h('div', { class: 'arr-ruler', role: 'group', 'aria-label': 'Mesures : cliquez pour lire à partir de là' });
+  R.ruler = h('div', { class: 'arr-ruler', role: 'group', 'aria-label': 'Mesures : ' + (Zik.touch() ? 'touchez' : 'cliquez') + ' pour lire à partir de là' });
   R.blocks = h('div', { class: 'arr-blocks', role: 'listbox', 'aria-label': 'Blocs du morceau', 'aria-multiselectable': 'true' });
   R.lanes = h('div', { class: 'arr-lanes' });
   R.head = h('div', { class: 'arr-head', hidden: true, 'aria-hidden': 'true' });

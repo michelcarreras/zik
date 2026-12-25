@@ -697,7 +697,7 @@ function buildGroovebox(root) {
   R.sliceSel = h('select', { class: 'select', 'aria-label': 'Tranche à placer', onchange: () => { ui.sliceNum = +R.sliceSel.value; } });
   R.sliceRow = h('div', { class: 'drow' }, h('div', { class: 'dhead' }, h('span', { class: 'lbl', text: 'Tranches' }), R.sliceSel,
     btn('Écouter', { onclick: () => withAudio(() => engine.playSlice && engine.playSlice(ui.sliceNum, 0.85)) })), sliceSteps);
-  grid.append(R.sliceRow, h('div', { class: 'drop-note', id: 'drumhint', text: 'Clic droit sur une case : chance, roulement, une fois sur. Glissez un fichier audio sur une ligne pour remplacer son son. Glissez vers le haut ou le bas sur un pas allumé pour régler sa force. Maj + clic ou Maj + glisser : sélectionner plusieurs cases (Suppr les vide, Ctrl + C et V les copient). Ctrl + molette : plus ou moins de mesures.' }));
+  grid.append(R.sliceRow, h('div', { class: 'drop-note', id: 'drumhint', text: Zik.touch() ? 'Appui long sur un pas allumé : chance, roulement, une fois sur. Glissez vers le haut ou le bas sur un pas allumé pour régler sa force.' : 'Clic droit sur une case : chance, roulement, une fois sur. Glissez un fichier audio sur une ligne pour remplacer son son. Glissez vers le haut ou le bas sur un pas allumé pour régler sa force. Maj + clic ou Maj + glisser : sélectionner plusieurs cases (Suppr les vide, Ctrl + C et V les copient). Ctrl + molette : plus ou moins de mesures.' }));
   boxEvents(grid);
   gridEvents(grid);
   sliceEvents(sliceSteps);
@@ -1446,7 +1446,7 @@ function buildMelodic() {
     h('div', { class: 'row' }, h('span', { class: 'seg' }, R.trackBtns), R.chordType, h('span', { class: 'grow' }),
       h('label', { class: 'check' }, R.chromatic, 'Toutes les notes')),
     R.rollbox,
-    h('p', { class: 'drop-note', id: 'rollhint', text: 'Clic : choisir une note. Glisser : la déplacer, ou tirer son bord droit pour l\u2019allonger. Double-clic, clic droit ou Suppr : l\u2019effacer.' }),
+    h('p', { class: 'drop-note', id: 'rollhint', text: Zik.touch() ? 'Touchez une note pour la choisir. Glissez-la pour la déplacer, ou tirez son bord droit pour l\u2019allonger. Touchez-la deux fois pour l\u2019effacer.' : 'Clic : choisir une note. Glisser : la déplacer, ou tirer son bord droit pour l\u2019allonger. Double-clic, clic droit ou Suppr : l\u2019effacer.' }),
     h('div', { class: 'velo' }, h('span', { text: 'Force' }), R.velo),
     R.insp,
     h('div', { class: 'row' }, R.kbdBtn, R.recBtn, h('span', { class: 'lbl', text: 'Calage' }), R.quant, h('span', { class: 'grow' }),
@@ -1540,7 +1540,7 @@ function renderInspector() {
   const ev = ui.sel && trackArr()[ui.sel.step];
   if (!ev) {
     ui.sel = null;
-    R.insp.append(h('span', { class: 'lbl', text: ui.track === 'chords' ? 'Cliquez pour poser un accord. Cliquez une colonne occupée pour y ajouter une note.' : 'Cliquez pour poser une note, tirez vers la droite pour l\u2019allonger.' }));
+    R.insp.append(h('span', { class: 'lbl', text: (ui.track === 'chords' ? 'Cliquez pour poser un accord. Cliquez une colonne occupée pour y ajouter une note.' : 'Cliquez pour poser une note, tirez vers la droite pour l\u2019allonger.').replace(/Cliquez/g, Zik.touch() ? 'Touchez' : 'Cliquez') }));
     return;
   }
   const sel = ui.sel;
@@ -2088,7 +2088,7 @@ function buildPerf() {
   const center = () => { R.dj.value = 0; set('Filtre DJ au centre', 0); };
   R.dj.addEventListener('dblclick', center);
   return h('section', { class: 'panel', 'aria-label': 'Jeu en direct' }, h('h2', { text: 'En direct' }),
-    h('div', { class: 'djl' }, h('span', { text: 'Passe-bas' }), h('span', { text: 'Filtre DJ (double-clic : centre)' }), h('span', { text: 'Passe-haut' })), R.dj,
+    h('div', { class: 'djl' }, h('span', { text: 'Passe-bas' }), h('span', { text: Zik.touch() ? 'Filtre DJ' : 'Filtre DJ (double-clic : centre)' }), h('span', { text: 'Passe-haut' })), R.dj,
     h('div', { class: 'row' }, btn('Recentrer', { onclick: center }), h('span', { class: 'grow' }),
       holdButton('Roll 1/8', () => engine.setRoll(2), () => engine.setRoll(null)),
       holdButton('Roll 1/16', () => engine.setRoll(4), () => engine.setRoll(null)),
@@ -2581,7 +2581,7 @@ function buildSons(root) {
     oninput: () => { soundQuery = search.value.trim(); renderSons(true); } });
   const file = h('input', { type: 'file', id: 'soundfiles', multiple: true, accept: 'audio/*', hidden: true, onchange: () => { importSounds(Array.from(file.files)); file.value = ''; } });
   const pack = h('input', { type: 'file', accept: '.zikpack', hidden: true, onchange: () => { importSounds(Array.from(pack.files)); pack.value = ''; } });
-  const zone = h('div', { class: 'dropzone' }, h('p', { text: 'Déposez ici vos fichiers audio, un dossier, un .zip ou une SoundFont .sf2 (30 Mo au plus par son).' }),
+  const zone = h('div', { class: 'dropzone' }, h('p', { text: Zik.touch() ? 'Ajoutez vos fichiers audio, un .zip ou une SoundFont .sf2 (30 Mo au plus par son).' : 'Déposez ici vos fichiers audio, un dossier, un .zip ou une SoundFont .sf2 (30 Mo au plus par son).' }),
     btn('Choisir des fichiers', { class: 'btn on', onclick: () => file.click() }), file);
   zone.addEventListener('dragover', e => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); zone.classList.add('drop'); } });
   zone.addEventListener('dragleave', e => { if (!zone.contains(e.relatedTarget)) zone.classList.remove('drop'); });
@@ -2899,10 +2899,10 @@ const firstSteps = () => [
   h('p', null, h('strong', { text: 'Créer' }), ' (barre Motif, à côté du style) : réécrit le motif affiché (parties non bloquées), sans toucher au tempo, à la tonalité, aux sons ni au morceau ; sur un projet neuf ou vide, installe le style en entier. ', h('strong', { text: 'Nouveau morceau dans ce style' }), ' (▾) : remplace tout, après avoir rangé votre travail dans les projets.'),
   h('p', null, h('strong', { text: 'Bloquer' }), ' et ', h('strong', { text: 'Relancer' }), ' : au-dessus de la batterie pour le kick et les autres percussions, dans les notes pour la basse, les accords et la mélodie. ', h('strong', { text: 'Kit' }), ' : au-dessus de la batterie.'),
   h('p', null, h('strong', { text: 'Longueur' }), ' : la durée du motif. ', h('strong', { text: 'Voir' }), ' : les mesures affichées dans la grille. ', h('strong', { text: 'Écouter' }), ', en haut : le motif affiché ou le morceau entier.'),
-  h('p', null, 'Un clic sur le ', h('strong', { text: 'nom du morceau' }), ' : nouveau, ouvrir, enregistrer sous, renommer. Votre travail est gardé automatiquement dans ce navigateur.'),
+  h('p', null, Zik.touch() ? 'En touchant le ' : 'Un clic sur le ', h('strong', { text: 'nom du morceau' }), Zik.phone && Zik.phone() ? ' (dans le menu) : nouveau,' : ' : nouveau, ouvrir, enregistrer sous, renommer. Votre travail est gardé automatiquement dans ce navigateur.'),
   h('p', null, h('strong', { text: 'Exporter' }), Zik.phone && Zik.phone() ? ' : dans le menu. WAV, MP3, MIDI, projet, pistes séparées ou lien.' : ' : en haut. WAV, MP3, MIDI, projet, pistes séparées ou lien.'),
   h('p', null, h('strong', { text: 'Partager' }), ' : un lien qui contient le morceau ; son contenu ne passe pas par le serveur.'),
-  !(Zik.phone && Zik.phone()) && h('p', null, h('strong', { text: 'Groovebox' }), ' : cliquez son onglet, à gauche, pour n\u2019afficher que le rythme, la mélodie, l\u2019arrangement ou le mixage. Dans la frise, un double-clic sur un bloc ouvre son motif dans Rythme.')
+  !(Zik.phone && Zik.phone()) && h('p', null, h('strong', { text: 'Groovebox' }), ' : ' + (Zik.touch() ? 'touchez' : 'cliquez') + ' son onglet, à gauche, pour n\u2019afficher que le rythme, la mélodie, l\u2019arrangement ou le mixage. Dans la frise, ' + (Zik.touch() ? 'toucher deux fois' : 'un double-clic sur') + ' un bloc ouvre son motif dans Rythme.')
 ];
 const SHORTCUTS = [
   ['Partout', [

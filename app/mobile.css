@@ -45,7 +45,9 @@ html.phone .tabs{position:fixed;left:0;right:0;bottom:0;z-index:30;display:flex;
 html.phone #tablist{position:static;flex-direction:row;flex:1;min-width:0}
 html.phone .tab{flex:1 1 0;min-width:0;min-height:0;height:55px;padding:0;font-size:11px;border-bottom:0;border-right:1px solid var(--line)}
 html.phone .play-m{display:inline-flex;width:64px;min-width:64px;height:55px;border-width:0;border-radius:0}
-html.phone .toast{bottom:calc(64px + env(safe-area-inset-bottom))}
+/* les bulles sortent sous la barre du haut : en bas elles cachaient les boutons, et le doigt les traverse */
+html.phone .toast{top:calc(var(--toph,57px) + 6px);bottom:auto;pointer-events:none}
+html.phone .top>.co-topapply{padding:0 8px}
 html.phone .banner{position:static}
 
 /* Groovebox : sous-navigation et parties */

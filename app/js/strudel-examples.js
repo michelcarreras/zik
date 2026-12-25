@@ -6,7 +6,7 @@ const Zik = root.Zik = root.Zik || {};
 
 Zik.strudelExamples = [
   { id: 'premiers-pas', name: 'Premiers pas', code: `// bd grosse caisse, sd caisse claire, hh charleston
-// Changez une lettre puis Ctrl+Entrée (Cmd+Entrée sur Mac)
+// Changez une lettre puis « Appliquer »
 setcpm(110/4)
 
 $: s("bd sd bd sd")

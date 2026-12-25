@@ -108,11 +108,11 @@ function mount(root, app) {
     if (busy) { text = 'Préparation du son…'; kind = 'wait'; }
     else if (errors.length) { text = s.active ? 'Erreur : la dernière version valide continue de jouer.' : 'Erreur dans le code.'; kind = 'err'; }
     else if (runtime) { text = runtime; kind = 'err'; }
-    else if (!s.active) text = applied === null ? `${MOD}+Entrée ou « Appliquer » pour écouter.` : 'Strudel est arrêté.';
+    else if (!s.active) text = applied === null ? (Zik.touch() ? 'Touchez « Appliquer » pour écouter.' : `${MOD}+Entrée ou « Appliquer » pour écouter.`) : 'Strudel est arrêté.';
     else if (s.pending && playing) { text = 'Appliqué à la prochaine mesure…'; kind = 'wait'; }
     else if (!playing) { text = 'Strudel est prêt : appuyez sur Lecture.'; kind = 'ok'; }
     else if (ta.value === applied) { text = 'Strudel joue ce texte.'; kind = 'ok'; }
-    else text = `Texte modifié, pas encore appliqué : ${MOD}+Entrée.`;
+    else text = `Texte modifié, pas encore appliqué : ${Zik.touch() ? 'touchez « Appliquer »' : MOD + '+Entrée'}.`;
     statusBox.textContent = text;
     statusBox.className = 'co-status co-' + kind;
     errorList.replaceChildren(...errors.map((e) => el('li', null, el('button', { type: 'button', class: 'co-errbtn', onclick: () => jump(e) },
@@ -245,7 +245,7 @@ function mount(root, app) {
       ta.blur();
       ta.setSelectionRange(0, 0);
       scroller.scrollLeft = 0;
-      app.toast(`« ${ex.name} » chargé. ${MOD}+Entrée pour l’écouter ; ${MOD}+Z dans le texte revient en arrière.`);
+      app.toast(Zik.touch() ? `« ${ex.name} » chargé. Touchez « Appliquer » pour l’écouter.` : `« ${ex.name} » chargé. ${MOD}+Entrée pour l’écouter ; ${MOD}+Z dans le texte revient en arrière.`);
     }
   }, el('option', { value: '', text: 'Exemples…' }), ...Zik.strudelExamples.map((x) => el('option', { value: x.id, text: x.name })));
   const setSolo = (on) => {
@@ -291,7 +291,8 @@ function mount(root, app) {
       el('div', { class: 'co-main' },
         el('div', { class: 'panel co-editor' }, beat, el('div', { class: 'co-code' }, gutter, scroller)),
         keys, statusBox, errorList,
-        el('p', { class: 'lbl co-tip', id: 'st-tip', text: `Un tour Strudel dure une mesure au tempo du projet. ${MOD}+Entrée applique à la mesure suivante. Tab décale ; Échap puis Tab quitte le texte.` })),
+        el('p', { class: 'lbl co-tip', id: 'st-tip', text: 'Un tour Strudel dure une mesure au tempo du projet. ' + (Zik.touch() ? '« Appliquer » change le son à la mesure suivante.'
+          : `${MOD}+Entrée applique à la mesure suivante. Tab décale ; Échap puis Tab quitte le texte.`) })),
       help));
   setSolo(!!prefs.solo);
 

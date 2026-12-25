@@ -8,7 +8,7 @@
   var TRACKS = [['bass', 'Basse'], ['chords', 'Accords'], ['lead', 'Mélodie']];
   var FAMILIES = ['Jeu', 'Sources', 'Traitement', 'Modulation', 'Effets', 'Sortie'];
   var KINDS = { audio: 'son', pitch: 'hauteur', gate: 'gate (déclencheur)', mod: 'modulation' };
-  var HELP = 'Tirez un câble d’une sortie vers une entrée. Cliquez sur un câble pour le retirer.';
+  var HELP = 'Tirez un câble d’une sortie vers une entrée. ' + (window.Zik.touch() ? 'Touchez' : 'Cliquez sur') + ' un câble pour le retirer.';
   var COARSE = window.matchMedia('(pointer: coarse)');
   var PHONE = window.matchMedia('(max-width: 759px)');
   var VIEWS = [['facade', 'Façade'], ['courbes', 'Courbes'], ['chaine', 'Chaîne'], ['carre', 'Carré'], ['cables', 'Câbles']];

@@ -196,7 +196,7 @@
     else if (n) { text = (n > 1 ? n + ' erreurs' : '1 erreur') + ' : la dernière version valide continue de jouer.'; kind = 'err'; }
     else if (matches()) {
       text = 'Ce texte correspond au motif ' + letter + '.'; kind = 'ok';
-    } else text = `Pas encore appliqué au motif ${letter} : ${MOD}+Entrée.`;
+    } else text = `Pas encore appliqué au motif ${letter} : ${Zik.touch() ? 'touchez « Appliquer »' : MOD + '+Entrée'}.`;
     statusBox.textContent = text;
     statusBox.className = 'co-status co-' + (kind || 'new');
     errorList.replaceChildren(...result.errors.slice(0, 6).map(e => el('li', null,
@@ -226,6 +226,7 @@
     paint();
     inSync = matches();
     showStatus();
+    if (topApply) topApply.classList.toggle('accent', !inSync);
     Zik.codeAide.render();
   }
 
@@ -329,6 +330,16 @@
     if (!insert(text, 0, ta.value.length)) ta.blur();
     ta.setSelectionRange(0, 0);
     scroller.scrollLeft = 0;
+  }
+
+  // un autre texte à la place du nôtre ; au doigt, « Annuler » doit pouvoir le rendre
+  function load(text) {
+    if (!Zik.touch()) { replaceAll(text); store(); update(); return; }
+    store();
+    const before = ta.value;
+    auto = false; ta.value = text; scroller.scrollLeft = 0;
+    result = compile();
+    aideCommit(before, false);
   }
 
   function fromHelp(text, kind) {
@@ -540,6 +551,24 @@
     keys.style.bottom = (hidden > 80 ? hidden : 56) + 'px';
   }
 
+  /* Sur téléphone, « Appliquer » passe dans la barre du haut dès que celui de l'onglet n'est plus visible. */
+  let topApply = null, watcher = null;
+  const applyHere = () => (lang === 'zik' ? zikView : strudelView).querySelector('.co-apply');
+  function watchApply() {
+    if (watcher) watcher.disconnect();
+    watcher = null;
+    if (topApply) topApply.remove();
+    const target = tabShown && Zik.phone() && applyHere(), menu = document.getElementById('menubtn');
+    if (!target || !menu || !window.IntersectionObserver) return;
+    if (!topApply) topApply = el('button', { type: 'button', class: 'btn co-topapply', onpointerdown: e => e.preventDefault(), onclick: () => applyHere().click() }, 'Appliquer');
+    watcher = new IntersectionObserver(list => {
+      const seen = list[list.length - 1].isIntersecting;
+      if (seen) topApply.remove();
+      else { topApply.classList.toggle('accent', lang !== 'zik' || !inSync); menu.before(topApply); }
+    }, { rootMargin: `-${document.getElementById('top').offsetHeight}px 0px -56px 0px` });
+    watcher.observe(target);
+  }
+
   /* ---------- construction ---------- */
   function mount(root, theApp) {
     app = theApp;
@@ -548,9 +577,8 @@
       type: 'button', class: 'btn', onclick: () => {
         const text = C().fromProject(app.history.get(), currentSlot());
         confirmed.add(currentSlot());
-        replaceAll(text);
-        store(); update();
-        app.toast(`Motif ${LETTERS[currentSlot()]} écrit en code. ${MOD}+Z dans le texte revient à la version d’avant.`);
+        load(text);
+        app.toast(`Motif ${LETTERS[currentSlot()]} écrit en code. ${Zik.touch() ? '« Annuler »' : MOD + '+Z dans le texte'} revient à la version d’avant.`);
       }
     }, 'Écrire la groovebox en code');
     const menu = el('select', {
@@ -558,9 +586,8 @@
         const ex = C().EXAMPLES.find(x => x.id === menu.value);
         menu.value = '';
         if (!ex) return;
-        replaceAll(ex.code);
-        store(); update();
-        app.toast(`« ${ex.name} » : ${ex.desc} ${MOD}+Entrée pour l’écouter.`);
+        load(ex.code);
+        app.toast(Zik.touch() ? `« ${ex.name} » chargé. Touchez « Appliquer » pour l’écouter.` : `« ${ex.name} » : ${ex.desc} ${MOD}+Entrée pour l’écouter.`);
       }
     }, el('option', { value: '', text: 'Exemples…' }), ...C().EXAMPLES.map(x => el('option', { value: x.id, text: x.name })));
     autoBox = el('input', { type: 'checkbox', onchange: async () => {
@@ -618,7 +645,8 @@
           el('div', { class: 'panel co-editor' }, beat,
             el('div', { class: 'co-code' }, gutter, scroller), pop),
           keys, statusBox, errorList, aideBox,
-          el('p', { class: 'lbl co-tip', id: 'co-tip', text: `${MOD}+Entrée applique à la prochaine mesure. ${MOD}+Espace propose des mots. Tab décale ; Échap puis Tab quitte le texte.` })),
+          el('p', { class: 'lbl co-tip', id: 'co-tip', text: Zik.touch() ? '« Appliquer » change le son à la mesure suivante. Des mots sont proposés pendant la frappe.'
+            : `${MOD}+Entrée applique à la prochaine mesure. ${MOD}+Espace propose des mots. Tab décale ; Échap puis Tab quitte le texte.` })),
         help));
 
     app.history.on((p, info) => {
@@ -640,6 +668,8 @@
       window.visualViewport.addEventListener('scroll', placeKeys);
     }
     window.addEventListener('pagehide', store);
+    matchMedia('(pointer:coarse)').addEventListener('change', watchApply);
+    window.addEventListener('resize', () => { if (tabShown) watchApply(); });
   }
 
   function show() {
@@ -658,6 +688,7 @@
     if (!tabShown) return;
     if (lang === 'zik') showZik();
     else { if (!strudel) strudel = Zik.strudelUI.mount(strudelView, app); strudel.show(); }
+    watchApply();
   }
 
   function showZik() {
@@ -677,6 +708,7 @@
     tabShown = false;
     if (strudel) strudel.hide();
     hideZik();
+    watchApply();
   }
 
   function hideZik() {

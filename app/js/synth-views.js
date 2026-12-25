@@ -6,7 +6,7 @@
   var W = 320, H = 150, PAD = 8;
 
   var HELP = {
-    facade: 'Tous les réglages sur un panneau, dans le sens du son. Les courbes se tirent à la souris.',
+    facade: 'Tous les réglages sur un panneau, dans le sens du son. Les courbes se tirent au ' + (window.Zik.touch() ? 'doigt' : 'pointeur') + '.',
     courbes: 'Tirez les points : le filtre change la couleur du son, l’enveloppe sa forme dans le temps.',
     chaine: 'Le son va de gauche à droite. Glissez un effet par son titre pour le déplacer, tirez le fond pour défiler.',
     carre: 'Un son dans chaque coin. Déplacez le point pour les mélanger, en tenant une note.'

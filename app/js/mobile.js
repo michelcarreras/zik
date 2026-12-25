@@ -5,6 +5,9 @@
   /* écran tactile et étroit (ou bas, téléphone couché) : une fenêtre d'ordinateur réduite garde sa mise en page */
   const mq = window.matchMedia('(pointer:coarse) and (max-width:759px), (pointer:coarse) and (max-height:500px)');
   Zik.phone = () => mq.matches;
+  /* au doigt (téléphone ou tablette) : les textes ne parlent ni de clavier ni de souris */
+  const coarse = window.matchMedia('(pointer:coarse)');
+  Zik.touch = () => coarse.matches;
 
   const $ = s => document.querySelector(s);
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };

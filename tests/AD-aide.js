@@ -155,6 +155,47 @@ const server = http.createServer((req, res) => {
   await phone.screenshot({ path: SHOTS + '/aide-tel-accords.png', fullPage: true });
   assert(await phone.evaluate(() => document.documentElement.scrollWidth <= 360), 'pas de défilement de côté');
 
+  /* sur téléphone : ni clavier ni souris dans les textes affichés, et « Appliquer » reste sous la main */
+  const words = /Ctrl|Cmd|Suppr\b|Échap|clic\b|cliquez|molette|souris/i;
+  const seen = async where => {
+    const found = await phone.evaluate(src => document.body.innerText.split('\n').filter(l => new RegExp(src, 'i').test(l) && l.trim() !== 'Clic'), words.source);
+    assert.deepStrictEqual(found, [], where);
+  };
+  await phone.locator('.co-ta').fill('kick x...x...x...x...\n');
+  await phone.locator('.co-ta').blur();
+  await phone.evaluate(() => scrollTo(0, 0));
+  if (await phone.locator('#introclose').isVisible()) await phone.locator('#introclose').tap();
+  await phone.evaluate(() => scrollTo(0, 0));
+  await phone.locator('.co-topapply').waitFor({ state: 'detached', timeout: 5000 });   // en haut de page, un seul Appliquer
+  await phone.locator('.co-aide').evaluate(n => n.scrollIntoView({ block: 'end' }));
+  const top = phone.locator('.top > .co-topapply');
+  await top.waitFor();
+  assert(await phone.evaluate(() => document.querySelector('#top').getBoundingClientRect().height < 70), 'sur une seule ligne');
+  await phone.screenshot({ path: SHOTS + '/aide-tel-appliquer.png' });
+  await seen('code');
+  await top.tap();
+  if (await phone.locator('dialog .btn.accent').isVisible()) await phone.locator('dialog .btn.accent').tap();
+  await phone.waitForFunction(() => { Zik.state.flush(); return Zik.state.load().patterns[0].drums.snare.every(v => !v); });
+  const mine = await phone.locator('.co-ta').inputValue();
+  await phone.selectOption('select[aria-label="Charger un exemple"]', 'techno');
+  const toast = await phone.locator('#toast').boundingBox();
+  assert(toast.y < 200, 'la bulle sort en haut');
+  await seen('exemple');
+  await phone.locator('#undo').tap();
+  assert.strictEqual(await phone.locator('.co-ta').inputValue(), mine, '« Annuler » rend le texte d’avant l’exemple');
+  await phone.locator('[data-lang="strudel"]').tap();
+  await seen('strudel');
+  for (const tab of ['groovebox', 'partition', 'sons', 'decoupe', 'synthe']) {
+    const id = await phone.evaluate(t => { const b = [...document.querySelectorAll('#tablist .tab')]; return b.map(x => x.id); }, tab);
+    const want = 'tabbtn-' + tab;
+    assert(id.includes(want), want);
+    await phone.click('#' + want);
+    await phone.waitForTimeout(400);
+    await seen(want);
+    assert.strictEqual(await phone.locator('.co-topapply').count(), 0, 'seulement dans l’onglet Code');
+  }
+  console.log(await phone.evaluate(() => [...document.querySelectorAll('#tablist .tab')].map(x => x.id).join(' ')));
+
   assert.deepStrictEqual(errors, []);
   console.log('navigateur : ok');
   await browser.close();
