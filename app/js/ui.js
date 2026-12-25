@@ -45,7 +45,11 @@ Zik.fold = (panel, id, title, onChange) => {
     if (onChange) onChange(on);
     if (!on) window.dispatchEvent(new Event('resize'));   // les dessins reprennent leurs mesures
   } });
-  b.innerHTML = '<svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M2 8l4-4 4 4"/></svg>';
+  const svg = document.createElementNS(NS, 'svg'), path = document.createElementNS(NS, 'path');
+  for (const [k, v] of [['viewBox', '0 0 12 12'], ['width', '12'], ['height', '12'], ['aria-hidden', 'true']]) svg.setAttribute(k, v);
+  path.setAttribute('d', 'M2 8l4-4 4 4');
+  svg.append(path);
+  b.append(svg);
   const apply = on => {
     panel.classList.toggle('folded', on);
     b.setAttribute('aria-expanded', String(!on));
@@ -555,7 +559,53 @@ const GVIEWS = [['tout', 'Tout'], ['rythme', 'Rythme'], ['melodie', 'Mélodie'],
 if (!GVIEWS.some(v => v[0] === ui.gview)) ui.gview = 'tout';
 /* fermée à l'ouverture, sauf si une vue partielle est mémorisée : on voit alors pourquoi il manque des panneaux */
 let gvOpen = ui.gview !== 'tout';
-const shownIn = view => !!(Zik.phone && Zik.phone()) || ui.gview === 'tout' || ui.gview === view;
+const shownIn = view => !frameOff(view) && (!!(Zik.phone && Zik.phone()) || ui.gview === 'tout' || ui.gview === view);
+
+/* ---------- Ordre et visibilité des cadres ---------- */
+/* Réglages, Apparence. La barre Motif reste en haut. L'ordre de cette liste est celui par défaut : un cadre ajouté
+   plus tard apparaît aussi chez qui a changé l'ordre. Choix gardé dans « zik.cadres » (donnée non fiable). */
+const FRAMES = [['morceau', 'Morceau', 'morceau'], ['batterie', 'Batterie', 'rythme'], ['notes', 'Notes et son', 'melodie'],
+  ['console', 'Console', 'mixage'], ['direct', 'En direct', 'mixage']];
+function layout() {
+  let o = null;
+  try { o = JSON.parse(store.get('zik.cadres') || 'null'); } catch (e) { /* illisible : disposition par défaut */ }
+  const known = list => (Array.isArray(list) ? list : []).filter((id, i, a) => FRAMES.some(f => f[0] === id) && a.indexOf(id) === i);
+  const order = known(o && o.ordre);
+  FRAMES.forEach(([id], i) => {
+    if (!order.includes(id)) order.splice(i ? order.indexOf(FRAMES[i - 1][0]) + 1 : 0, 0, id);
+  });
+  return { order, off: known(o && o.masques) };
+}
+const saveLayout = (order, off) => { store.set('zik.cadres', JSON.stringify({ ordre: order, masques: off })); applyLayout(); };
+/* vrai si tous les cadres de cette vue sont masqués : ses raccourcis ne répondent plus */
+function frameOff(view) {
+  const off = layout().off, mine = FRAMES.filter(f => f[2] === view);
+  return mine.length > 0 && mine.every(f => off.includes(f[0]));
+}
+function applyLayout() {
+  if (!R.frames) return;
+  const { order, off } = layout();
+  const now = Array.from(R.view.children).filter(el => Object.values(R.frames).includes(el));
+  if (order.some((id, i) => R.frames[id] !== now[i])) for (const id of order) R.view.append(R.frames[id]);
+  for (const id of order) R.frames[id].classList.toggle('cadre-off', off.includes(id));
+  R.view.append(R.emptyNote);
+  /* rien de caché ne reste sélectionné ni tenu */
+  if (off.includes('batterie')) { ui.box = null; hovered = null; if (ui.zone === 'drums') ui.zone = null; paintBox(); }
+  if (off.includes('notes')) { ui.sel = null; endHeldNotes(); if (ui.zone === 'melo') ui.zone = null; }
+  paintEmpty();
+}
+/* Une vue dont tous les cadres sont masqués le dit, au lieu de rester vide. */
+function paintEmpty() {
+  if (!R.emptyNote) return;
+  const off = layout().off;
+  R.emptyNote.hidden = !!(Zik.phone && Zik.phone()) || !(ui.gview === 'tout' ? FRAMES.every(f => off.includes(f[0])) : frameOff(ui.gview));
+}
+function resetLayout() {
+  try { localStorage.removeItem('zik.cadres'); } catch (e) { /* stockage fermé */ }
+  applyLayout();
+  unfoldAll();
+  if (R.built) { render(); renderRoll(true); if (shownIn('melodie')) scrollRoll(); }
+}
 const gvBox = h('div', { class: 'gviews', id: 'gviews', role: 'group', 'aria-label': 'Vues de la Groovebox', hidden: true },
   GVIEWS.map(([id, name]) => btn(name, { class: 'gview', 'data-gview': id, onclick: () => setGView(id) })));
 function markGView() {
@@ -574,6 +624,7 @@ function setGView(id) {
   window.scrollTo(0, 0);
   renderGroovebox(); paintBox(); renderRoll(true);
   if (shownIn('melodie')) scrollRoll();
+  paintEmpty();
   window.dispatchEvent(new Event('resize'));   // les dessins reprennent leurs mesures
 }
 
@@ -600,6 +651,7 @@ function menuButton(text, attrs, items) {
 function openRhythm(i) {
   setSlot(i);
   if (Zik.phone && Zik.phone()) return;
+  if (frameOff('rythme')) { toast('La batterie est masquée : Réglages, Apparence.'); return; }
   gvOpen = true; gvBox.hidden = false;
   $('#tabbtn-groovebox').setAttribute('aria-expanded', 'true');
   setGView('rythme');
@@ -714,8 +766,11 @@ function buildGroovebox(root) {
   Zik.fold(sound, 'son', 'Son');
   Zik.fold(mixer, 'console', 'Console');
   Zik.fold(perf, 'direct', 'En direct');
+  R.frames = { morceau: R.arr.el, batterie: grid, notes: melo.parentElement, console: mixer, direct: perf.parentElement };
+  R.emptyNote = h('p', { class: 'drop-note', id: 'cadresvides', hidden: true, text: 'Les cadres de cette vue sont masqués : Réglages, Apparence.' });
   R.built = true;
   markGView();
+  applyLayout();
   setDetails(!!ui.detail);
 }
 
@@ -745,7 +800,7 @@ async function newSong() {
   let kept = null;
   if (!isFresh(P())) {
     if (!await confirmBox('Nouveau morceau en ' + st.name + ' ? Le tempo, la tonalité, les sons, le mixage, les motifs A à D et l\u2019ordre du morceau sont remplacés (les parties bloquées restent). ' +
-      'Votre travail actuel est d\u2019abord enregistré dans Réglages, Projets.', 'Nouveau morceau')) return;
+      'Votre travail actuel est d\u2019abord enregistré dans ce navigateur (nom du morceau, Ouvrir).', 'Nouveau morceau')) return;
     try { kept = keepWork(); }
     catch (e) {
       if (!await confirmBox('Votre travail actuel ne peut pas être conservé. ' + e.message +
@@ -2107,12 +2162,14 @@ function buildPerf() {
   const center = () => { R.dj.value = 0; set('Filtre DJ au centre', 0); };
   R.dj.addEventListener('dblclick', center);
   return h('section', { class: 'panel', 'aria-label': 'Jeu en direct' }, h('h2', { text: 'En direct' }),
-    h('div', { class: 'djl' }, h('span', { text: 'Passe-bas' }), h('span', { text: Zik.touch() ? 'Filtre DJ' : 'Filtre DJ (double-clic : centre)' }), h('span', { text: 'Passe-haut' })), R.dj,
-    h('div', { class: 'row' }, btn('Recentrer', { onclick: center }), h('span', { class: 'grow' }),
-      holdButton('Roll 1/8', () => engine.setRoll(2), () => engine.setRoll(null)),
-      holdButton('Roll 1/16', () => engine.setRoll(4), () => engine.setRoll(null)),
-      holdButton('Réverbe', () => engine.throwFx('rev', true), () => engine.throwFx('rev', false)),
-      holdButton('Délai', () => engine.throwFx('dly', true), () => engine.throwFx('dly', false))),
+    h('div', { class: 'live' },
+      h('div', { class: 'live-dj' },
+        h('div', { class: 'djl' }, h('span', { text: 'Passe-bas' }), h('span', { text: Zik.touch() ? 'Filtre DJ' : 'Filtre DJ (double-clic : centre)' }), h('span', { text: 'Passe-haut' })), R.dj),
+      h('div', { class: 'row' }, btn('Recentrer', { onclick: center }),
+        holdButton('Roll 1/8', () => engine.setRoll(2), () => engine.setRoll(null)),
+        holdButton('Roll 1/16', () => engine.setRoll(4), () => engine.setRoll(null)),
+        holdButton('Réverbe', () => engine.throwFx('rev', true), () => engine.throwFx('rev', false)),
+        holdButton('Délai', () => engine.throwFx('dly', true), () => engine.throwFx('dly', false)))),
     h('p', { class: 'drop-note', text: 'Les quatre boutons agissent tant qu\u2019ils sont maintenus.' }));
 }
 /* Tout l'export dans une fenêtre, ouverte par le bouton « Export » de l'en-tête. */
@@ -2714,6 +2771,7 @@ if (Zik.backup) Zik.backup.setup({
   h, btn, dialog, toast, save, current: () => P(),
   apply(s) {
     applyTheme();
+    if (s['zik.cadres']) applyLayout();
     if (s['zik.qualite'] && Zik.perf) Zik.perf.apply();
     if (s['zik.avance']) setAdvanced(s['zik.avance'] === '1', false);
     try {
@@ -2849,10 +2907,15 @@ async function openSavedProject(id, name) {
 function openDialog() {
   dialog('Ouvrir un morceau', (body, d) => {
     const list = h('ul', { class: 'list', id: 'openlist' });
-    for (const item of S.listSaved()) list.append(h('li', null, h('span', { text: item.name }),
-      h('span', { class: 'lbl', text: item.date ? new Date(item.date).toLocaleDateString('fr-FR') : '' }),
-      btn('Ouvrir', { onclick: async () => { if (await openSavedProject(item.id, item.name)) d.close(); } })));
-    if (!list.children.length) list.append(h('li', { text: 'Aucun morceau enregistré dans ce navigateur.' }));
+    const fill = () => {
+      list.textContent = '';
+      for (const item of S.listSaved()) list.append(h('li', null, h('span', { text: item.name }),
+        h('span', { class: 'lbl', text: item.date ? new Date(item.date).toLocaleDateString('fr-FR') : '' }),
+        btn('Ouvrir', { onclick: async () => { if (await openSavedProject(item.id, item.name)) d.close(); } }),
+        btn('Supprimer', { 'aria-label': 'Supprimer : ' + item.name, onclick: async () => { if (!await confirmBox('Supprimer le projet « ' + item.name + ' » ?', 'Supprimer')) return; S.removeSaved(item.id); fill(); } })));
+      if (!list.children.length) list.append(h('li', { text: 'Aucun morceau enregistré dans ce navigateur.' }));
+    };
+    fill();
     const read = async (file, handle) => { if (await openFile(file, handle) && d.open) d.close(); };
     const input = h('input', { type: 'file', id: 'openfile', accept: '.zik,.json,application/json', hidden: true, onchange: () => {
       const f = input.files[0]; input.value = ''; if (f) read(f);
@@ -2942,6 +3005,56 @@ function creditSections() {
   ];
 }
 function creditsPanel() { dialog('Crédits', body => body.append(...creditSections())); }
+/* La liste « Ordre des cadres » : glisser à la souris, ou Monter et Descendre (clavier, doigt). */
+function framesEditor() {
+  const list = h('ul', { class: 'list', id: 'cadres' });
+  const ids = () => Array.from(list.children, li => li.dataset.cadre);
+  const changed = (order, off) => { saveLayout(order, off); if (R.built) { render(); renderRoll(true); if (shownIn('melodie')) scrollRoll(); } };
+  const move = (id, d) => {
+    const { order, off } = layout(), i = order.indexOf(id);
+    order.splice(i, 1); order.splice(i + d, 0, id);
+    changed(order, off); fill();
+    const b = list.querySelector('[data-cadre="' + id + '"] [data-move="' + d + '"]');
+    (b.disabled ? list.querySelector('[data-cadre="' + id + '"] [data-move="' + -d + '"]') : b).focus();
+  };
+  const drag = (li, e) => {
+    if (e.pointerType === 'touch' || e.button !== 0 || e.target.closest('button,input')) return;
+    e.preventDefault();
+    const over = ev => {
+      const next = Array.from(list.children).find(x => { if (x === li) return false; const r = x.getBoundingClientRect(); return ev.clientY < r.top + r.height / 2; });
+      if (next !== li.nextElementSibling) list.insertBefore(li, next || null);
+    };
+    const end = () => {
+      window.removeEventListener('pointermove', over); window.removeEventListener('pointerup', end); window.removeEventListener('pointercancel', end);
+      li.classList.remove('drag');
+      changed(ids(), layout().off); fill();
+    };
+    li.classList.add('drag');
+    window.addEventListener('pointermove', over); window.addEventListener('pointerup', end); window.addEventListener('pointercancel', end);
+  };
+  const fill = () => {
+    const { order, off } = layout();
+    list.textContent = '';
+    order.forEach((id, i) => {
+      const name = FRAMES.find(f => f[0] === id)[1];
+      const box = h('input', { type: 'checkbox', checked: !off.includes(id), 'aria-label': 'Afficher : ' + name, onchange: () => {
+        const now = layout();
+        changed(now.order, box.checked ? now.off.filter(x => x !== id) : now.off.concat(id));
+      } });
+      const li = h('li', { 'data-cadre': id }, h('label', { class: 'check' }, box), h('span', { class: 'cadre-name', text: name }),
+        btn('Monter', { 'data-move': '-1', 'aria-label': 'Monter : ' + name, disabled: i === 0, onclick: () => move(id, -1) }),
+        btn('Descendre', { 'data-move': '1', 'aria-label': 'Descendre : ' + name, disabled: i === order.length - 1, onclick: () => move(id, 1) }));
+      li.addEventListener('pointerdown', e => drag(li, e));
+      list.append(li);
+    });
+  };
+  fill();
+  return h('section', { id: 'layout' }, h('h3', { text: 'Ordre des cadres' }),
+    h('p', { class: 'lbl', text: 'Ceux de la Groovebox. La barre Motif reste en haut. Décochez un cadre pour le masquer.' }), list,
+    h('div', { class: 'row' }, btn('Remettre par défaut', { id: 'defaultlayout', title: 'Ordre et cadres de départ, panneaux réduits rouverts',
+      onclick: () => { resetLayout(); fill(); toast('Disposition par défaut rétablie.'); } })));
+}
+const SETTABS = [['sauvegarde', 'Sauvegarde'], ['son', 'Son et MIDI'], ['apparence', 'Apparence'], ['apropos', 'À propos']];
 function settingsPanel() {
   dialog('Réglages', (body, d) => {
     const theme = h('select', { class: 'select', id: 'theme', onchange: () => { store.set('zik.theme', theme.value); applyTheme(); } },
@@ -2957,41 +3070,52 @@ function settingsPanel() {
     const ctx = engine && (engine.ctx || engine.context);
     const latency = ctx && audioReady ? 'Latence annoncée par le navigateur : ' + Math.round(((ctx.baseLatency || 0) + (ctx.outputLatency || 0)) * 1000) + ' ms, à ' + (ctx.sampleRate / 1000) + ' kHz.'
       : 'La latence s\u2019affiche après le premier son. Un casque Bluetooth ajoute souvent un retard sensible.';
-    const list = h('ul', { class: 'list', id: 'projects' });
-    const pname = h('input', { class: 'field grow', id: 'saveas', value: P().name || '', maxlength: 60, 'aria-label': 'Nom sous lequel enregistrer' });
-    const fill = () => {
-      list.textContent = '';
-      for (const item of S.listSaved()) {
-        list.append(h('li', null, h('span', { text: item.name }),
-          h('span', { class: 'lbl', text: item.date ? new Date(item.date).toLocaleDateString('fr-FR') : '' }),
-          btn('Ouvrir', { onclick: async () => { if (await openSavedProject(item.id, item.name)) d.close(); else fill(); } }),
-          btn('Supprimer', { onclick: async () => { if (!await confirmBox('Supprimer le projet « ' + item.name + ' » ?', 'Supprimer')) return; S.removeSaved(item.id); fill(); } })));
-      }
-      if (!list.children.length) list.append(h('li', { text: 'Aucun projet enregistré.' }));
-    };
-    const saveAs = async () => { if (await saveProjectAs(pname.value)) fill(); };
     const bak = h('input', { type: 'file', id: 'restorefile', accept: '.zip,application/zip', hidden: true, onchange: () => {
       const f = bak.files[0]; bak.value = ''; if (!f) return;
       d.close(); Zik.backup.restoreFile(f);
     } });
-    body.append(
-      h('section', null, h('h3', { text: 'Projets dans ce navigateur' }),
-        h('div', { class: 'row' }, btn('Nouveau', { id: 'newproj', onclick: async () => { if (await newProject()) d.close(); } })),
-        h('div', { class: 'row' }, pname, btn('Enregistrer dans le navigateur', { id: 'dosave', onclick: saveAs })), list,
-        h('p', { class: 'lbl', text: 'Pour un fichier sur l\u2019ordinateur : le nom du morceau, en haut.' })),
-      Zik.backup && h('section', { id: 'backup' }, h('h3', { text: 'Sauvegarde complète' }),
-        h('div', { class: 'row' }, btn('Tout sauvegarder', { id: 'backupall', onclick: () => { d.close(); Zik.backup.saveAll(); } }),
-          btn('Tout restaurer', { id: 'restoreall', onclick: () => bak.click() }), bak),
-        h('p', { class: 'lbl', text: 'Un fichier .zip avec vos projets, vos sons, vos kits et vos réglages, pour les retrouver sur un autre ordinateur. Restaurer ajoute sans rien écraser.' })),
-      Zik.midi && Zik.midi.panel(() => d.close()),
-      h('section', { id: 'appearance' }, h('h3', { text: 'Apparence' }), h('div', { class: 'row' }, h('label', { class: 'lbl', for: 'theme', text: 'Clair ou sombre' }), theme),
-        h('span', { class: 'lbl', text: 'Couleurs' }), skins,
-        h('div', { class: 'row' }, btn('Disposition de départ', { id: 'unfoldall', title: 'Rouvre tous les panneaux réduits', onclick: () => { unfoldAll(); toast('Tous les panneaux sont rouverts.'); } }))),
-      Zik.perf && Zik.perf.panel(),
-      h('section', null, h('h3', { text: 'Audio' }), h('p', { text: latency }),
-        h('div', { class: 'row' }, btn('Relancer l\u2019audio', { onclick: () => { d.close(); resetAudio(); } }), btn('Aide et raccourcis', { onclick: () => { d.close(); helpPanel(); } }))),
-      ...creditSections());
-    fill();
+    const pages = {
+      sauvegarde: [
+        Zik.backup && h('section', { id: 'backup' }, h('h3', { text: 'Sauvegarde complète' }),
+          h('div', { class: 'row' }, btn('Tout sauvegarder', { id: 'backupall', onclick: () => { d.close(); Zik.backup.saveAll(); } }),
+            btn('Tout restaurer', { id: 'restoreall', onclick: () => bak.click() }), bak),
+          h('p', { class: 'lbl', text: 'Un fichier .zip avec vos projets, vos sons, vos kits et vos réglages, pour les retrouver sur un autre ordinateur. Restaurer ajoute sans rien écraser.' })),
+        h('section', null, h('h3', { text: 'Morceaux' }),
+          h('p', { class: 'lbl', text: 'Nouveau, ouvrir, supprimer, enregistrer : par le nom du morceau, ' + (Zik.phone && Zik.phone() ? 'dans le menu.' : 'en haut.') }))],
+      son: [
+        h('section', null, h('h3', { text: 'Audio' }), h('p', { text: latency }),
+          h('div', { class: 'row' }, btn('Relancer l\u2019audio', { onclick: () => { d.close(); resetAudio(); } }))),
+        Zik.perf && Zik.perf.panel(),
+        Zik.midi && Zik.midi.panel(() => d.close())],
+      apparence: [
+        h('section', { id: 'appearance' }, h('h3', { text: 'Couleurs' }), h('div', { class: 'row' }, h('label', { class: 'lbl', for: 'theme', text: 'Clair ou sombre' }), theme), skins),
+        framesEditor()],
+      apropos: [
+        h('section', null, h('h3', { text: 'Aide' }), h('div', { class: 'row' }, btn('Aide et raccourcis', { onclick: () => { d.close(); helpPanel(); } }))),
+        ...creditSections()]
+    };
+    const bar = h('div', { class: 'set-tabs', role: 'tablist', 'aria-label': 'Rubriques des réglages' });
+    const show = id => {
+      for (const [k] of SETTABS) {
+        const t = bar.querySelector('#set-tab-' + k);
+        t.setAttribute('aria-selected', String(k === id));
+        t.tabIndex = k === id ? 0 : -1;
+        body.querySelector('#set-' + k).hidden = k !== id;
+      }
+      store.set('zik.reglages', id);
+    };
+    for (const [id, name] of SETTABS) bar.append(btn(name, { class: 'set-tab', role: 'tab', id: 'set-tab-' + id, 'aria-controls': 'set-' + id, onclick: () => show(id) }));
+    bar.addEventListener('keydown', e => {
+      const n = SETTABS.length, i = SETTABS.findIndex(t => 'set-tab-' + t[0] === e.target.id);
+      const to = { ArrowRight: i + 1, ArrowLeft: i - 1 + n, Home: 0, End: n - 1 }[e.key];
+      if (i < 0 || to === undefined) return;
+      e.preventDefault();
+      const id = SETTABS[to % n][0];
+      show(id); bar.querySelector('#set-tab-' + id).focus();
+    });
+    body.append(bar, ...SETTABS.map(([id]) => h('div', { class: 'set-page', role: 'tabpanel', id: 'set-' + id, 'aria-labelledby': 'set-tab-' + id }, pages[id].filter(Boolean))));
+    const last = store.get('zik.reglages');
+    show(SETTABS.some(t => t[0] === last) ? last : 'sauvegarde');
   });
 }
 /* ---------- Aide ---------- */
@@ -3064,7 +3188,7 @@ function conflictBanner() {
   if (!S.conflict) return;
   const run = fn => { try { fn(); } catch (e) { toast((e && e.message) || 'Enregistrement impossible : enregistrez le morceau sur l\u2019ordinateur (Ctrl+S).'); } };
   const bar = h('div', { class: 'banner', id: 'conflict', role: 'alert', hidden: true },
-    h('p', { text: 'Ce morceau a changé dans un autre onglet. Rien n\u2019est écrasé : choisissez la version à garder. L\u2019autre sera rangée dans Réglages, Projets.' }),
+    h('p', { text: 'Ce morceau a changé dans un autre onglet. Rien n\u2019est écrasé : choisissez la version à garder. L\u2019autre sera rangée avec vos morceaux (nom du morceau, Ouvrir).' }),
     btn('Charger l\u2019autre version', { id: 'loadother', onclick: () => run(() => {
       const r = S.conflict.loadOther();
       replaceProject(r.project, 'Charger l\u2019autre version');

@@ -28,6 +28,7 @@
   const bool = x => typeof x === 'boolean';
   const between = (a, b) => x => typeof x === 'number' && x >= a && x <= b;
   const word = x => typeof x === 'string' && /^[a-z0-9_-]{1,24}$/i.test(x);
+  const ids = x => Array.isArray(x) && x.length <= 40 && x.every(word);
   const among = (...list) => raw => (list.includes(raw) ? raw : null);
   const SETTINGS = {
     'zik.theme': among('auto', 'light', 'dark'),
@@ -54,6 +55,8 @@
           variant: word(d.variant) ? d.variant : '', learned: Zik.midi ? Zik.midi.cleanLearned(d.learned) : null })));
     },
     'zik.replie': raw => { try { const a = JSON.parse(raw); return Array.isArray(a) && a.length <= 40 && a.every(word) ? raw : null; } catch (e) { return null; } },
+    'zik.cadres': raw => json(raw, { ordre: ids, masques: ids }),
+    'zik.reglages': among('sauvegarde', 'son', 'apparence', 'apropos'),
     'zik.metro': raw => json(raw, { on: bool, vol: between(0, 1), countIn: bool }),
     'zik.ui': raw => json(raw, { slot: between(0, 15), view: between(1, 4), follow: bool, mode: x => x === 'pattern' || x === 'song', track: x => ['bass', 'chords', 'lead'].includes(x), chromatic: bool, loops: between(1, 64), kbps: between(128, 320), gview: x => ['tout', 'rythme', 'melodie', 'morceau', 'mixage'].includes(x) }),
     'zik.score': raw => json(raw, { view: word, track: word, names: bool, entry: bool, dur: between(0, 64), dot: bool }),
@@ -461,7 +464,7 @@
       ui.dialog(failed.length ? 'Restauration incomplète' : 'Restauration terminée', (body, d) => {
         body.append(ui.h('p', { id: 'restored', text: 'Ajoutés : ' + plural(a.projects, 'projet', 'projets') + ', ' + plural(a.sounds, 'son', 'sons') + ', ' + plural(a.defs, 'kit ou instrument', 'kits et instruments') + '.' }),
           s.projects + s.sounds + s.defs ? ui.h('p', { text: 'Déjà présents, non dupliqués : ' + plural(s.projects, 'projet', 'projets') + ', ' + plural(s.sounds, 'son', 'sons') + ', ' + plural(s.defs, 'kit ou instrument', 'kits et instruments') + '.' }) : '',
-          r.currentName ? ui.h('p', { text: 'Le travail en cours sauvegardé est dans Réglages, Projets, sous « ' + r.currentName + ' ».' }) : '',
+          r.currentName ? ui.h('p', { text: 'Le travail en cours sauvegardé est dans vos morceaux (nom du morceau, Ouvrir), sous « ' + r.currentName + ' ».' }) : '',
           ...items('Non restauré', failed), ...items('Renommé', r.renamed), ...items('À savoir', r.notes),
           ui.h('p', { text: Object.keys(r.settings).length ? 'Réglages remplacés par ceux du fichier. Rechargez la page pour qu’ils soient tous pris en compte.' : 'Aucun réglage modifié.' }),
           ui.h('div', { class: 'row' },

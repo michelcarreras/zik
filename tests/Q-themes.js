@@ -59,7 +59,7 @@ const sweep = () => {
   await page.goto(url); await page.waitForTimeout(600);
   if (await page.locator('#introclose').count()) await page.click('#introclose');
   const shot = name => page.screenshot({ path: path.join(SHOTS, name + '.png') });
-  const settings = async () => { await page.click('#settings'); await page.waitForSelector('#appearance'); };
+  const settings = async () => { await page.click('#settings'); await page.click('#set-tab-apparence'); await page.waitForSelector('#appearance'); };
   const close = () => page.evaluate(() => document.querySelectorAll('dialog').forEach(d => d.close()));
   const choose = async (skin, mode) => {
     await settings();

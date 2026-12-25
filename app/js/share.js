@@ -249,7 +249,7 @@
     u.load(project);
     clearHash();
     notice('Morceau reçu par lien', '« ' + project.name + ' » est ouvert.',
-      kept ? 'Votre travail précédent est conservé sous « ' + kept + ' » (Réglages, Projets).'
+      kept ? 'Votre travail précédent est conservé sous « ' + kept + ' » (nom du morceau, Ouvrir).'
         : lost ? 'Votre travail précédent n’a pas pu être enregistré : le bouton Annuler le rétablit.' : null,
       said.length ? 'Sons absents de cet ordinateur. ' + said.join(' ') : null,
       project.strudel.trim() ? 'Ce morceau contient du code Strudel. Il n’a pas été lancé : aucun code reçu ne s’exécute sans vous. Tant qu’il n’est pas appliqué (mode Avancé, onglet Code, Strudel, « Appliquer »), le son peut différer de celui entendu par la personne qui l’envoie.' : null);

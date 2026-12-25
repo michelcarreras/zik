@@ -47,7 +47,7 @@ function hooks() {
   const project = () => page.evaluate(() => Zik.app.history.get());
   const stored = k => page.evaluate(k => JSON.parse(localStorage.getItem(k)), k);
   const row = name => page.locator('#midiinputs li').filter({ has: page.getByText(name, { exact: true }) }).locator('select').first();
-  const settings = async () => { await page.click('#settings'); if (await page.locator('#midiallow').count()) await page.click('#midiallow'); await page.waitForSelector('#midiinputs li'); };
+  const settings = async () => { await page.click('#settings'); await page.click('#set-tab-son'); if (await page.locator('#midiallow').count()) await page.click('#midiallow'); await page.waitForSelector('#midiinputs li'); };
   const close = () => page.click('dialog .dlg-head .btn');
   const start = async () => {
     await page.goto(url); await page.waitForSelector('.cell[data-v]');
@@ -274,7 +274,7 @@ function hooks() {
   const p2 = await mute.newPage();
   p2.on('pageerror', e => errors.push(e.message));
   await p2.goto(url); await p2.waitForSelector('.cell[data-v]'); await p2.keyboard.press('Escape');
-  await p2.click('#settings'); await p2.click('#midiallow');
+  await p2.click('#settings'); await p2.click('#set-tab-son'); await p2.click('#midiallow');
   await p2.locator('#midistatus', { hasText: 'barre d\u2019adresse, à gauche ou à droite' }).waitFor({ timeout: 10000 });
   ok(await p2.locator('#midiallow').textContent() === 'Réessayer', 'sans réponse : conseil et « Réessayer »');
   await p2.click('#midiallow');

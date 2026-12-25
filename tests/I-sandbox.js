@@ -104,9 +104,10 @@ async function scenario(browser, hostUrl, { same, downloads }) {
   });
   await step('projet et réglages', async () => {
     if (await frame.locator('#expdlg').count()) await frame.click('#expdlg .dlg-head .btn');
-    await frame.click('#settings');
-    await frame.fill('#pname', 'essai');
-    await frame.click('dialog[open] #dosave');
+    await frame.click('#pmore');
+    await frame.click('#nm-save');
+    await frame.fill('#saveasname', 'essai');
+    await frame.click('#saveasok');
     await page.waitForTimeout(300);
     await page.keyboard.press('Escape');
     await frame.evaluate(() => { try { Zik.state.saveAs('a', Zik.state.create()); } catch (e) { if (!/Enregistrement impossible/.test(e.message)) throw e; } Zik.state.listSaved(); Zik.state.load(); });

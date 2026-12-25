@@ -107,22 +107,22 @@ const check = (ok, label, extra) => { console.log((ok ? 'ok    ' : 'ÉCHEC ') + 
   await page.waitForFunction(() => Zik.app.history.get().bpm !== 99);
   check(await P('p.bpm') !== 99 && (await saved()).length === 2, 'Nouveau : travail rangé d’abord', await saved());
   await page.click('#pmore'); await page.click('#nm-open');
-  await page.locator('#openlist li', { hasText: 'avant de changer' }).locator('button').click();
+  await page.locator('#openlist li', { hasText: 'avant de changer' }).locator('button:text-is("Ouvrir")').click();
   check(await P('p.bpm') === 99, 'Ouvrir un projet enregistré');
   check((await saved()).length === 2, 'rien en double quand le travail est déjà rangé', await saved());
 
-  /* mêmes garanties depuis Réglages (Nouveau, Ouvrir) et à l'ouverture d'un fichier */
+  /* mêmes garanties depuis le menu du nom (Nouveau, Ouvrir) et à l'ouverture d'un fichier */
   const change = bpm => page.evaluate(b => Zik.app.history.commit('test', p => { p.bpm = b; }), bpm);
   const count = async () => (await saved()).length;
   await change(101);
   let n = await count();
-  await page.click('#settings'); await page.click('#newproj'); await answer('Nouveau projet');
+  await page.click('#pmore'); await page.click('#nm-new'); await answer('Nouveau projet');
   await page.waitForFunction(() => !document.querySelector('dialog[open]'));
-  check(await count() === n + 1, 'Réglages, Nouveau : travail rangé', await saved());
+  check(await count() === n + 1, 'menu du nom, Nouveau : travail rangé', await saved());
   await change(102); n = await count();
-  await page.click('#settings'); await page.locator('#projects li', { hasText: 'Mon essai' }).first().locator('button:text-is("Ouvrir")').click();
+  await page.click('#pmore'); await page.click('#nm-open'); await page.locator('#openlist li', { hasText: 'Mon essai' }).first().locator('button:text-is("Ouvrir")').click();
   await page.waitForFunction(() => !document.querySelector('dialog[open]'));
-  check(await count() === n + 1, 'Réglages, Ouvrir : travail rangé', await saved());
+  check(await count() === n + 1, 'menu du nom, Ouvrir : travail rangé', await saved());
   check((await saved()).every(x => !x.includes('(avant') || /\d\d:\d\d:\d\d(, \d+)?\)$/.test(x)), 'les noms de rangement gardent l’heure entière', await saved());
   const file = { name: 'x.json', mimeType: 'application/json', buffer: Buffer.from(await page.evaluate(() => Zik.state.serialize(Object.assign(Zik.state.create(), { bpm: 77 })))) };
   await change(103); n = await count();
@@ -139,7 +139,7 @@ const check = (ok, label, extra) => { console.log((ok ? 'ok    ' : 'ÉCHEC ') + 
   check(true, 'ou continuer, en connaissance de cause');
   await page.evaluate(() => { Zik.state.saveAs = window.realSaveAs; });
   await page.click('#pmore'); await page.click('#nm-open');
-  await page.locator('#openlist li', { hasText: 'avant de changer' }).last().locator('button').click();
+  await page.locator('#openlist li', { hasText: 'avant de changer' }).last().locator('button:text-is("Ouvrir")').click();
   await page.waitForFunction(() => !document.querySelector('dialog[open]'));
 
   /* frise : double-clic et Entrée */

@@ -131,10 +131,10 @@ html.avance .simple-only{display:none!important}
 .gview:hover{color:var(--ink);background:var(--panel2)}
 .gview[aria-current]{color:var(--ink);font-weight:700;border-left-color:var(--accent);background:var(--panel2)}
 html.phone .gviews{display:none}
-html:not(.phone) #view-groovebox[data-gv="rythme"]>:not([aria-label="Motifs"],#drums),
-html:not(.phone) #view-groovebox[data-gv="melodie"]>:not([aria-label="Motifs"],.melo-wrap),
-html:not(.phone) #view-groovebox[data-gv="morceau"]>:not([aria-label="Motifs"],.arr),
-html:not(.phone) #view-groovebox[data-gv="mixage"]>:not([aria-label="Motifs"],[aria-label="Console"],.fx-wrap){display:none!important}
+html:not(.phone) #view-groovebox[data-gv="rythme"]>:not([aria-label="Motifs"],#cadresvides,#drums),
+html:not(.phone) #view-groovebox[data-gv="melodie"]>:not([aria-label="Motifs"],#cadresvides,.melo-wrap),
+html:not(.phone) #view-groovebox[data-gv="morceau"]>:not([aria-label="Motifs"],#cadresvides,.arr),
+html:not(.phone) #view-groovebox[data-gv="mixage"]>:not([aria-label="Motifs"],#cadresvides,[aria-label="Console"],.fx-wrap){display:none!important}
 /* « Régler une case » : au doigt seulement */
 html:not(.phone) #stepmode{display:none}
 #importbtn{position:sticky;top:calc(var(--toph,49px) + var(--tabsh,312px) + 8px);margin:8px 4px;min-height:44px;white-space:normal;text-align:center;line-height:1.2;padding:4px}
@@ -320,8 +320,28 @@ html.phone .drum-tools h2,html.phone .drum-tools .sep{display:none}
 .dj::-webkit-slider-thumb{width:26px;height:40px;margin-top:-17px;background:var(--ink)}
 .dj::-moz-range-thumb{width:24px;height:38px;background:var(--ink)}
 .djl{display:flex;justify-content:space-between;font-size:11px;color:var(--ink2)}
+.live{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:flex-end}
+.live-dj{width:100%}
+/* le cadre se limite à son contenu, avec un curseur court */
+@media (min-width:760px){
+  html:not(.phone) .fx-wrap{justify-items:start}
+  html:not(.phone) .fx-wrap>*{max-width:100%}
+  html:not(.phone) .live-dj{width:400px;max-width:100%}
+}
+#view-groovebox>.cadre-off{display:none!important}
 .hold{min-height:44px;min-width:76px;touch-action:none}
 .hold.on{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+
+/* Réglages : onglets et ordre des cadres */
+.set-tabs{display:flex;flex-wrap:wrap;border-bottom:1px solid var(--line)}
+.set-tab{flex:1 1 auto;min-height:36px;padding:4px 8px;border:0;border-bottom:3px solid transparent;background:none;color:var(--ink2);font:600 13px var(--font);cursor:pointer}
+.set-tab[aria-selected="true"]{color:var(--ink);border-bottom-color:var(--accent)}
+.set-page{display:flex;flex-direction:column;gap:12px}
+.set-page[hidden]{display:none}
+#cadres li{user-select:none;-webkit-user-select:none}
+#cadres li>.cadre-name{flex:1 1 90px;cursor:grab;align-self:stretch;display:flex;align-items:center}
+#cadres li.drag{background:var(--panel2)}
+html.phone .set-tab{min-height:44px}
 
 /* Écoute des sons */
 .kit{display:flex;flex-direction:column;gap:6px}

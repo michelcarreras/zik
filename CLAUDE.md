@@ -40,6 +40,8 @@ Studio de musique dans le navigateur, affiché « Zik byMdS » (le dépôt, les 
 - `share.js` : partage d'un morceau par lien (tout après le #, rien sur le serveur ; lien = donnée non fiable). Aucun code Strudel reçu n'est lancé seul. Essai `tests/Z-partage.js`.
 - `mesure.js` + `deploy/stats.php` : statistiques anonymes (totaux par jour : visites, temps passé), sans accord préalable mais avec opposition dans les mentions ; aucune IP gardée ; `zik.mesure` (opposition) reste hors de la sauvegarde complète. Essai `tests/Y-stats.js` ; toute nouvelle donnée collectée doit être dite dans les mentions (`pages.js`) et le README.
 - Panneaux réductibles : `Zik.fold` dans `ui.js` (`zik.replie`, dans la sauvegarde complète).
+- Réglages (`settingsPanel` dans `ui.js`) : quatre onglets (Sauvegarde, Son et MIDI, Apparence, À propos ; `zik.reglages`). Les morceaux se gèrent par le menu du nom seulement (suppression dans « Ouvrir… »). Essai `tests/AJ-reglages.js`.
+- Ordre et masquage des cadres de la Groovebox : liste `FRAMES` dans `ui.js` (`zik.cadres`, validé par `layout()`, dans la sauvegarde complète). Un nouveau cadre doit y entrer (et dans les vues de `style.css`) ; la barre Motif reste en haut.
 - `pages.js` : mentions légales et formulaire de contact (liens en bas à gauche) ; crédits : `creditSections` dans `ui.js`.
 - Mode « Avancé » (interrupteur en haut à droite, `zik.avance`, désactivé par défaut) : ne fait que montrer l'onglet Code et la vue Câbles (classe `avance` sur `<html>`, classes `adv-only` et `simple-only`). Il ne doit jamais changer le son ni les exports.
 - `arrange.js` (+ `app/arrange.css`) : frise du morceau et courbes d'automation ; motifs et courbes (logique) : `Zik.song` dans `state.js`.

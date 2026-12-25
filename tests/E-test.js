@@ -185,8 +185,12 @@ function wavFile() {
   await page.click('#settings');
   check((await page.locator('#credits li').count()) > 3, 'crédits des sons');
   check((await page.textContent('#credits')).includes('CC BY'), 'ligne CC BY');
-  await page.fill('#saveas', 'Essai un'); await page.click('#dosave');
-  check((await page.textContent('#projects')).includes('Essai un'), 'enregistrer sous');
+  await page.click('dialog >> text=Fermer');
+  await page.click('#pmore'); await page.click('#nm-save'); await page.fill('#saveasname', 'Essai un'); await page.click('#saveasok');
+  await page.click('#pmore'); await page.click('#nm-open');
+  check((await page.textContent('#openlist')).includes('Essai un'), 'enregistrer sous');
+  await page.click('dialog >> text=Fermer');
+  await page.click('#settings'); await page.click('#set-tab-apparence');
   await page.selectOption('#theme', 'dark');
   check(await page.evaluate(() => document.documentElement.dataset.theme) === 'dark', 'thème sombre');
   await page.selectOption('#theme', 'auto');
@@ -228,7 +232,7 @@ function wavFile() {
   await page.click('.slot >> nth=0');
   await page.locator('.slice-cell').nth(3).click();
   check(await P('p.patterns[0].slices[3] && p.patterns[0].slices[3].s === 0'), 'placer une tranche');
-  await page.click('#settings'); await page.click('dialog >> text=Relancer l’audio'); await page.waitForTimeout(3000);
+  await page.click('#settings'); await page.click('#set-tab-son'); await page.click('dialog >> text=Relancer l’audio'); await page.waitForTimeout(3000);
   await page.click('#play'); await page.waitForTimeout(800);
   check(await page.evaluate(() => Zik.app.engine.playing && Zik.app.engine.ctx.state === 'running'), 'lecture après relance de l’audio');
   await page.click('#play');

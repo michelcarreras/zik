@@ -331,7 +331,7 @@ const D = (letter, octave) => octave * 7 + 'CDEFGAB'.indexOf(letter);
     await page.click('.melo > .fold-btn'); await page.click('.arr > .fold-btn'); await page.waitForTimeout(200);
     const drawn = await page.evaluate(() => [document.querySelector('.rollbox').scrollTop, document.querySelector('.arr-block') && document.querySelector('.arr-block').offsetWidth]);
     check(drawn[0] === before && drawn[1] > 0, 'notes et frise redessinées à la réouverture', [drawn, before]);
-    await page.click('#settings'); await page.click('#unfoldall'); await page.click('dialog[open] >> text=Fermer');
+    await page.click('#settings'); await page.click('#set-tab-apparence'); await page.click('#defaultlayout'); await page.click('dialog[open] >> text=Fermer');
     check(!await page.locator('.panel.folded').count() && await cell.isVisible(), 'disposition de départ');
     await shot(page, 'panneaux-ouverts');
   });

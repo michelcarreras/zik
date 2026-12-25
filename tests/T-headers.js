@@ -133,8 +133,9 @@ function wavFile() {
   await page.click('#expdlg .dlg-head .btn');
   await step('réglages, thème, clavier MIDI, sauvegarde complète', async () => {
     await page.click('#settings');
-    await page.selectOption('#theme', 'dark');
+    await page.click('#set-tab-apparence'); await page.selectOption('#theme', 'dark');
     const midi = await page.evaluate(() => Zik.midi.connect ? Zik.midi.connect().then(() => true) : navigator.requestMIDIAccess().then(() => true, () => true));
+    await page.click('#set-tab-sauvegarde');
     const zip = await download(() => page.click('#backupall'), '.zip');
     await closeDialogs();
     return midi && zip.slice(0, 2).toString() === 'PK';

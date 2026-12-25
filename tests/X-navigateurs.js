@@ -501,7 +501,7 @@ async function realDrag(js, from, to) {
   await closeDialogs();
 
   await step('thèmes : clair, sombre et toutes les couleurs', async () => {
-    await click('#tabbtn-groovebox'); await click('#settings');
+    await click('#tabbtn-groovebox'); await click('#settings'); await click('#set-tab-apparence');
     const skins = await js(() => [...document.querySelectorAll('.skin')].map(e => e.dataset.skinChoice));
     for (const t of ['dark', 'light']) {
       await js(v => { const s = document.querySelector('#theme'); s.value = v; s.dispatchEvent(new Event('change')); }, t);
@@ -575,9 +575,10 @@ async function realDrag(js, from, to) {
 
   await step('sauvegarde complète, stockage vidé, restauration complète', async () => {
     await click('#tabbtn-groovebox');
-    await click('#settings');
-    await click('#saveas'); await b.key('a', ['Control']); await b.type('Essai X');
-    await click('#dosave'); await sleep(400);
+    await click('#pmore'); await click('#nm-save');
+    await click('#saveasname'); await b.key('a', ['Control']); await b.type('Essai X');
+    await click('#saveasok'); await sleep(400);
+    await click('#settings'); await click('#set-tab-sauvegarde');
     const before = (await library()).sort();
     const data = await download(() => click('#backupall'), '.zip');
     const file = write('sauvegarde.zip', data);
