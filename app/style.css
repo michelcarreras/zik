@@ -269,9 +269,10 @@ html.phone .drum-tools h2,html.phone .drum-tools .sep{display:none}
 .rollbox{overflow:auto;max-height:340px;border:1px solid var(--line);background:var(--cell)}
 .roll{display:grid;grid-template-columns:44px minmax(0,1fr);min-width:100%}
 .keys-col{position:sticky;left:0;z-index:3;background:var(--panel)}
-.keys-col div{height:var(--rh);font-size:10px;line-height:var(--rh);padding-left:4px;border-bottom:1px solid var(--hair);border-right:1px solid var(--line);white-space:nowrap}
-.keys-col div.blk{background:var(--cell-beat)}
-.keys-col div.tonic{font-weight:600;background:var(--ink);color:var(--panel2)}
+.keys-col button{display:block;width:100%;margin:0;min-height:0;border:0;border-radius:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer;padding:0;height:var(--rh);font-size:10px;line-height:var(--rh);padding-left:4px;border-bottom:1px solid var(--hair);border-right:1px solid var(--line);white-space:nowrap}
+.keys-col button:focus-visible{outline-offset:-2px}
+.keys-col button.blk{background:var(--cell-beat)}
+.keys-col button.tonic{font-weight:600;background:var(--ink);color:var(--panel2)}
 .lane{position:relative;cursor:crosshair;touch-action:none}
 .lane .lr{height:var(--rh);border-bottom:1px solid var(--hair)}
 .lane .lr.blk{background:var(--tone)}

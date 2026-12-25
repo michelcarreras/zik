@@ -1488,9 +1488,11 @@ function renderRoll(force) {
   for (const m of rows) {
     const rel = (m - p.root + 1200) % 12;
     const cls = rel === 0 ? 'tonic' : !steps.includes(rel) || /#/.test(NOTES[m % 12]) && ui.chromatic ? 'blk' : '';
-    R.keysCol.append(h('div', { class: cls, text: noteName(m), onpointerdown: () => withAudio(() => engine.preview(ui.track, [m], 0.8, 0.3)) }));
+    R.keysCol.append(keyName(m, cls));
     R.lane.append(h('div', { class: 'lr ' + cls }));
   }
+  /* un seul arrêt de tabulation pour la colonne : les flèches passent d'un nom à l'autre */
+  (R.keysCol.querySelector('[data-note="' + R.keyNote + '"]') || R.keysCol.children[rows.length >> 1]).tabIndex = 0;
   for (let c = 1; c < 16; c++) R.lane.append(h('div', { class: 'vline' + (c % 4 ? '' : ' beat'), style: 'left:' + c / 16 * 100 + '%' }));
   R.lane.append(R.head);
   for (let s = 0; s < 64; s++) {
@@ -1512,6 +1514,21 @@ function renderRoll(force) {
   }
   renderVelo(); renderInspector();
 }
+/* Nom d'une note, à gauche de la grille : un clic (Entrée ou Espace au clavier) la joue.
+   « click » et non « pointerdown » : au doigt, rien ne sonne pendant un défilement. */
+function keyName(m, cls) {
+  return h('button', { type: 'button', class: cls, text: noteName(m), tabindex: -1, 'data-note': m, 'aria-label': 'Écouter ' + noteName(m),
+    onclick: () => hear([m]),
+    /* à la souris, le bouton ne prend pas le focus : Espace continue de lancer la lecture */
+    onmousedown: e => e.preventDefault(),
+    onkeydown: e => {
+      const b = e.currentTarget, to = { ArrowUp: b.previousElementSibling, ArrowDown: b.nextElementSibling }[e.key];
+      if (e.code === 'Space') { e.preventDefault(); e.stopPropagation(); if (!e.repeat) hear([m]); }
+      else if (to) { e.preventDefault(); e.stopPropagation(); b.tabIndex = -1; to.tabIndex = 0; R.keyNote = +to.dataset.note; to.focus(); }
+    } });
+}
+/* Écoute d'une ou plusieurs notes avec le son de la piste affichée. */
+function hear(notes, v = 0.8, dur = 0.3) { const t = ui.track; withAudio(() => engine.preview(t, notes, v, dur)); }
 function renderVelo() {
   const arr = trackArr(), base = ui.bar * 16;
   Array.from(R.velo.children).forEach((col, c) => {
@@ -1563,7 +1580,8 @@ function rollEvents() {
     const r = lane.getBoundingClientRect(), rh = r.height / R.rows_.length;
     return { col: clamp(Math.floor((e.clientX - r.left) / r.width * 16), 0, 15), row: clamp(Math.floor((e.clientY - r.top) / rh), 0, R.rows_.length - 1) };
   };
-  const listen = notes => withAudio(() => engine.preview(ui.track, notes, 0.8, 0.25));
+  /* notes de la grille : muettes pendant la lecture, la boucle les joue déjà (pas de doublon) */
+  const listen = (notes, v) => { if (!playing()) hear(notes, v, 0.25); };
   /* au téléphone, la note n'est posée qu'au lever du doigt, et seulement s'il n'a pas bougé */
   let tap = null;
   lane.addEventListener('pointerdown', e => {
@@ -1584,11 +1602,12 @@ function rollEvents() {
     /* sinon un champ ou une liste garde le clavier, et Suppr n'atteint pas la note */
     if (document.activeElement && /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName)) document.activeElement.blur();
     const at = locate(e), noteEl = e.target.closest('.note'), base = ui.bar * 16, arr = trackArr();
-    if (noteEl && detailOn()) { ui.sel = { step: +noteEl.dataset.s, n: +noteEl.dataset.n }; renderRoll(); stepPanel(ui.track, ui.sel.step); return; }
+    if (noteEl && detailOn()) { ui.sel = { step: +noteEl.dataset.s, n: +noteEl.dataset.n }; listen([ui.sel.n], arr[ui.sel.step].v); renderRoll(); stepPanel(ui.track, ui.sel.step); return; }
     if (noteEl) {
       const s = +noteEl.dataset.s, n = +noteEl.dataset.n, now = performance.now();
       if (last && last.s === s && last.n === n && now - last.t < 450) { removeNote(noteEl); return; }
       last = { s, n, t: now };
+      listen([n], arr[s].v);
       const rect = noteEl.getBoundingClientRect();
       const resize = e.clientX > rect.right - Math.min(10, rect.width / 3);
       ui.sel = { step: s, n };
@@ -1601,7 +1620,7 @@ function rollEvents() {
       const chord = ui.track === 'chords' ? arr.findIndex((ev, s) => ev && s <= step && s + ev.len > step) : -1;
       if (chord >= 0) {
         editTrack('Ajouter une note', a => { a[chord].n = Array.from(new Set([...a[chord].n, midi])).sort((x, y) => x - y); });
-        listen([midi]);
+        listen([midi], arr[chord].v);
         ui.sel = { step: chord, n: midi };
       } else {
         const notes = ui.track === 'chords' ? chordFrom(midi, ui.chordType) : [midi];
@@ -1635,6 +1654,7 @@ function rollEvents() {
       if (range) nn = clamp(nn, Math.min(range[0], g.n), Math.max(range[1], g.n));
       if (R.rows_.indexOf(nn) < 0) nn = g.to.n;
       if (ns === g.to.s && nn === g.to.n) return;
+      if (nn !== g.to.n) listen([nn], g.ev.v);
       g.to.s = ns; g.to.n = nn; g.moved = true;
       const el = lane.querySelector('.note[data-s="' + g.s + '"][data-n="' + g.n + '"]');
       if (el) { el.style.left = (ns - base) / 16 * 100 + '%'; el.style.top = (R.rows_.indexOf(nn) * (lane.clientHeight / R.rows_.length) + 1) + 'px'; }
@@ -1657,7 +1677,6 @@ function rollEvents() {
         else ev.n = c.to.n;
         if (c.to.s !== c.s) { a[c.s] = null; placeEvent(a, c.to.s, ev); }
       });
-      listen([c.to.n]);
     }
     renderRoll(true); paintHead();
   }
@@ -1680,7 +1699,7 @@ function rollEvents() {
     const f = { p: 'p', c: 'c' }[e.key.toLowerCase()];
     if (f && !e.ctrlKey && !e.metaKey && !ui.kbd) { e.preventDefault(); noteDetails(el, f); return; }
     if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); deleteSelected(false); }
-    else if (e.key === 'Enter') { e.preventDefault(); renderRoll(true); }
+    else if (e.key === 'Enter') { e.preventDefault(); listen([ui.sel.n], trackArr()[ui.sel.step].v); renderRoll(true); }
   });
 }
 function veloEvents() {

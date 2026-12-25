@@ -66,9 +66,11 @@
   const edit = (label, i, fn) => commit(label, p => fn(p.patterns[i][opt.track], p.patterns[i].bars * 16, p));
   const event = (midi, len, old) => Object.assign({ v: 0.8 }, old, { n: midi, len }, opt.track === 'bass' && !(old && 'slide' in old) ? { slide: false } : {});
 
-  function listen(midi) {
-    if (midi == null) return;
-    app.ensureAudio().then(() => app.engine.preview(opt.track, [midi], 0.8, 0.35)).catch(() => {});
+  /* muette pendant la lecture : la boucle joue déjà les notes (pas de doublon) */
+  function listen(midi, v = 0.8) {
+    if (midi == null || app.engine.playing) return;
+    const track = opt.track;
+    app.ensureAudio().then(() => app.engine.preview(track, [midi], v, 0.35)).catch(() => {});
   }
 
   /* ---------- Chargement de VexFlow ---------- */
@@ -431,7 +433,7 @@
     midi = fit(midi, e.n);
     if (midi === e.n) return;
     modify('Changer la hauteur', (a, total, e) => { a[e.s] = Object.assign({}, a[e.s], { n: midi }); });
-    listen(midi);
+    listen(midi, e.v);
   }
   function move(dir, chromatic, octave) {
     const e = sel && noteAt(sel.slot, sel.s);
@@ -444,14 +446,14 @@
   }
   function neighbour(dir) {
     const all = [];
-    for (const i of slots()) for (const e of notesOf(i)) all.push({ slot: i, s: e.s, n: e.n });
+    for (const i of slots()) for (const e of notesOf(i)) all.push({ slot: i, s: e.s, n: e.n, v: e.v });
     if (!all.length) return;
     const at = sel || caret;
     const pos = at ? at.slot * 64 + (sel ? sel.s : caret.step - (dir > 0 ? 0.5 : 0)) : dir > 0 ? -1 : 1e9;
     const next = dir > 0 ? all.find(e => e.slot * 64 + e.s > pos) : all.filter(e => e.slot * 64 + e.s < pos).pop();
     if (!next) return;
     select(next.slot, next.s, true);
-    listen(next.n);
+    listen(next.n, next.v);
     reveal(next.slot, next.s);
   }
   function reveal(i, step) {
@@ -534,9 +536,8 @@
       const ev = noteAt(hit.slot, hit.s);
       gesture.ev = ev;
       gesture.offset = p.x - hit.x;
-      const again = sel && sel.slot === hit.slot && sel.s === hit.s;
       select(hit.slot, hit.s, true);
-      if (ev && !again) listen(ev.n);
+      if (ev && !touch) listen(ev.n, ev.v);   // au doigt : au lever, voir onUp
       try { R.paper.setPointerCapture(e.pointerId); } catch (err) { /* sans capture */ }
     }
   }
@@ -573,7 +574,7 @@
     let midi = diat === from ? g.ev.n : S().midiOf(letter, key.sig[letter], Math.floor(diat / 7)) - shift();
     const fitted = fit(midi, g.ev.n);
     if (fitted !== midi) { midi = fitted; diat = diatOf(midi); }
-    if (g.to && g.to.midi !== midi) listen(midi);
+    if (midi !== (g.to ? g.to.midi : g.ev.n)) listen(midi, g.ev.v);
     g.to = { slot: at.bar.slot, step, midi };
     ghost({ sys: at.sys, bar: at.bar, slot: at.bar.slot, step, diat, midi }, g.ev.len);
   }
@@ -586,6 +587,7 @@
       if (tool === 'erase') { if (!g.moved) { sel = { slot: g.hit.slot, s: g.hit.s }; remove(); } return; }
       if (tool === 'rest') { if (!g.moved) rest(g.hit.slot, g.hit.start); return; }
       const to = g.to, ev = g.ev;
+      if (g.touch && !g.moved && ev) listen(ev.n, ev.v);
       if (!to || !ev || (to.slot === g.hit.slot && to.step === ev.s && to.midi === ev.n)) return;
       sel = { slot: to.slot, s: to.step, explicit: true };
       if (caret) caret = { slot: to.slot, step: to.step };

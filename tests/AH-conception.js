@@ -28,6 +28,24 @@ const check = (ok, label, extra) => { console.log((ok ? 'ok    ' : 'ÉCHEC ') + 
   const answer = text => page.click('dialog[open] button:text-is("' + text + '")');
   const saved = () => page.evaluate(() => Zik.state.listSaved().map(x => x.name));
 
+  /* on entend les notes : nom à gauche (clic, Entrée, Espace), note choisie ; muet pendant la lecture pour la grille */
+  await page.evaluate(() => { const E = Zik.app.engine, f = E.preview; window.__heard = []; E.preview = function (t, n, v, d) { window.__heard.push({ t, n: [].concat(n), v }); return f.call(this, t, n, v, d); }; });
+  const heard = async (label, fn) => { await page.evaluate(() => { window.__heard = []; }); await fn(); let h = [];
+    await page.waitForFunction(() => window.__heard.length > 0, null, { timeout: 8000 }).catch(() => {}); h = await page.evaluate(() => window.__heard);
+    check(h.length === 1, label, h); return h[0]; };
+  const name = page.locator('.keys-col button[tabindex="0"]');
+  await heard('clic sur un nom de note', () => name.click());
+  await name.focus();
+  await heard('Entrée sur un nom de note', () => page.keyboard.press('Enter'));
+  await heard('Espace sur un nom de note', () => page.keyboard.press('Space'));
+  check(!await page.evaluate(() => Zik.app.engine.playing), 'Espace sur un nom ne lance pas la lecture');
+  await page.keyboard.press('ArrowDown');
+  await heard('flèche puis Entrée : la note voisine', () => page.keyboard.press('Enter'));
+  const note = page.locator('.lane .note').first();
+  await heard('clic sur une note', () => note.click());
+  await page.waitForTimeout(600);
+  await heard('nouveau clic sur la même note', () => note.click());
+
   /* mise en page à 1280 */
   check((await box('#top')).h < 60, 'en-tête sur une ligne à 1280');
   await page.setViewportSize({ width: 1265, height: 720 });
