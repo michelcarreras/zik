@@ -161,10 +161,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           DEPOT: ${{ github.repository }}
         run: |
-          cd livraison && zip -9 ../Zik-Windows-etape6.zip Zik.exe LISEZMOI.txt && cd ..
-          if gh release view windows-etape6 -R "$DEPOT" >/dev/null 2>&1; then
-            gh release upload windows-etape6 Zik-Windows-etape6.zip livraison/Zik-byMdS-installer.exe --clobber -R "$DEPOT"
+          cd livraison && zip -9 ../Zik-Windows-etape7.zip Zik.exe LISEZMOI.txt && cd ..
+          if gh release view windows-etape7 -R "$DEPOT" >/dev/null 2>&1; then
+            gh release upload windows-etape7 Zik-Windows-etape7.zip livraison/Zik-byMdS-installer.exe --clobber -R "$DEPOT"
           else
-            gh release create windows-etape6 Zik-Windows-etape6.zip livraison/Zik-byMdS-installer.exe -R "$DEPOT" --target "$GITHUB_SHA" --prerelease \
-              --title "Zik pour Windows, étape 6 (essai)" --notes "Zik pour Windows avec les nouveautés du site du 25 décembre, les claviers MIDI, les VST3, les pistes et effets. Installateur (sans droits d'administrateur) ou zip à décompresser."
+            gh release create windows-etape7 Zik-Windows-etape7.zip livraison/Zik-byMdS-installer.exe -R "$DEPOT" --target "$GITHUB_SHA" --prerelease \
+              --title "Zik pour Windows, étape 7 (essai)" --notes "Zik pour Windows avec les nouveautés du site du 26 décembre, les claviers MIDI, les VST3, les pistes et effets. Installateur (sans droits d'administrateur) ou zip à décompresser."
           fi

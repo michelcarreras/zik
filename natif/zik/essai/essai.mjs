@@ -442,6 +442,7 @@ try {
   const avantNouveau = fs.readFileSync(un, 'utf8');
   await page.click('#pmore');
   await page.click('#nm-new');
+  await page.check('#newstyled');
   await page.click('#newok');
   await pause(1500);
   const neuf = path.join(sortie, 'neuf.zik.json');
@@ -537,7 +538,7 @@ try {
 
   /* passage en boucle : le moteur Rust suit le séquenceur de la page */
   await page.evaluate(() => Zik.app.history.commit('essai', (d) => { d.bpm = 180; d.chain = [0, 0, 0, 0, 0, 0]; for (const p of d.patterns) p.bars = 1; }, { raw: true }));
-  await page.getByRole('button', { name: 'Morceau', exact: true }).first().click();
+  await page.click('[data-mode="song"]');
   const ruler = page.locator('.arr-ruler button');
   const b1 = await ruler.nth(1).boundingBox(), b2 = await ruler.nth(2).boundingBox();
   await page.mouse.move(b1.x + b1.width / 2, b1.y + b1.height / 2);
