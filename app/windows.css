@@ -1,0 +1,29 @@
+/* Page « Zik pour Windows » (windows.html) : couleurs du thème Acier, clair ou sombre selon l'appareil. */
+:root{--bg:#c3cbd2;--panel:#d5dbe0;--line:#111;--ink:#111;--ink2:#3d454c;--accent:#d92118;--accent-ink:#fff;color-scheme:light}
+@media (prefers-color-scheme:dark){
+  :root{--bg:#0f1113;--panel:#16191c;--line:#6b757e;--ink:#eef1f3;--ink2:#adb6be;color-scheme:dark}
+}
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.55 'Inter',system-ui,sans-serif;color:var(--ink);background:var(--panel)}
+header,main,footer{max-width:760px;margin:0 auto;padding:0 20px}
+header{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px 20px;padding-top:16px;padding-bottom:12px;border-bottom:1px solid var(--line);font-size:14px}
+a{color:inherit;text-underline-offset:3px}
+a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.brand{font:600 24px/1 'Inter Tight','Inter',system-ui,sans-serif;text-decoration:none}
+.brand small{font-size:13px;color:var(--ink2)}
+h1,h2{font-family:'Inter Tight','Inter',system-ui,sans-serif;font-weight:600;line-height:1.2}
+h1{font-size:36px;margin:40px 0 12px}
+h2{font-size:19px;margin:40px 0 10px}
+p,ul,ol{margin:0 0 12px}
+ul,ol{padding-left:20px}
+li{margin-bottom:6px}
+.chapo{font-size:18px}
+.telecharger{margin:28px 0 20px}
+.bouton{display:inline-block;background:var(--accent);color:var(--accent-ink);border:1px solid var(--line);border-radius:2px;padding:12px 20px;font-weight:600;text-decoration:none;margin-bottom:10px}
+.bouton:hover{text-decoration:underline}
+.telecharger p,figcaption,footer{font-size:14px;color:var(--ink2)}
+.essai{border-left:3px solid var(--line);padding-left:14px}
+figure{margin:32px 0}
+img{display:block;width:100%;height:auto;border:1px solid var(--line)}
+figcaption{margin-top:8px}
+footer{margin-top:48px;padding-top:12px;padding-bottom:32px;border-top:1px solid var(--line)}

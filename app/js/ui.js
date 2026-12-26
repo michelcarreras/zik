@@ -3767,6 +3767,10 @@ function settingsPanel() {
         framesEditor()],
       apropos: [
         h('section', null, h('h3', { text: 'Aide' }), h('div', { class: 'row' }, btn('Aide et raccourcis', { onclick: () => { d.close(); helpPanel(); } }))),
+        /* window.ipc : on est déjà dans le programme Windows */
+        !window.ipc && h('section', { id: 'windows' }, h('h3', { text: 'Zik pour Windows' }),
+          h('p', null, 'Un programme à installer, qui charge vos VST3. Version d’essai. ',
+            h('a', { href: 'https://zik.tarkalys.com/windows.html', target: '_blank', rel: 'noopener noreferrer', text: 'Voir la page de téléchargement' }), '.')),
         ...creditSections()]
     };
     const bar = h('div', { class: 'set-tabs', role: 'tablist', 'aria-label': 'Rubriques des réglages' });
