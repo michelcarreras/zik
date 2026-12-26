@@ -14,14 +14,14 @@ const servers = [];
 const KEY = 'k'.repeat(64), DEST = 'boite-secrete@exemple.org';
 const CSP = fs.readFileSync(path.join(ROOT, 'deploy', '.htaccess'), 'utf8').match(/Content-Security-Policy "(.*)"/)[1];
 
-async function site(name, { php = true } = {}) {
+async function site(name, { php = true, dest = DEST, refus = false } = {}) {
   const dir = path.join(tmp, name), box = path.join(tmp, name + '.mail'), send = path.join(tmp, name + '.sh'), router = path.join(tmp, name + '.php');
   fs.cpSync(DIST, dir, { recursive: true, filter: f => !f.includes(path.sep + 'packs') });
   if (!php) fs.unlinkSync(path.join(dir, 'stats.php'));
   const port = 9300 + servers.length + (process.pid % 200);
   const origin = 'http://zik.test:' + port;
-  fs.writeFileSync(path.join(dir, 'contact-config.php'), `<?php return array('destinataire' => '${DEST}', 'cle' => '${KEY}', 'origine' => '${origin}');`);
-  fs.writeFileSync(send, `#!/bin/sh\n{ cat; echo "FIN"; } >> '${box}'\n`, { mode: 0o755 });
+  fs.writeFileSync(path.join(dir, 'contact-config.php'), `<?php return array('destinataire' => '${dest}', 'cle' => '${KEY}', 'origine' => '${origin}');`);
+  fs.writeFileSync(send, `#!/bin/sh\n{ cat; echo "FIN"; } >> '${box}'\n${refus ? 'exit 1\n' : ''}`, { mode: 0o755 });
   /* le routeur pose la CSP ; l'essai peut choisir l'adresse du visiteur */
   fs.writeFileSync(router, `<?php
 header("Content-Security-Policy: " . base64_decode('${Buffer.from(CSP).toString('base64')}'));
@@ -121,7 +121,9 @@ async function admin() {
   const replies = [];
   for (let i = 0; i < 5; i++) replies.push(await ask(s, { fields: { action: 'lien' } }));
   check(s.mails().length === 3, 'trois liens par heure au plus', s.mails().length);
-  check(new Set(replies.map(x => x.code + x.text)).size === 1, 'réponse identique, envoyée ou non');
+  /* les quatre réponses : accepté, limite atteinte, refusé, impossible */
+  check(replies.slice(0, 3).every(x => x.code === 200 && /accepté le message à \d\d h \d\d \(heure de Paris\)/.test(x.text) && /15 minutes/.test(x.text) && /indésirables/.test(x.text)), 'envoi accepté : annoncé avec l’heure', replies[0].text);
+  check(replies.slice(3).every(x => x.code === 429 && /limite de demandes de lien est atteinte : rien n’est parti\. Réessayez (demain )?vers \d\d h \d\d/.test(x.text)), 'limite atteinte : dite, avec l’heure de reprise', replies[3].text);
   const mail = s.mails()[0], body = Buffer.from(mail.slice(mail.indexOf('\n\n')), 'base64').toString();
   check(new RegExp('^To: ' + DEST + '$', 'm').test(mail), 'lien envoyé à l’adresse configurée');
   const jeton = (body.match(/\?jeton=([0-9a-f]{64})/) || [])[1];
@@ -154,6 +156,19 @@ async function admin() {
   fs.writeFileSync(f, JSON.stringify(d));
   check((await ask(s, { fields: { action: 'entrer', jeton: old } })).code === 403, 'lien périmé refusé');
   check(!answers.some(a => a.includes('boite-secrete')), 'l’adresse de réception n’apparaît dans aucune réponse');
+}
+
+async function echecs() {
+  const lien = s => ask(s, { fields: { action: 'lien' } });
+  const links = s => JSON.parse(fs.readFileSync(path.join(s.dir, 'stats-acces.dat'), 'utf8')).liens;
+  let s = await site('refus', { refus: true }), r = await lien(s);
+  check(r.code === 502 && /a refusé l’envoi/.test(r.text) && !/accepté/.test(r.text) && s.mails().length === 1, 'envoi refusé par le serveur : dit', r.text);
+  check(links(s).length === 0, 'envoi refusé : jeton retiré', links(s));
+  s = await site('nondest', { dest: '' }); r = await lien(s);
+  check(r.code === 503 && /pas configuré/.test(r.text) && !s.mails().length, 'destinataire absent : dit', r.text);
+  s = await site('bloque'); fs.mkdirSync(path.join(s.dir, 'stats-acces.dat')); r = await lien(s);
+  check(r.code === 503 && /ne peut pas écrire/.test(r.text) && !s.mails().length && !/stats-acces|\.dat/.test(r.text), 'fichier impossible à écrire : dit, sans son nom', r.text);
+  check(!answers.some(a => a.includes('boite-secrete')), 'échecs : l’adresse de réception n’apparaît pas');
 }
 
 async function pages() {
@@ -239,7 +254,7 @@ async function pages() {
 (async () => {
   try {
     if (!fs.existsSync(path.join(DIST, 'stats.php'))) throw new Error('dist/ absent ou ancien : lancer python3 tools/pack.py');
-    await beats(); await admin(); await pages();
+    await beats(); await admin(); await echecs(); await pages();
   } catch (e) { check(false, 'essai interrompu', e.stack); }
   for (const s of servers) s.kill();
   fs.rmSync(tmp, { recursive: true, force: true });

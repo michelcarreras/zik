@@ -258,38 +258,72 @@ if ($methode === 'POST' && (!isset($_SERVER['HTTP_ORIGIN']) || $_SERVER['HTTP_OR
     page('<p>Demande refusée : elle ne vient pas du site.</p>', 403);
 }
 
-/* 1. Demande d'un lien : la réponse est la même, que le courrier parte ou non. */
+/* 1. Demande d'un lien : la page dit ce qui s'est passé, sans jamais montrer l'adresse ni un nom de fichier. */
+
+/* Instant où la limite laisse repasser une demande (0 : elle n'est pas atteinte). */
+function libre($instants, $limite, $duree)
+{
+    sort($instants);
+    return count($instants) >= $limite ? $instants[count($instants) - $limite] + $duree : 0;
+}
+
+function reponse_lien($texte, $code = 200)
+{
+    page('<p>' . e($texte) . '</p><p><a href="stats.php">Retour</a></p>', $code);
+}
+
 if ($action === 'lien') {
     $jeton = bin2hex(random_bytes(32));
     $qui = hash_hmac('sha256', visiteur($ip), $cle);
-    $permis = $destinataire !== '' && acces(function (&$d, $maintenant) use ($qui, $jeton) {
-        $heure = 0;
-        $jour = 0;
+    /* true : permis ; un instant : limite atteinte jusque-là ; null : fichier impossible à écrire */
+    $permis = $destinataire === '' ? null : acces(function (&$d, $maintenant) use ($qui, $jeton) {
+        $tous = array();
+        $siens = array();
         foreach ($d['debit'] as $x) {
+            $tous[] = $x[1];
             if ($x[0] === $qui) {
-                $jour++;
-                $heure += $maintenant - $x[1] < 3600 ? 1 : 0;
+                $siens[] = $x[1];
             }
         }
-        if ($heure >= LIENS_HEURE || $jour >= LIENS_JOUR || count($d['debit']) >= LIENS_EN_TOUT) {
-            return false;
+        $heure = array_filter($siens, function ($t) use ($maintenant) {
+            return $maintenant - $t < 3600;
+        });
+        $quand = max(libre($heure, LIENS_HEURE, 3600), libre($siens, LIENS_JOUR, 86400), libre($tous, LIENS_EN_TOUT, 86400));
+        if ($quand) {
+            return $quand;
         }
         $d['debit'][] = array($qui, $maintenant);
         $d['liens'][] = array(empreinte($jeton), $maintenant + LIEN_DUREE);
         return true;
-    }) === true;
-    if ($permis) {
-        $entetes = implode("\r\n", array(
-            'From: Zik <' . EXPEDITEUR . '>',
-            'MIME-Version: 1.0',
-            'Content-Type: text/plain; charset=UTF-8',
-            'Content-Transfer-Encoding: base64',
-        ));
-        $corps = "Pour voir les visites de Zik, ouvrez ce lien dans les quinze minutes. Il ne sert qu'une fois.\n\n"
-            . $origine . '/stats.php?jeton=' . $jeton . "\n\nSi vous n'avez rien demandé, ignorez ce message.\n";
-        @mail($destinataire, 'Lien de connexion aux visites de Zik', chunk_split(base64_encode($corps)), $entetes, '-f' . EXPEDITEUR);
+    });
+    if (is_int($permis)) {
+        $quand = (int) ceil($permis / 60) * 60;
+        reponse_lien('La limite de demandes de lien est atteinte : rien n’est parti. Réessayez '
+            . (date('Y-m-d', $quand) === date('Y-m-d') ? '' : 'demain ') . 'vers ' . date('H \h i', $quand) . ' (heure de Paris).', 429);
     }
-    page('<p>Si l’envoi est possible, un lien vient de partir. Il vaut quinze minutes et ne sert qu’une fois.</p><p><a href="stats.php">Retour</a></p>');
+    if ($permis !== true) {
+        reponse_lien('L’envoi du lien n’est pas configuré, ou le serveur ne peut pas écrire ce qu’il lui faut : rien n’est parti.', 503);
+    }
+    $entetes = implode("\r\n", array(
+        'From: Zik <' . EXPEDITEUR . '>',
+        'MIME-Version: 1.0',
+        'Content-Type: text/plain; charset=UTF-8',
+        'Content-Transfer-Encoding: base64',
+    ));
+    $corps = "Pour voir les visites de Zik, ouvrez ce lien dans les quinze minutes. Il ne sert qu'une fois.\n\n"
+        . $origine . '/stats.php?jeton=' . $jeton . "\n\nSi vous n'avez rien demandé, ignorez ce message.\n";
+    if (@mail($destinataire, 'Lien de connexion aux visites de Zik', chunk_split(base64_encode($corps)), $entetes, '-f' . EXPEDITEUR) !== true) {
+        /* le jeton ne sert à rien ; la demande, elle, reste comptée */
+        acces(function (&$d) use ($jeton) {
+            $d['liens'] = array_values(array_filter($d['liens'], function ($x) use ($jeton) {
+                return $x[0] !== empreinte($jeton);
+            }));
+            return true;
+        });
+        reponse_lien('Le serveur a refusé l’envoi : aucun message n’est parti. Réessayez plus tard.', 502);
+    }
+    reponse_lien('Le serveur a accepté le message à ' . date('H \h i') . ' (heure de Paris). Le lien est valable 15 minutes et ne sert qu’une fois. '
+        . 'Regardez aussi les indésirables : l’arrivée peut prendre quelques minutes, et seul le dernier serveur de messagerie décide de la suite.');
 }
 
 /* 2. Le lien ouvre une page ; seul son bouton consomme le jeton (une messagerie qui visite le lien ne l'use pas). */
