@@ -155,7 +155,7 @@ try {
   const exporter = async (bouton) => { await fermerDialogue(); await page.click('#export'); await page.click(bouton); };
   await exporter('#expmidi');
   await dialogue(midi);
-  verifier('export MIDI', await attendre(() => fs.existsSync(midi)) && fs.readFileSync(midi).subarray(0, 4).toString() === 'MThd');
+  verifier('export MIDI', await attendre(() => taille(midi) > 20) && fs.readFileSync(midi).subarray(0, 4).toString() === 'MThd');
   await exporter('#expwav');
   await pause(8000);
   await dialogue(wav);
@@ -328,8 +328,10 @@ try {
     await page.evaluate(() => Zik.app.history.commit('essai sec', (d) => { delete d.fxchain; delete d.vst; }, { raw: true }));
     await pause(2000);
     const sec4 = path.join(sortie, 'sec.wav');
+    await page.evaluate(() => { window.exportPret = false; });
     await exporter('#expwav');
-    await pause(8000);
+    /* le calcul dure : taper avant que la fenêtre « Enregistrer sous » soit là, c'est taper dans le vide */
+    await attendre(() => page.evaluate(() => window.exportPret), 150000);
     await dialogue(sec4);
     verifier('export sans effets', await attendre(() => taille(sec4) > 100000, 60000));
     await pause(1500);
