@@ -11,7 +11,7 @@
     ['Réglages', [
       ['tempo 126   swing 0.2', 'vitesse et balancement', 'ligne'],
       ['gamme la mineur', 'majeur, dorien, phrygien, mixolydien, penta', 'ligne'],
-      ['kit neuf', 'huit, neuf, acier, velours, basse808, club…', 'ligne'],
+      ['kit neuf', 'huit, neuf, acier, velours, trap, club…', 'ligne'],
       ['graine 7', 'change le tirage de « hasard »', 'ligne'],
       ['mesures 2', 'longueur du motif : 1, 2 ou 4', 'ligne'],
       ['pas chh 5=x3+50 13=50% 15=2:4', 'détails d’un pas : roulement, chance, une fois sur', 'ligne']]],

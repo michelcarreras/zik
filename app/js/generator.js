@@ -81,7 +81,7 @@
       prog: { minor: [[0, 0, 5, 5], [0, 5, 2, 6], [5, 6, 0, 0], [0, 3, 5, 4]], dorian: [[0, 0, 3, 3], [0, 6, 3, 3], [0, 2, 1, 3]] },
       size: [['7', 2], ['9', 3]], center: 63,
       leadDensity: 0.3, sparse: 0.35,
-      mix: { drums: { vol: 0.82 }, bass: { vol: 0.617, duck: 0.45 }, chords: { vol: 0.602, rev: 0.4, dly: 0.15, duck: 0.25 }, lead: { vol: 0.545, rev: 0.35, dly: 0.35 } },
+      mix: { drums: { vol: 0.82 }, bass: { vol: 0.617, duck: 0.45 }, chords: { vol: 0.565, rev: 0.36, dly: 0.14, duck: 0.25 }, lead: { vol: 0.545, rev: 0.32, dly: 0.32 } },
       fx: { ir: ['hall', 'plaque', 'abysse'], revTime: [0.45, 0.7], dly: ['1/4', '1/8d'], fb: [0.3, 0.5] },
       master: { drive: 0.16, glue: 0.4 }
     },
@@ -117,7 +117,7 @@
       prog: { dorian: [[0, 3, 0, 3], [0, 0, 3, 3], [0, 0, 0, 3], [0, 3, 6, 3]], mixolydian: [[0, 0, 3, 3], [0, 6, 3, 0], [0, 3, 0, 6], [0, 0, 6, 3]] },
       size: [['7', 3], ['9', 3]], center: 62,
       leadDensity: 0.4, sparse: 0.3,
-      mix: { drums: { vol: 0.8 }, bass: { vol: 0.628, duck: 0.15 }, chords: { vol: 0.576, rev: 0.15, dly: 0.08 }, lead: { vol: 0.524, rev: 0.2, dly: 0.2 } },
+      mix: { drums: { vol: 0.835 }, bass: { vol: 0.65, duck: 0.15 }, chords: { vol: 0.576, rev: 0.15, dly: 0.08 }, lead: { vol: 0.524, rev: 0.2, dly: 0.2 } },
       fx: { ir: ['chambre', 'plaque', 'ressort'], revTime: [0.22, 0.42], dly: ['1/8', '1/16'], fb: [0.18, 0.32] },
       master: { drive: 0.14, glue: 0.38 }
     },

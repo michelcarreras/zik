@@ -1534,6 +1534,7 @@ class Engine {
     if (this._next < now - 0.05) this._next = now + 0.02;      // reprise après un blocage
     let guard = 0;
     while (this._next < now + horizon && guard++ < 64) {
+      if (this.mode === 'song' && this.loopRange && this._step % 16 === 0) this._loopBack(p);
       let slot = this.slot;
       if (this.mode === 'song') {
         const chain = p.chain && p.chain.length ? p.chain : [0];
@@ -1581,6 +1582,21 @@ class Engine {
       }
     }
     this.player.flush();
+  }
+
+  /* Passage du morceau répété (loopRange : [première mesure, mesure qui suit la dernière]), à l'écoute seulement :
+     hors du passage, on revient à son début sur la mesure suivante. */
+  _loopBack(p) {
+    const starts = Zik.song.barStarts(p), total = starts[starts.length - 1];
+    const from = clamp(this.loopRange[0], 0, total - 1), to = clamp(this.loopRange[1], from + 1, total);
+    const bar = this._barNow();
+    if (bar >= from && bar < to) return;
+    const end = this._uNext();
+    let i = 0;
+    while (starts[i + 1] <= from) i++;
+    this.chainIndex = i; this._step = (from - starts[i]) * 16; this._rollBase = null; this._songRoll = null;
+    if (bar >= from) this._wraps++;
+    this._emit({ type: 'seek', bar: end, next: this._uNext() });
   }
 
   play(opts = {}) {
@@ -1703,6 +1719,30 @@ class Engine {
   }
 
   meter() { return this._meter; }
+  /* Crête de chaque piste après son volume, pour les niveaux de la console. Les analyseurs ne sont branchés qu'à la
+     première demande, en dérivation : le son n'y passe pas. Rien en mode Léger. */
+  levels() {
+    const g = this.graph;
+    if (!g || g.light) return null;
+    if (!g.taps) {
+      g.taps = {};
+      for (const name in g.strip) {
+        const a = this.ctx.createAnalyser();
+        a.fftSize = 2048;
+        g.strip[name].vol.connect(a);
+        g.taps[name] = a;
+      }
+      this._tapData = new Float32Array(2048);
+    }
+    const out = {}, d = this._tapData;
+    for (const name in g.taps) {
+      g.taps[name].getFloatTimeDomainData(d);
+      let peak = 0;
+      for (let i = 0; i < d.length; i++) { const v = Math.abs(d[i]); if (v > peak) peak = v; }
+      out[name] = peak;
+    }
+    return out;
+  }
   scope(array) {
     if (this.graph) this.graph.analyser.getFloatTimeDomainData(array); else array.fill(0);
     return array;

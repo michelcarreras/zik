@@ -229,7 +229,7 @@
     ['KeyZ', 'W'], ['KeyX', 'X'], ['KeyC', 'C'], ['KeyV', 'V']
   ];
   var VOICES = ['kick', 'snare', 'clap', 'chh', 'ohh', 'tom', 'perc', 'ride'];
-  var VOICE_NAMES = { kick: 'Grosse caisse', snare: 'Caisse claire', clap: 'Clap', chh: 'Charley fermé', ohh: 'Charley ouvert', tom: 'Tom', perc: 'Percussion', ride: 'Ride' };
+  var VOICE_NAMES = { kick: 'Kick', snare: 'Caisse', clap: 'Clap', chh: 'Charley', ohh: 'Ouvert', tom: 'Tom', perc: 'Perc', ride: 'Ride' };
   var SLOTS = 'ABCDEFGHIJKLMNOP'.split('');
 
   var app, root, els = {}, visible = false, raf = 0, readyEngine = null, actions = 0;
@@ -605,7 +605,7 @@
         for (var i = 0; i < d.length; i++) peak = Math.max(peak, Math.abs(d[i]));
         m.level = Math.max(peak, m.level * 0.8);
         if (m.state === 'rec' || (m.state === 'count' && m.ctx.currentTime >= m.startAt)) {
-          if (m.state === 'count') { m.state = 'rec'; els.recMsg.textContent = 'Enregistrement.'; }
+          if (m.state === 'count') { m.state = 'rec'; els.recMsg.textContent = 'Prise en cours.'; }
           m.chunks.push(new Float32Array(d)); m.count += d.length;
           if (m.count > m.ctx.sampleRate * 120) stopRec();
         }
@@ -654,7 +654,7 @@
       els.recMsg.textContent = 'Décompte : quatre temps.';
     } else {
       mic.state = 'rec';
-      els.recMsg.textContent = 'Enregistrement.';
+      els.recMsg.textContent = 'Prise en cours.';
     }
     els.recStart.textContent = 'Arrêter';
     els.recStart.classList.add('accent');
@@ -1059,7 +1059,7 @@
     els.file = file;
     els.lib = select('Prendre un son de la bibliothèque', [['', 'Bibliothèque…']], function (v) { if (v) loadRef(v); els.lib.value = ''; });
     els.status = h('p', { class: 'sl-status', role: 'status' });
-    var drum1 = btn('Boucle de batterie du projet', drumLoop);
+    var drum1 = els.drumTop = btn('Boucle de batterie du projet', drumLoop);
     var drum2 = btn('Commencer avec la batterie du projet', drumLoop, { class: 'btn accent' });
     els.drumBtns = [drum1, drum2];
 
@@ -1080,8 +1080,8 @@
 
     var source = h('section', { class: 'panel sl-source', 'aria-label': 'Source du son' }, [
       h('h2', { text: 'Source' }),
-      h('div', { class: 'row sl-wrap' }, [btn('Choisir un fichier', function () { file.click(); }), els.lib, btn('Enregistrer au micro', openMic), drum1,
-        app.resample ? btn('Réenregistrer la boucle', function () { app.resample(); }, { id: 'sl-resample' }) : null, file]),
+      h('div', { class: 'row sl-wrap' }, [btn('Choisir un fichier', function () { file.click(); }), els.lib, btn('Prise au micro', openMic), drum1,
+        app.resample ? btn('Motif en audio', function () { app.resample(); }, { id: 'sl-resample' }) : null, file]),
       h('p', { class: 'sl-hint sl-drophint', text: (Zik.touch && Zik.touch()) ? '' : 'Ou déposez un fichier audio ici.' }),
       els.recBox, els.status
     ]);
@@ -1238,7 +1238,7 @@
 
     // séquence
     els.play = btn('Lecture', togglePlay);
-    els.recBtn = btn('Enregistrer les pads', function () {
+    els.recBtn = btn('Prise aux pads', function () {
       S.rec = !S.rec;
       if (app.ui) app.ui.padRec = S.rec;
       if (S.rec && !app.engine.playing) togglePlay();
@@ -1332,6 +1332,7 @@
     var has = !!S.buf;
     els.empty.hidden = has || !!(project().slicer && project().slicer.sample);
     els.waveBox.hidden = els.padBox.hidden = els.seqBox.hidden = !has;
+    els.drumTop.hidden = !els.empty.hidden;
     if (!has) return;
     var pts = points(), sl = slicer(), pat = pattern(), bars = pat.bars || 1, i;
     els.title.textContent = S.name;

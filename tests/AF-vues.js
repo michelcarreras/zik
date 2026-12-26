@@ -34,13 +34,10 @@ const VIEWS = {
   const project = () => page.evaluate(() => JSON.stringify(Zik.app.history.get().patterns));
   const top = () => page.evaluate(() => document.querySelector('#view-groovebox').getBoundingClientRect().top + scrollY);
 
-  check(!await page.isVisible('#gviews'), 'à l’ouverture, sous-liste fermée');
+  check(await page.isVisible('#gviews'), 'à l’ouverture, sous-liste ouverte');
   const y = await top();
   await page.click('#tabbtn-groovebox');
-  check(await page.isVisible('#gviews') && await page.getAttribute('#tabbtn-groovebox', 'aria-expanded') === 'true', 'clic sur « Groovebox » : sous-liste ouverte');
-  check(await top() === y, 'aucune ligne en plus en haut');
-  await page.click('#tabbtn-groovebox');
-  check(!await page.isVisible('#gviews'), 'second clic : refermée');
+  check(await page.isVisible('#gviews') && await top() === y, 'clic sur l’onglet : elle reste, aucune ligne en plus en haut');
   await page.click('#tabbtn-sons');
   check(!await page.isVisible('#gviews'), 'autre onglet : cachée');
   await page.click('#tabbtn-groovebox');

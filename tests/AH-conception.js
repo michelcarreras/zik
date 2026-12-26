@@ -103,7 +103,7 @@ const check = (ok, label, extra) => { console.log((ok ? 'ok    ' : 'ÉCHEC ') + 
   await page.evaluate(() => Zik.app.history.commit('test', p => { p.bpm = 99; }));
   await page.click('#pmore'); await page.click('#nm-new'); await answer('Annuler');
   check(await P('p.bpm') === 99, 'Nouveau : annuler ne change rien');
-  await page.click('#pmore'); await page.click('#nm-new'); await answer('Nouveau projet');
+  await page.click('#pmore'); await page.click('#nm-new'); await page.click('#newok');
   await page.waitForFunction(() => Zik.app.history.get().bpm !== 99);
   check(await P('p.bpm') !== 99 && (await saved()).length === 2, 'Nouveau : travail rangé d’abord', await saved());
   await page.click('#pmore'); await page.click('#nm-open');
@@ -116,7 +116,7 @@ const check = (ok, label, extra) => { console.log((ok ? 'ok    ' : 'ÉCHEC ') + 
   const count = async () => (await saved()).length;
   await change(101);
   let n = await count();
-  await page.click('#pmore'); await page.click('#nm-new'); await answer('Nouveau projet');
+  await page.click('#pmore'); await page.click('#nm-new'); await page.check('#newstyled'); await page.click('#newok');
   await page.waitForFunction(() => !document.querySelector('dialog[open]'));
   check(await count() === n + 1, 'menu du nom, Nouveau : travail rangé', await saved());
   await change(102); n = await count();
@@ -144,7 +144,7 @@ const check = (ok, label, extra) => { console.log((ok ? 'ok    ' : 'ÉCHEC ') + 
 
   /* frise : double-clic et Entrée */
   await page.locator('.arr-block').nth(2).click();
-  check(!await page.isVisible('#gviews'), 'un clic simple ne change pas de vue');
+  check(await page.getAttribute('#view-groovebox', 'data-gv') === 'tout', 'un clic simple ne change pas de vue');
   const wanted = await P('p.chain[2]');
   await page.locator('.arr-block').nth(2).dblclick();
   check(await page.getAttribute('.gview[aria-current]', 'data-gview') === 'rythme' && await page.evaluate(() => Zik.app.ui.slot) === wanted && !await page.isVisible('.arr'), 'double-clic : son motif, vue Rythme');

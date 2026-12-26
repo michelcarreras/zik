@@ -442,7 +442,7 @@ try {
   const avantNouveau = fs.readFileSync(un, 'utf8');
   await page.click('#pmore');
   await page.click('#nm-new');
-  await page.locator('dialog[open] button', { hasText: 'Nouveau projet' }).click();
+  await page.click('#newok');
   await pause(1500);
   const neuf = path.join(sortie, 'neuf.zik.json');
   await page.keyboard.press('Control+s');
@@ -515,6 +515,41 @@ try {
     await pause(800);
     await page.screenshot({ path: path.join(sortie, `vue-${vue}.png`) });
   }
+
+
+  /* ---------- les choix de l'audit (étape 7) ---------- */
+  await page.click('#tabbtn-groovebox');
+  await page.click('[data-gview="tout"]');
+  await page.click('#pmore');
+  await page.click('#nm-saveas');
+  const autreNom = path.join(sortie, 'sous.zik.json');
+  await dialogue(autreNom);
+  verifier('menu du nom, « Enregistrer sous… » : un nouveau fichier', await attendre(() => taille(autreNom) > 100));
+
+  await page.setInputFiles('#midifile', midi);
+  verifier('import MIDI', await attendre(async () => (await morceauActuel()).patterns.some((p) => p.lead.some(Boolean) || p.bass.some(Boolean) || Object.values(p.drums).some((v) => v.some(Boolean)))));
+  await pause(1500);
+  await page.evaluate(() => document.querySelectorAll('dialog[open]').forEach((d) => d.close()));
+  const apresMidi = path.join(sortie, 'apres-midi.zik.json'), avantMidi = fs.readFileSync(autreNom, 'utf8');
+  await page.keyboard.press('Control+s');
+  await dialogue(apresMidi);
+  verifier('après l’import MIDI, Ctrl+S demande un autre fichier', await attendre(() => taille(apresMidi) > 100) && fs.readFileSync(autreNom, 'utf8') === avantMidi);
+
+  /* passage en boucle : le moteur Rust suit le séquenceur de la page */
+  await page.evaluate(() => Zik.app.history.commit('essai', (d) => { d.bpm = 180; d.chain = [0, 0, 0, 0, 0, 0]; for (const p of d.patterns) p.bars = 1; }, { raw: true }));
+  await page.getByRole('button', { name: 'Morceau', exact: true }).first().click();
+  const ruler = page.locator('.arr-ruler button');
+  const b1 = await ruler.nth(1).boundingBox(), b2 = await ruler.nth(2).boundingBox();
+  await page.mouse.move(b1.x + b1.width / 2, b1.y + b1.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(b2.x + b2.width / 2, b2.y + b2.height / 2, { steps: 5 });
+  await page.mouse.up();
+  await lecture(true);
+  const mesures = [];
+  for (let i = 0; i < 40; i++) { await pause(200); mesures.push(await page.evaluate(() => Zik.app.engine.position().chainIndex)); }
+  await lecture(false);
+  const vues = [...new Set(mesures.slice(12))].sort();
+  verifier('passage en boucle : la lecture reste entre les deux mesures', vues.length === 2 && vues[1] - vues[0] === 1, mesures.join(''));
 
   await page.evaluate(() => { localStorage.setItem('zik.avance', '1'); localStorage.setItem('zik.strudel', '{"lang":"strudel"}'); });
   await page.reload();

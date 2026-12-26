@@ -68,13 +68,13 @@ const PLAY = async list => {
 
   console.log('-- décompte, écriture, arrêt seul');
   check(await page.locator('#rec').count() === 1 && await page.locator('#countin').count() === 0, 'un seul bouton Enregistrer, plus de case de décompte');
-  check(await page.evaluate(() => { const r = document.querySelector('#rec'); return r.closest('[aria-label="Motifs"]') && r.nextElementSibling.classList.contains('slots') && !r.textContent && r.getAttribute('aria-label') === 'Enregistrer' && !!r.title; }),
+  check(await page.evaluate(() => { const r = document.querySelector('#rec'); return r.closest('[aria-label="Motifs"]') && r.nextElementSibling.classList.contains('slots') && !r.textContent && r.getAttribute('aria-label') === 'Prise' && !!r.title; }),
     'un rond sans texte, à gauche de A B C D, avec nom et infobulle');
   const base = await json();
   await page.click('#rec');
   await page.waitForSelector('#takecount', { state: 'visible' });
   check(await page.textContent('#takecount') === '4', 'grand 4');
-  check(!(await page.isChecked('#takeloop')) && await page.getAttribute('#rec', 'aria-label') === 'Arrêter l’enregistrement', 'depuis les notes : pas de boucle ; le bouton arrête');
+  check(!(await page.isChecked('#takeloop')) && await page.getAttribute('#rec', 'aria-label') === 'Arrêter la prise', 'depuis les notes : pas de boucle ; le bouton arrête');
   await page.waitForTimeout(600);
   check(await page.evaluate(() => { const k = document.querySelector('.kbd').getBoundingClientRect(), b = document.querySelector('#takebar').getBoundingClientRect(); return k.top >= 0 && k.bottom <= b.top + 1; }), 'au décompte, le piano est à l’écran, au-dessus de la barre de prise');
   let s = await state();

@@ -64,7 +64,7 @@
   }
 
   /* ---------- Groovebox : un écran à la fois ---------- */
-  const SECTIONS = [['style', 'Style'], ['drums', 'Batterie'], ['notes', 'Notes'], ['song', 'Morceau'], ['mix', 'Mixage']];
+  const SECTIONS = [['style', 'Style'], ['drums', 'Batterie'], ['notes', 'Notes'], ['song', 'Arrangement'], ['mix', 'Mixage']];
   let section = 'drums', voice = 'kick';
   function fineButton() {
     const b = button('Réglages fins', 'btn m-finebtn m-only', () => {

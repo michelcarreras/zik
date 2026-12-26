@@ -86,3 +86,5 @@ html.phone :is(.arr-gestes,.arr-n-geste){display:none!important}
   #pname{width:74px}
   #swing{width:36px}
 }
+/* passage répété */
+.arr-ruler button.loop{box-shadow:inset 0 -5px 0 var(--accent)}

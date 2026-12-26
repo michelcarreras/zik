@@ -33,7 +33,7 @@ const check = (ok, label, extra) => { console.log((ok ? 'ok    ' : 'ÉCHEC ') + 
   check(await page.isChecked('#expsong'), 'plusieurs motifs : morceau entier proposé');
   check(/^Motif A, /.test(await page.textContent('#exppattxt')) && /^Morceau entier, \d/.test(await page.textContent('#expsongtxt')), 'les deux portées avec leur durée');
   check(await page.isDisabled('#loops'), 'boucles sans objet pour le morceau');
-  for (const id of ['#expwav', '#expmp3', '#expkbps', '#expmidi', '#expjson', '#expshare', '#expstems', '#stemvoices', '#expexact', '#resample']) check(await page.locator('#expdlg ' + id).count() === 1, 'dans la fenêtre : ' + id);
+  for (const id of ['#expwav', '#expmp3', '#expkbps', '#expmidi', '#expjson', '#expstems', '#stemvoices', '#expexact']) check(await page.locator('#expdlg ' + id).count() === 1, 'dans la fenêtre : ' + id);
   const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#expjson')]);
   check(dl.suggestedFilename().endsWith('.json') && /Fichier prêt/.test(await page.textContent('#expmsg')), 'projet .json, message dans la fenêtre');
   await close();
@@ -64,7 +64,7 @@ const check = (ok, label, extra) => { console.log((ok ? 'ok    ' : 'ÉCHEC ') + 
   check(await P('JSON.stringify(p)') === all, 'Annuler : rien ne change');
   await page.click('#newmore'); await page.click('#newsong'); await page.click('dialog button:text-is("Nouveau morceau")'); await page.waitForTimeout(200);
   check(await P('p.style') === 'techno' && await P('p.bpm') !== 101, 'nouveau morceau complet');
-  const saved = await page.evaluate(() => Zik.state.listSaved().map(x => ({ name: x.name, p: Zik.state.serialize(Object.assign(Zik.state.openSaved(x.id), { name: Zik.app.history.get().name })) })));
+  const saved = await page.evaluate(t => Zik.state.listSaved().map(x => ({ name: x.name, p: Zik.state.serialize(Object.assign(Zik.state.openSaved(x.id), { name: JSON.parse(t).name })) })), all);
   check(saved.length === 1 && /avant un nouveau morceau/.test(saved[0].name) && saved[0].p === await page.evaluate(t => Zik.state.serialize(Zik.state.parse(t)), all), 'travail précédent rangé dans les projets', saved.map(x => x.name));
 
   /* stockage plein : demander avant */

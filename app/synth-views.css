@@ -35,6 +35,8 @@
 /* Chaîne */
 /* la chaîne tient dans le panneau : sa barre de défilement reste en vue */
 .mo-panel { container-type: size; }
+/* 21 : la façade prend sa hauteur, sans défilement dans la page */
+.mo-panel[data-view="facade"] { height: auto; overflow: visible; container-type: normal; }
 .sv-chain { display: flex; flex: none; align-items: flex-start; gap: 6px; overflow: auto; padding-bottom: 8px; max-height: calc(100cqh - 40px); }
 .sv-corners ~ .sv-chain { max-height: calc(100cqh - 84px); }
 .sv-chain::-webkit-scrollbar { width: 12px; height: 12px; }

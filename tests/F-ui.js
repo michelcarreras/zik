@@ -74,7 +74,7 @@ const SHOTS = process.argv[2] || '/tmp/F-shots';
 
   // enregistrement des pads pendant la boucle
   await txt('Effacer').click();
-  await txt('Enregistrer les pads').click();
+  await txt('Prise aux pads').click();
   await p.waitForTimeout(400);
   await p.keyboard.press('Digit3');
   await p.waitForTimeout(500);
@@ -82,7 +82,7 @@ const SHOTS = process.argv[2] || '/tmp/F-shots';
   s = await get();
   const rec = s.patterns[0].slices.filter(Boolean).map(x => x.s);
   ok(rec.length === 2 && rec.includes(2) && rec.includes(0), 'pas enregistrés ' + JSON.stringify(rec));
-  await txt('Enregistrer les pads').click();
+  await txt('Prise aux pads').click();
   await txt('Arrêt').click();
 
   // placement à la main
@@ -123,7 +123,7 @@ const SHOTS = process.argv[2] || '/tmp/F-shots';
   ok(true, 'fichier illisible refusé avec message');
 
   // micro factice
-  await txt('Enregistrer au micro').click();
+  await txt('Prise au micro').click();
   await p.waitForFunction(() => /Micro prêt/.test(document.querySelector('.sl-rec').textContent));
   const c0 = await count();
   await txt('Démarrer').click();
@@ -150,7 +150,7 @@ const SHOTS = process.argv[2] || '/tmp/F-shots';
     await m.getByRole('button', { name: 'Commencer avec la batterie du projet' }).click();
     await m.locator('.sl-wavebox').waitFor({ state: 'visible' });
     await m.getByRole('button', { name: 'Remettre dans l\'ordre' }).click();
-    await m.getByRole('button', { name: 'Enregistrer au micro' }).click();
+    await m.getByRole('button', { name: 'Prise au micro' }).click();
     await m.waitForTimeout(400);
     const over = await m.evaluate(() => {
       const bad = [...document.querySelectorAll('.sl-root *')].filter(e => e.offsetParent && e.getBoundingClientRect().right > innerWidth + 0.5).map(e => e.className || e.tagName);

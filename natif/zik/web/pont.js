@@ -109,7 +109,7 @@ const bouton = (id, texte, titre, faire) => {
   return b;
 };
 fin.insertBefore(bouton('ouvrir', 'Ouvrir', 'Ouvrir un morceau enregistré sur l’ordinateur (Ctrl+O)', ouvrir), document.querySelector('#undo'));
-fin.insertBefore(bouton('enregistrer', 'Enregistrer', 'Enregistrer sur l’ordinateur (Ctrl+S ; avec Maj : sous un autre nom)', () => enregistrer(false)), document.querySelector('#undo'));
+fin.insertBefore(bouton('enregistrer', 'Enregistrer', 'Enregistrer sur l’ordinateur (Ctrl+S ; avec Maj : sous un autre nom)', (e) => enregistrer(!!(e && e.shiftKey))), document.querySelector('#undo'));
 
 window.addEventListener('keydown', (e) => {
   const k = e.key.toLowerCase();

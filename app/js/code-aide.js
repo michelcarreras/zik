@@ -7,7 +7,7 @@
   const E = () => Zik.codeEdit;
 
   const TRACK_LABEL = {
-    kick: 'Grosse caisse', snare: 'Caisse claire', clap: 'Clap', chh: 'Charleston fermé', ohh: 'Charleston ouvert',
+    kick: 'Kick', snare: 'Caisse', clap: 'Clap', chh: 'Charley', ohh: 'Ouvert',
     tom: 'Tom', perc: 'Percussion', ride: 'Ride', bass: 'Basse', chords: 'Accords', lead: 'Mélodie', slices: 'Tranches'
   };
   const ADD = [['kick', 'x...x...x...x...'], ['clap', '....x.......x...'], ['snare', '....x.......x...'], ['chh', '..x...x...x...x.'],

@@ -148,7 +148,7 @@ function wavFile() {
     await page.waitForTimeout(800);
   });
   await step('micro et enregistrement', async () => {
-    await page.click('#view-decoupe button:text-is("Enregistrer au micro")');
+    await page.click('#view-decoupe button:text-is("Prise au micro")');
     await page.waitForFunction(() => /Micro prêt/.test(document.querySelector('#view-decoupe').textContent));
     await page.click('#view-decoupe button:text-is("Démarrer")');
     await page.waitForTimeout(3500);

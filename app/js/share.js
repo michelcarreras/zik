@@ -217,7 +217,6 @@
   const notice = (title, ...texts) => u.dialog(title, (body, d) => {
     d.id = 'linkdlg';
     for (const t of texts) if (t) body.append(u.h('p', { text: t }));
-    body.append(u.h('div', { class: 'row' }, u.btn('Fermer', { class: 'btn accent', onclick: () => d.close() })));
   });
 
   /* Garde le travail en cours sous un nom explicite. null : rien à garder ; lève si impossible. */
