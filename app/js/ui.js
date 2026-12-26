@@ -3140,6 +3140,7 @@ async function importProject(text) {
 
 /* ---------- Rendu ---------- */
 function renderGroovebox() {
+  checkTrack();   // le programme Windows change de piste sans passer par les boutons : octave des pistes en plus
   ui.slot = clamp(ui.slot, 0, P().patterns.length - 1);
   const p = P(), pat = p.patterns[ui.slot];
   ui.bar = Math.min(ui.bar, pat.bars - 1);

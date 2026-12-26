@@ -4,7 +4,7 @@ Unicode True
 !include "MUI2.nsh"
 
 !define NOM "Zik byMdS"
-!define VERSION "0.7.0"
+!define VERSION "0.7.1"
 !define DESINSTALLER "Software\Microsoft\Windows\CurrentVersion\Uninstall\${NOM}"
 
 Name "${NOM}"

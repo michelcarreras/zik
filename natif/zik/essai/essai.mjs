@@ -282,6 +282,8 @@ try {
   await page.click('#ajouter-piste');
   await page.click('text=Des accords');
   verifier('ajouter une piste', await attendre(async () => (await projet()).tracks?.length === 1));
+  await page.click('.z-bande[data-piste="t1"] .z-nom');
+  verifier('piste ajoutée : son clavier à l’écran a des noms de notes', !/undefined|NaN/.test(await page.locator('#view-groovebox').textContent()));
   await page.evaluate(() => Zik.app.history.commit('essai notes', (d) => { for (const p of d.patterns) p.t1 = structuredClone(p.chords); }, { raw: true }));
   await effet('drums', 'Compresseur');
   for (const nom of ['Égaliseur', 'Délai', 'Réverbe']) await effet('t1', nom);
