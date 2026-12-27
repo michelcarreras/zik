@@ -1,0 +1,14 @@
+html,body{margin:0;height:100%;background:#000;color:#e8e6e1;font:15px system-ui,sans-serif;overflow:hidden;
+  user-select:none;touch-action:none;-webkit-tap-highlight-color:transparent}
+canvas{position:fixed;inset:0;width:100%;height:100%}
+[hidden]{display:none !important}
+#commandes{position:fixed;left:0;right:0;bottom:0;padding:14px 16px calc(14px + env(safe-area-inset-bottom));
+  background:rgba(10,10,12,.82);text-align:center;transition:opacity .25s}
+#commandes.cache{opacity:0;pointer-events:none}
+p{margin:0 0 10px}
+p:empty{display:none}
+.rang{display:flex;justify-content:center;gap:8px}
+button{min-height:44px;min-width:48px;padding:0 14px;border:1px solid #55555c;border-radius:4px;background:none;color:inherit;font:inherit}
+button:active{border-color:#e5484d}
+#widget{margin-top:8px}
+.aide{margin:10px 0 0;font-size:12px;color:#9b9aa0}

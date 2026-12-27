@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' file:; script-src 'self' file:; style-src 'self' file:; img-src data:">
+<title>Zik Visu</title>
+<link rel="stylesheet" href="visu.css">
+</head>
+<body>
+<canvas id="formes"></canvas>
+<canvas id="barres" hidden></canvas>
+<div id="commandes">
+  <p id="note"></p>
+  <p id="titre"></p>
+  <div class="rang">
+    <button id="prec" type="button" aria-label="Visuel précédent">‹</button>
+    <button id="mode" type="button">Barres</button>
+    <button id="source" type="button">Son</button>
+    <button id="suiv" type="button" aria-label="Visuel suivant">›</button>
+  </div>
+  <button id="widget" type="button" hidden>Poser le widget sur l’accueil</button>
+  <p class="aide">Glissez à gauche ou à droite pour changer de visuel. Butterchurn (Jordan Berg) et butterchurn-presets, licence MIT ; visuels de Martin, Flexi, Fishbrain, Sto, Eo.S., Phat, Mig, Aderrasi et Geiss.</p>
+</div>
+<script src="butterchurn.js"></script>
+<script src="visuels.js"></script>
+<script src="visu.js"></script>
+</body>
+</html>

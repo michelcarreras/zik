@@ -58,6 +58,8 @@ Studio de musique dans le navigateur, affiché « Zik byMdS » (le dépôt, les 
 - Mode « Avancé » (interrupteur en haut à droite, `zik.avance`, désactivé par défaut) : ne fait que montrer l'onglet Code et la vue Câbles (classe `avance` sur `<html>`, classes `adv-only` et `simple-only`). Il ne doit jamais changer le son ni les exports.
 - `arrange.js` (+ `app/arrange.css`) : frise du morceau et courbes d'automation ; motifs et courbes (logique) : `Zik.song` dans `state.js`.
 
+- `widget-android/` (hors du site) : application Android « Zik Visu », la visualisation en plein écran et son widget ; voir son `README.md`.
+
 Ailleurs : `app/style.css`, `app/themes.css` (thèmes de couleur, variables seulement) et `app/tab-*.css` (apparence), `app/fonts.css` et `app/fonts/` (polices Inter hébergées avec le site), `app/samples/` (sons et `manifest-*.json`), `app/vendor/` (Strudel, VexFlow, lamejs, butterchurn, ne pas modifier à la main), `tools/` (fabrication des sons, de Strudel, `pack.py`), `deploy/` (envoi, `.htaccess` : en-têtes, CSP ; `contact.php` du formulaire et `config-contact.py`), `dist/` (généré, ne pas modifier).
 
 ## Où travailler
