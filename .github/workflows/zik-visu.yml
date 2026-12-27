@@ -1,0 +1,45 @@
+# Zik Visu (widget-android) : publie en préversion l'APK signé qui se trouve dans le dépôt, après avoir vérifié
+# sa signature et que son contenu est bien celui des sources. La clé de signature reste hors du dépôt.
+# Ne touche pas au site.
+name: zik-visu
+
+on:
+  push:
+    branches: [claude/project-thread-84c3h3]
+    paths: ['widget-android/publication/**', '.github/workflows/zik-visu.yml']
+
+permissions:
+  contents: write
+
+jobs:
+  publier:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Vérifier
+        run: |
+          apk=widget-android/publication/zik-visu.apk
+          outils=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$outils/apksigner" verify --print-certs "$apk" | grep -q bcae4d00e73d74815ab73ccb4e70705171f093d94fe4a2dc110b96a21fa37501
+          for f in widget-android/assets/* app/vendor/butterchurn/butterchurn.js app/vendor/butterchurn/visuels.js; do
+            unzip -p "$apk" "assets/$(basename "$f")" | cmp - "$f"
+          done
+          echo "VERSION=$("$outils/aapt2" dump badging "$apk" | sed -n "s/.*versionName='\([^']*\)'.*/\1/p" | head -1)" >> "$GITHUB_ENV"
+
+      - name: Préversion à télécharger
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEPOT: ${{ github.repository }}
+        run: |
+          apk=widget-android/publication/zik-visu.apk
+          tag="zik-visu-$VERSION"
+          if gh release view "$tag" -R "$DEPOT" >/dev/null 2>&1; then
+            gh release upload "$tag" "$apk" --clobber -R "$DEPOT"
+          else
+            gh release create "$tag" "$apk" -R "$DEPOT" --target "$GITHUB_SHA" --prerelease --latest=false \
+              --title "Zik Visu $VERSION pour Android (essai)" --notes "La visualisation de Zik en plein écran, avec un widget. Télécharger zik-visu.apk sur le téléphone et l'ouvrir pour l'installer."
+          fi
