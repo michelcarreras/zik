@@ -8,7 +8,7 @@ const PERIODE = 1000 / 30;
 const PIXELS = [230000, 160000, 100000, 60000];   // taille de l'image des formes, du plus fin au plus léger
 const CYCLE = 45000, BANDES = 32, BAS = 40, TAUX = 44100;
 
-const formes = $('formes'), legers = $('effets'), barres = $('barres'), commandes = $('commandes');
+const formes = $('formes'), legers = $('effets'), barres = $('barres'), commandes = $('commandes'), menu = $('liste');
 const octets = new Uint8Array(1024).fill(128);
 const retenu = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
 const retenir = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* vaut pour cette fois */ } };
@@ -16,7 +16,7 @@ const retenir = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* v
 let mode = retenu('mode') === 'barres' ? 'barres' : 'formes';
 let niveau = Math.min(PIXELS.length - 1, Math.max(0, Number(retenu('niveau')) || 0));
 let viz = null, effets = null, milk = window.zikVisuels || [], liste = [], index = -1, depuis = 0, dernier = 0, mesure = null;
-let cacher = 0, message = '', derniereInfo = 0;
+let cacher = 0, message = '', derniereInfo = 0, auto = retenu('auto') !== '0';
 
 function dire(texte) { message = texte; montrer(); }
 
@@ -51,7 +51,7 @@ function preparer() {
     if (effets) { const d = taille(); effets.taille(d.width, d.height); }
   } catch (e) { effets = null; }
   const a = effets ? effets.liste.map((nom, n) => ({ nom, n })) : [];
-  const b = milk.map((v) => ({ nom: v.titre + ', de ' + v.auteurs, milk: v }));
+  const b = milk.filter((v) => !v.lourd).map((v) => ({ nom: v.titre + ', de ' + v.auteurs, milk: v }));
   for (let i = 0; i < Math.max(a.length, b.length); i++) { if (a[i]) liste.push(a[i]); if (b[i]) liste.push(b[i]); }
   return liste.length > 0;
 }
@@ -95,9 +95,31 @@ function choisir(m, texte) {
   barres.hidden = m !== 'barres';
   $('mode').textContent = m === 'formes' ? 'Barres' : 'Formes';
   $('titre').hidden = $('prec').hidden = $('suiv').hidden = m !== 'formes';
+  menu.hidden = true;
+  montrerAuto();
   mesure = null; depuis = performance.now();
   dire(texte || '');
 }
+
+/* la liste, ouverte en touchant le nom ; en choisir un le remet même s'il avait été écarté */
+function ouvrirListe() {
+  menu.replaceChildren(...liste.map((v, i) => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.textContent = v.nom; b.setAttribute('aria-current', String(i === index));
+    b.onclick = () => {
+      retenir('lourds', JSON.stringify(lourds().filter((n) => n !== v.nom)));
+      niveau = 0; retenir('niveau', 0); redimensionner();
+      menu.hidden = true;
+      if (!montrerVisuel(i, 1)) choisir('barres', 'Ce visuel ne démarre pas.');
+      montrer();
+    };
+    return b;
+  }));
+  menu.hidden = false;
+  const ici = menu.children[index];
+  if (ici) menu.scrollTop = ici.offsetTop - menu.clientHeight / 2;
+}
+function montrerAuto() { $('auto').setAttribute('aria-pressed', String(auto)); $('auto').hidden = mode !== 'formes'; }
 
 /* L'image ne suit pas : plus petite, et si cela ne suffit pas le visuel est écarté pour de bon. */
 function surveiller(t, ecart) {
@@ -201,7 +223,7 @@ function image(t) {
     else effets.dessiner(octets, mesurerBandes(), dt);
   } catch (e) { return changer(1); }
   surveiller(t, ecart);
-  if (t - depuis > CYCLE) changer(1);
+  if (auto && menu.hidden && t - depuis > CYCLE) changer(1);
 }
 
 /* ---------- commandes : un appui les montre, elles s'effacent seules ---------- */
@@ -212,6 +234,8 @@ function montrer() {
   informer();
 }
 let x0 = null, etaitCache = false;
+menu.addEventListener('pointerdown', (e) => e.stopPropagation());
+menu.addEventListener('pointerup', (e) => e.stopPropagation());
 addEventListener('pointerdown', (e) => { etaitCache = commandes.classList.contains('cache'); x0 = e.target.closest('#commandes') ? null : e.clientX; });
 /* l'appui qui fait réapparaître les commandes ne doit pas actionner le bouton qui se trouve là */
 commandes.addEventListener('click', (e) => { if (etaitCache) { e.stopPropagation(); e.preventDefault(); } }, true);
@@ -222,6 +246,8 @@ addEventListener('pointerup', (e) => {
   else if (commandes.classList.contains('cache')) montrer();
   else { commandes.classList.add('cache'); message = ''; }
 });
+$('titre').onclick = ouvrirListe;
+$('auto').onclick = () => { auto = !auto; retenir('auto', auto ? '1' : '0'); depuis = performance.now(); montrerAuto(); montrer(); };
 $('prec').onclick = () => changer(-1);
 $('suiv').onclick = () => changer(1);
 $('mode').onclick = () => { const m = mode === 'formes' ? 'barres' : 'formes'; retenir('mode', m); if (m === 'formes') { niveau = 0; retenir('niveau', 0); retenir('lourds', '[]'); redimensionner(); } choisir(m); };

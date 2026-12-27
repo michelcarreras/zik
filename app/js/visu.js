@@ -1,10 +1,11 @@
 /* Zik.visu : la visualisation, ouverte par un clic sur le vumètre. Deux dessins : les barres de fréquences
-   (maison, sans rien à charger) et les formes MilkDrop de Winamp (vendor/butterchurn, chargé à la première demande).
+   (maison, sans rien à charger) et les formes, chargées à la première demande : effets classiques maison
+   (js/visu-effets.js) et visuels MilkDrop de Winamp (vendor/butterchurn), les lourds laissés de côté au téléphone.
    Elle lit le son déjà analysé par le moteur, sans rien ajouter au graphe audio. Fermée, elle ne calcule rien. */
 (function () {
 'use strict';
 const Zik = (window.Zik = window.Zik || {});
-const KEY = 'zik.visu';
+const KEY = 'zik.visu', AUTOKEY = 'zik.visu.auto';
 const $ = (s) => document.querySelector(s);
 const reduced = () => !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
 const light = () => !!(Zik.perf && Zik.perf.light());
@@ -15,15 +16,30 @@ const CYCLE = 45000, BLEND = 1.5;       // changement de visuel
 const COVER = 0.45;                     // secondes de son programmées d'avance pendant les formes
 const BANDS = 48, LOW = 40, HIGH = 16000;
 
-let root = null, bars, shapes, title, note, segs, navs;
+let root = null, bars, shapes, fx, title, note, segs, navs, autoBtn, menu;
 let open = false, mode = 'barres', raf = 0, timer = 0;
-let viz = null, list = null, loading = null, index = 0, since = 0, ready = false;
+let viz = null, effects = null, list = [], loading = null, index = -1, since = 0, ready = false;
+let autoKept = null;
+const bands = new Uint8Array(32);
 let last = 0, quietSince = 0, stats = null;
 let freq = null, wave = null, bytes = new Uint8Array(1024), levels = new Array(BANDS).fill(0), peaks = new Array(BANDS).fill(0);
 
 const stored = () => { try { const v = localStorage.getItem(KEY); return v === 'barres' || v === 'formes' ? v : null; } catch (e) { return null; } };
 const remember = (v) => { try { localStorage.setItem(KEY, v); } catch (e) { /* le choix vaut pour cette visite */ } };
 let kept = null;
+/* changement de visuel tout seul : oui d'avance, sauf si les animations sont réduites */
+function auto() {
+  let v = null;
+  try { v = localStorage.getItem(AUTOKEY); } catch (e) { /* le choix vaut pour cette visite */ }
+  return autoKept !== null ? autoKept : v ? v === '1' : !reduced();
+}
+function setAuto(on) {
+  autoKept = on;
+  try { localStorage.setItem(AUTOKEY, on ? '1' : '0'); } catch (e) { /* idem */ }
+  since = performance.now();
+  showAuto();
+}
+function showAuto() { autoBtn.classList.toggle('on', auto()); autoBtn.setAttribute('aria-pressed', String(auto())); }
 const wanted = () => stored() || kept || (light() || reduced() || document.documentElement.classList.contains('phone') ? 'barres' : 'formes');
 
 /* ---------- construction ---------- */
@@ -38,21 +54,42 @@ const button = (text, onclick, attrs) => el('button', Object.assign({ type: 'but
 function build() {
   bars = el('canvas', { class: 'visu-barres', 'aria-hidden': 'true' });
   shapes = el('canvas', { class: 'visu-formes', 'aria-hidden': 'true' });
-  title = el('span', { class: 'visu-titre' });
+  fx = el('canvas', { class: 'visu-effets', 'aria-hidden': 'true' });
+  title = button('', () => showList(menu.hidden), { class: 'btn visu-titre', 'aria-haspopup': 'true', 'aria-expanded': 'false' });
+  menu = el('div', { class: 'visu-liste', role: 'group', 'aria-label': 'Choisir un visuel' });
+  menu.hidden = true;
+  autoBtn = button('Rotation auto', () => setAuto(!auto()), { class: 'btn visu-auto', title: 'Changer de visuel toutes les 45 secondes' });
   note = el('span', { class: 'visu-note', role: 'status' });
   segs = ['barres', 'formes'].map(m => button(m === 'barres' ? 'Barres' : 'Formes', () => choose(m), { 'data-visu': m }));
   navs = [button('‹', () => step(-1), { 'aria-label': 'Visuel précédent', title: 'Visuel précédent (flèche gauche)' }),
     title, button('›', () => step(1), { 'aria-label': 'Visuel suivant', title: 'Visuel suivant (flèche droite)' })];
   root = el('div', { id: 'visu', class: 'visu', role: 'region', 'aria-label': 'Visualisation', tabindex: '-1' },
-    el('div', { class: 'visu-image' }, bars, shapes),
+    el('div', { class: 'visu-image', onclick: () => showList(false) }, bars, shapes, fx),
+    menu,
     el('div', { class: 'visu-barre' },
       el('div', { class: 'seg' }, ...segs),
       el('div', { class: 'visu-nav' }, ...navs),
+      autoBtn,
       note,
       button('Fermer', () => show(false), { id: 'visuclose', title: 'Fermer (Échap)' })));
   root.hidden = true;
   document.body.append(root);
-  shapes.addEventListener('webglcontextlost', (ev) => { ev.preventDefault(); viz = null; ready = false; fallback('La carte graphique a lâché : retour aux barres.'); });
+  for (const c of [shapes, fx]) c.addEventListener('webglcontextlost', (ev) => { ev.preventDefault(); lose(); fallback('La carte graphique a lâché : retour aux barres.'); });
+  showAuto();
+}
+function lose() { viz = effects = null; list = []; index = -1; ready = false; }
+
+/* la liste, ouverte en touchant le nom du visuel */
+function showList(on) {
+  if (!menu || menu.hidden === !on) return;
+  menu.hidden = !on;
+  title.setAttribute('aria-expanded', String(on));
+  if (!on) return;
+  menu.replaceChildren(...list.map((v, i) => button(v.name, () => { pick(i); showList(false); title.focus({ preventScroll: true }); },
+    { 'aria-current': String(i === index) })));
+  menu.style.bottom = (root.querySelector('.visu-barre').offsetHeight + 6) + 'px';
+  const now = menu.children[index];
+  if (now) { now.focus({ preventScroll: true }); menu.scrollTop = now.offsetTop - menu.clientHeight / 2; }
 }
 
 /* entre la barre du haut et, au téléphone, les onglets du bas */
@@ -84,6 +121,7 @@ function show(on) {
     root.focus({ preventScroll: true });
     loop();
   } else {
+    showList(false);
     cancelAnimationFrame(raf); clearTimeout(timer); raf = timer = 0;
     cover(0);
   }
@@ -93,6 +131,7 @@ const toggle = () => show(!open);
 function choose(m) { kept = m; remember(m); note.textContent = ''; setMode(m); }
 
 function setMode(m) {
+  showList(false);
   mode = m;
   root.dataset.mode = m;
   segs.forEach(s => { s.classList.toggle('on', s.dataset.visu === m); s.setAttribute('aria-pressed', String(s.dataset.visu === m)); });
@@ -117,43 +156,62 @@ const script = (src) => new Promise((resolve, reject) => {
   document.head.append(s);
 });
 
+/* Les effets maison et les visuels MilkDrop, mélangés ; au téléphone, sans les lourds. */
+function catalog() {
+  const phone = document.documentElement.classList.contains('phone');
+  const a = effects ? effects.liste.map((name, n) => ({ name, n })) : [];
+  const b = viz ? window.zikVisuels.filter(v => !(phone && v.lourd)).map(v => ({ name: v.titre, milk: v })) : [];
+  const all = [];
+  for (let i = 0; i < Math.max(a.length, b.length); i++) { if (a[i]) all.push(a[i]); if (b[i]) all.push(b[i]); }
+  return all;
+}
+
 async function loadShapes() {
-  if (viz) { ready = true; since = performance.now(); size(); return; }
-  if (!shapes.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, premultipliedAlpha: false })) {
-    return fallback('Cet appareil ne sait pas afficher les formes.');
-  }
+  if (ready) { since = performance.now(); size(); return; }
   if (!loading) {
     note.textContent = 'Chargement…';
-    loading = script('vendor/butterchurn/butterchurn.js').then(() => script('vendor/butterchurn/visuels.js'));
+    loading = script('js/visu-effets.js').then(() => script('vendor/butterchurn/butterchurn.js')).then(() => script('vendor/butterchurn/visuels.js'));
   }
   try { await loading; } catch (e) { loading = null; return fallback('Les formes n’ont pas pu être chargées.'); }
-  if (!open || mode !== 'formes' || viz) return;
+  if (!open || mode !== 'formes' || ready) return;
+  const d = dims();
+  try { effects = window.zikEffets(fx); if (effects) effects.taille(d.width, d.height); } catch (e) { effects = null; }
   try {
-    const B = window.butterchurn.default || window.butterchurn;
-    list = window.zikVisuels;
-    viz = B.createVisualizer(null, shapes, Object.assign({ pixelRatio: 1, textureRatio: 1, meshWidth: 32, meshHeight: 24 }, dims()));
-    index = Math.floor(Math.random() * list.length);
-    load(0);
-    ready = true;
-    size();
-    note.textContent = '';
-  } catch (e) { viz = null; fallback('Les formes ne démarrent pas sur cet appareil.'); }
+    if (shapes.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, premultipliedAlpha: false })) {
+      const B = window.butterchurn.default || window.butterchurn;
+      viz = B.createVisualizer(null, shapes, Object.assign({ pixelRatio: 1, textureRatio: 1, meshWidth: 32, meshHeight: 24 }, d));
+    }
+  } catch (e) { viz = null; }
+  list = catalog();
+  if (!list.length) return fallback('Cet appareil ne sait pas afficher les formes.');
+  ready = true;
+  note.textContent = '';
+  index = Math.floor(Math.random() * list.length);
+  try { load(0); } catch (e) { step(1); }
+  size();
 }
 
 function load(blend) {
   const v = list[index];
-  /* le moteur modifie ce qu'on lui donne : une copie des objets, les fonctions sont partagées */
-  const p = Object.assign({}, v.visuel, { shapes: v.visuel.shapes.map(x => Object.assign({}, x)), waves: v.visuel.waves.map(x => Object.assign({}, x)) });
-  viz.loadPreset(p, blend);
-  title.textContent = v.titre;
-  title.title = v.titre + ', de ' + v.auteurs;
+  if (v.milk) {
+    /* le moteur modifie ce qu'on lui donne : une copie des objets, les fonctions sont partagées */
+    const m = v.milk.visuel;
+    const p = Object.assign({}, m, { shapes: m.shapes.map(x => Object.assign({}, x)), waves: m.waves.map(x => Object.assign({}, x)) });
+    viz.loadPreset(p, blend);
+  } else effects.choisir(v.n);
+  root.dataset.genre = v.milk ? 'milk' : 'effet';
+  title.textContent = v.name;
+  title.title = (v.milk ? v.name + ', de ' + v.milk.auteurs : v.name) + '. Choisir dans la liste';
   since = performance.now();
   stats = null;
 }
-function step(d) {
-  if (!viz || mode !== 'formes') return;
-  index = (index + d + list.length) % list.length;
+function pick(i) {
+  if (!ready || mode !== 'formes') return;
+  index = i;
   try { load(reduced() || light() ? 0 : BLEND); } catch (e) { fallback('Ce visuel ne démarre pas sur cet appareil.'); }
+}
+function step(d) {
+  if (ready && mode === 'formes') pick((index + d + list.length) % list.length);
 }
 
 /* calcul en petit, l'image est agrandie par la page */
@@ -163,12 +221,29 @@ function dims() {
   return { width: Math.max(2, Math.round(w * k)), height: Math.max(2, Math.round(h * k)) };
 }
 function size() {
-  if (!viz) return;
+  if (!ready) return;
   const d = dims();
-  if (shapes.width === d.width && shapes.height === d.height) return;
-  shapes.width = d.width; shapes.height = d.height;
-  viz.setRendererSize(d.width, d.height);
-  stats = null;
+  if (effects && (fx.width !== d.width || fx.height !== d.height)) { effects.taille(d.width, d.height); stats = null; }
+  if (viz && (shapes.width !== d.width || shapes.height !== d.height)) {
+    shapes.width = d.width; shapes.height = d.height;
+    viz.setRendererSize(d.width, d.height);
+    stats = null;
+  }
+}
+/* niveau de 32 bandes, du grave à l'aigu, pour les effets maison */
+function measure(a) {
+  if (!a) { bands.fill(0); return bands; }
+  if (!freq || freq.length !== a.frequencyBinCount) freq = new Float32Array(a.frequencyBinCount);
+  a.getFloatFrequencyData(freq);
+  const rate = a.context.sampleRate, top = Math.min(HIGH, rate / 2);
+  for (let i = 0; i < bands.length; i++) {
+    const f0 = LOW * Math.pow(top / LOW, i / bands.length), f1 = LOW * Math.pow(top / LOW, (i + 1) / bands.length);
+    const k0 = Math.floor(f0 / rate * a.fftSize), k1 = Math.min(freq.length, Math.max(k0 + 1, Math.ceil(f1 / rate * a.fftSize)));
+    let db = -200;
+    for (let k = k0; k < k1; k++) db = Math.max(db, freq[k]);
+    bands[i] = 255 * Math.max(0, Math.min(1, (db + 3 * Math.log2(f0 / 1000) + 78) / 66));
+  }
+  return bands;
 }
 
 /* ---------- dessin ---------- */
@@ -198,16 +273,18 @@ function frame(now) {
     return;
   }
   if (mode === 'barres') drawBars(a);
-  else if (ready && viz) drawShapes(now, gap, period);
+  else if (ready) drawShapes(a, now, gap, period);
   loop();
 }
 
-function drawShapes(now, gap, period) {
-  const t = performance.now();
-  try { viz.render({ audioLevels: { timeByteArray: bytes, timeByteArrayL: bytes, timeByteArrayR: bytes }, elapsedTime: Math.min(gap, 100) / 1000 }); }
-  catch (err) { viz = null; ready = false; return fallback('Les formes se sont arrêtées : retour aux barres.'); }
+function drawShapes(a, now, gap, period) {
+  const t = performance.now(), dt = Math.min(gap, 100) / 1000;
+  try {
+    if (list[index].milk) viz.render({ audioLevels: { timeByteArray: bytes, timeByteArrayL: bytes, timeByteArrayR: bytes }, elapsedTime: dt });
+    else effects.dessiner(bytes, measure(a), dt);
+  } catch (err) { lose(); return fallback('Les formes se sont arrêtées : retour aux barres.'); }
   watch(now, gap, period, performance.now() - t);
-  if (!reduced() && mode === 'formes' && now - since > CYCLE && !document.hidden) step(1);
+  if (auto() && menu.hidden && mode === 'formes' && now - since > CYCLE && !document.hidden) step(1);
 }
 
 /* L'image peine, ou des notes partent en retard : on revient aux barres. La première seconde et demie d'un
@@ -268,7 +345,13 @@ window.addEventListener('keydown', (ev) => {
   if (!open || document.querySelector('dialog[open]')) return;
   const mod = ev.ctrlKey || ev.metaKey, k = ev.key;
   const eat = () => { ev.preventDefault(); ev.stopPropagation(); };
-  if (k === 'Escape') { eat(); show(false); }
+  if (!menu.hidden && (k === 'Escape' || k === 'ArrowUp' || k === 'ArrowDown')) {
+    eat();
+    if (k === 'Escape') { showList(false); title.focus({ preventScroll: true }); return; }
+    const n = menu.children.length, at = [...menu.children].indexOf(document.activeElement);
+    menu.children[(at + (k === 'ArrowDown' ? 1 : -1) + n) % n].focus();
+  }
+  else if (k === 'Escape') { eat(); show(false); }
   else if (k === 'ArrowLeft' || k === 'ArrowRight') { eat(); step(k === 'ArrowLeft' ? -1 : 1); }
   /* rien de caché ne doit être effacé ou déplacé au clavier */
   else if (k === 'ArrowUp' || k === 'ArrowDown' || k === 'Delete' || k === 'Backspace' || (mod && /^[xv]$/i.test(k))) eat();
@@ -294,10 +377,10 @@ init();
 /* crédits (Réglages, À propos) */
 function credits(h, ext) {
   return [h('section', { id: 'visucredits' }, h('h3', { text: 'Visualisation' }),
-    h('p', null, 'Les formes sont celles de MilkDrop, la visualisation de Winamp, reprises par ', ext('https://github.com/jberg/butterchurn', 'Butterchurn'),
+    h('p', null, 'Les effets classiques (plasma, tunnel, feu et les autres) sont écrits pour Zik. Les autres formes sont celles de MilkDrop, la visualisation de Winamp, reprises par ', ext('https://github.com/jberg/butterchurn', 'Butterchurn'),
       ' (Jordan Berg, licence MIT). Les visuels viennent de ', ext('https://github.com/jberg/butterchurn-presets', 'butterchurn-presets'),
-      ' (MIT) et sont l’œuvre de Martin, Flexi, Fishbrain, Sto, Eo.S., Phat, Mig, Aderrasi et Geiss.'))];
+      ' (MIT) et sont l’œuvre de Martin, Flexi, Fishbrain, Sto, Eo.S., Phat, Mig, Aderrasi, Geiss, Rovastar, Bmelgren, Goody, Ishan, Krash, beta106i, PieturP et ORB.'))];
 }
 
-Zik.visu = { show, toggle, credits, get open() { return open; }, get mode() { return mode; } };
+Zik.visu = { show, toggle, credits, get open() { return open; }, get mode() { return mode; }, get list() { return list.map(v => v.name); } };
 })();

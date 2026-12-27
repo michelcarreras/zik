@@ -1,5 +1,6 @@
-/* Effets classiques des démos et des lecteurs des années 90, réécrits pour Zik Visu : un seul calcul par point,
-   donc bien plus légers que les visuels MilkDrop. window.zikEffets(canvas) rend { liste, choisir, taille, dessiner }. */
+/* Effets classiques des démos et des lecteurs des années 90, écrits pour Zik : un seul calcul par point, donc bien
+   plus légers que les visuels MilkDrop. Chargé à la demande par js/visu.js, et copié dans Zik Visu (widget-android).
+   window.zikEffets(canvas) rend { liste, choisir, taille, dessiner }. */
 (function () {
 'use strict';
 const COMMUN = `precision mediump float;

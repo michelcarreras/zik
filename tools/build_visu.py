@@ -33,6 +33,29 @@ CHOIX = [
      'Wanderer in curved space', 'Aderrasi et Geiss'),
 ]
 
+# Choisis parmi les moins coûteux (mesurés un par un sans carte graphique) : montrés partout, téléphone compris.
+# Ceux de CHOIX sont plus lourds : marqués « lourd », le téléphone et Zik Visu les laissent de côté.
+LEGERS = [
+    ('Geiss - Beat Dots 2', 'Beat dots', 'Geiss'),
+    ('Geiss - MicroCheckers 3', 'Micro checkers', 'Geiss'),
+    ('Rovastar + Geiss - Hurricane Nightmare (Gold Chrome Mix)', 'Hurricane nightmare', 'Rovastar et Geiss'),
+    ('Aderrasi - Songflower (Moss Posy)', 'Songflower', 'Aderrasi'),
+    ('Bmelgren - Pentultimate Nerual Slipstream (Tweak 2)', 'Neural slipstream', 'Bmelgren'),
+    ('Rovastar - Sunflower Passion (Simple Mix)', 'Sunflower passion', 'Rovastar'),
+    ('flexi - the prayerwheel', 'The prayerwheel', 'Flexi'),
+    ('flexi + goody - the prayerwheel - misplaced prayers', 'Misplaced prayers', 'Flexi et Goody'),
+    ('Aderrasi - Causeway of Dreams (Point Mix)', 'Causeway of dreams', 'Aderrasi'),
+    ('Ishan - Anuera', 'Anuera', 'Ishan'),
+    ('Aderrasi - Bitterfeld (Crystal Border Mix)', 'Bitterfeld', 'Aderrasi'),
+    ('Phat_Eo.S. - our own personal demon', 'Our own personal demon', 'Phat et Eo.S.'),
+    ('Krash - Swelling Spiral 2', 'Swelling spiral', 'Krash'),
+    ('beta106i - Potion of Ink', 'Potion of ink', 'beta106i'),
+    ('Eo.S. - Gases Beyond', 'Gases beyond', 'Eo.S.'),
+    ('PieturP - IT_MIGHT_BE_EVIL_phat_remix', 'It might be evil', 'PieturP et Phat'),
+    ('Krash + Rovastar - Rainbow Orb', 'Rainbow orb', 'Krash et Rovastar'),
+    ('ORB - Slippery Snakes', 'Slippery snakes', 'ORB'),
+]
+
 # tout ce qu'une équation a le droit de nommer, hors des champs de son objet « a »
 MOTS = {'a', 'b', 'c', 'd', 'var', 'for', 'do', 'while', 'Math', 'above', 'below', 'equal', 'bnot', 'div', 'mod', 'pow',
         'sqr', 'sqrt', 'randint'}
@@ -100,9 +123,10 @@ def main():
         "window.zikSansCode = function () { throw new Error('Visuel non préparé : le site ne fabrique pas de code.'); };\n"
         + source, encoding='utf-8')
     out = []
-    for name, title, authors in CHOIX:
+    for name, title, authors in CHOIX + LEGERS:
         p = json.loads(presets(f'presets/converted/{name}.json'))
-        out.append('{titre:%s,auteurs:%s,visuel:%s}' % (json.dumps(title), json.dumps(authors), preset(p)))
+        heavy = 'lourd:1,' if (name, title, authors) in CHOIX else ''
+        out.append('{titre:%s,auteurs:%s,%svisuel:%s}' % (json.dumps(title), json.dumps(authors), heavy, preset(p)))
     (OUT / 'visuels.js').write_text(
         f'/* Visuels MilkDrop tirés de butterchurn-presets {PRESETS[1]} (MIT), œuvres des auteurs nommés.\n'
         '   Fichier produit par tools/build_visu.py : ne pas modifier à la main. */\n'
@@ -110,7 +134,7 @@ def main():
     (OUT / 'LICENSE.txt').write_text(
         f'butterchurn {ENGINE[1]} (https://github.com/jberg/butterchurn)\n\n' + engine('LICENSE')
         + f'\n\nbutterchurn-presets {PRESETS[1]} (https://github.com/jberg/butterchurn-presets)\n\n' + presets('LICENSE')
-        + '\n\nVisuels repris et leurs auteurs :\n' + ''.join(f'- {t} : {a}\n' for _, t, a in CHOIX), encoding='utf-8')
+        + '\n\nVisuels repris et leurs auteurs :\n' + ''.join(f'- {t} : {a}\n' for _, t, a in CHOIX + LEGERS), encoding='utf-8')
     for f in sorted(OUT.iterdir()):
         print(f.name, f.stat().st_size)
 

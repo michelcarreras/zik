@@ -13,19 +13,21 @@
 <canvas id="barres" hidden></canvas>
 <div id="commandes">
   <p id="note"></p>
-  <p id="titre"></p>
+  <button id="titre" type="button" title="Choisir dans la liste"></button>
   <div class="rang">
     <button id="prec" type="button" aria-label="Visuel précédent">‹</button>
     <button id="mode" type="button">Barres</button>
     <button id="source" type="button">Son</button>
     <button id="suiv" type="button" aria-label="Visuel suivant">›</button>
   </div>
+  <button id="auto" type="button" aria-pressed="true">Rotation auto</button>
   <button id="widget" type="button" hidden>Poser le widget sur l’accueil</button>
   <p class="aide">Glissez à gauche ou à droite pour changer de visuel. Butterchurn (Jordan Berg) et butterchurn-presets, licence MIT ; les auteurs des visuels sont nommés avec chacun.</p>
 </div>
+<div id="liste" hidden></div>
 <script src="butterchurn.js"></script>
 <script src="visuels.js"></script>
-<script src="effets.js"></script>
+<script src="visu-effets.js"></script>
 <script src="visu.js"></script>
 </body>
 </html>

@@ -25,7 +25,7 @@ jobs:
           apk=widget-android/publication/zik-visu.apk
           outils=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
           "$outils/apksigner" verify --print-certs "$apk" | grep -q bcae4d00e73d74815ab73ccb4e70705171f093d94fe4a2dc110b96a21fa37501
-          for f in widget-android/assets/* app/vendor/butterchurn/butterchurn.js; do
+          for f in widget-android/assets/* app/vendor/butterchurn/butterchurn.js app/vendor/butterchurn/visuels.js app/js/visu-effets.js; do
             unzip -p "$apk" "assets/$(basename "$f")" | cmp - "$f"
           done
           echo "VERSION=$("$outils/aapt2" dump badging "$apk" | sed -n "s/.*versionName='\([^']*\)'.*/\1/p" | head -1)" >> "$GITHUB_ENV"

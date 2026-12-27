@@ -60,7 +60,8 @@ const serve = () => new Promise(resolve => {
   await page.waitForTimeout(3000);
   check(await page.evaluate(() => Zik.visu.mode) === 'formes', 'les formes par défaut sur ordinateur');
   await shot(page, 'formes');
-  const total = await page.evaluate(() => window.zikVisuels.length);
+  const total = await page.evaluate(() => Zik.visu.list.length);
+  check(total === 39, 'sur ordinateur, les 12 effets et les 27 MilkDrop', total);
   const seen = new Set(), dark = [];
   for (let i = 0; i < total; i++) {
     await page.keyboard.press('ArrowRight');
@@ -77,6 +78,16 @@ const serve = () => new Promise(resolve => {
   console.log('      notes en retard pendant le tour des visuels, dessinés sans carte graphique : ' + await page.evaluate(() => (Zik.app.engine.late || 0) - window.__late));
   check(await page.evaluate(() => document.querySelector('main').inert), 'la page cachée ne prend pas le focus');
 
+  /* la liste, ouverte par le nom, et la rotation au choix */
+  await page.click('.visu-titre');
+  check(await page.locator('.visu-liste button').count() === total, 'le nom ouvre la liste');
+  await shot(page, 'liste');
+  await page.locator('.visu-liste button', { hasText: 'Tunnel' }).click();
+  check(await page.locator('.visu-titre').textContent() === 'Tunnel' && !await page.locator('.visu-liste').isVisible(), 'on choisit dans la liste');
+  await page.click('.visu-titre'); await page.keyboard.press('Escape');
+  check(await page.locator('#visu').isVisible() && !await page.locator('.visu-liste').isVisible(), 'Échap ferme d’abord la liste');
+  await page.click('.visu-auto');
+  check(await page.evaluate(() => localStorage.getItem('zik.visu.auto')) === '0', 'rotation auto coupée et retenue');
   await page.click('[data-visu="barres"]');
   await page.waitForTimeout(600);
   check(await painted(page, '.visu-barres') > 0.05, 'les barres bougent avec le son');
