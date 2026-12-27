@@ -5,17 +5,17 @@
 const $ = (id) => document.getElementById(id);
 const natif = window.Android;
 const PERIODE = 1000 / 30;
-const PIXELS = [330000, 220000, 140000, 90000];   // taille de l'image des formes, du plus fin au plus léger
-const CYCLE = 45000, FONDU = 1.5, BANDES = 32, BAS = 40, TAUX = 44100;
+const PIXELS = [230000, 160000, 100000, 60000];   // taille de l'image des formes, du plus fin au plus léger
+const CYCLE = 45000, BANDES = 32, BAS = 40, TAUX = 44100;
 
-const formes = $('formes'), barres = $('barres'), commandes = $('commandes');
+const formes = $('formes'), legers = $('effets'), barres = $('barres'), commandes = $('commandes');
 const octets = new Uint8Array(1024).fill(128);
 const retenu = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
 const retenir = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* vaut pour cette fois */ } };
 
 let mode = retenu('mode') === 'barres' ? 'barres' : 'formes';
 let niveau = Math.min(PIXELS.length - 1, Math.max(0, Number(retenu('niveau')) || 0));
-let viz = null, liste = window.zikVisuels || [], index = 0, depuis = 0, dernier = 0, mesure = null;
+let viz = null, effets = null, milk = window.zikVisuels || [], liste = [], index = -1, depuis = 0, dernier = 0, mesure = null;
 let cacher = 0, message = '', derniereInfo = 0;
 
 function dire(texte) { message = texte; montrer(); }
@@ -28,42 +28,70 @@ function taille() {
 }
 function redimensionner() {
   mesure = null;
-  if (!viz) return;
   const d = taille();
-  formes.width = d.width; formes.height = d.height;
-  viz.setRendererSize(d.width, d.height);
+  if (effets) effets.taille(d.width, d.height);
+  if (viz) { formes.width = d.width; formes.height = d.height; viz.setRendererSize(d.width, d.height); }
 }
-function creer() {
+function creerMilk() {
   if (viz) return true;
   try {
     if (!formes.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, premultipliedAlpha: false })) return false;
     const B = window.butterchurn.default || window.butterchurn;
     const d = taille();
     formes.width = d.width; formes.height = d.height;
-    viz = B.createVisualizer(null, formes, Object.assign({ pixelRatio: 1, textureRatio: 1, meshWidth: 32, meshHeight: 24 }, d));
-    index = Math.floor(Math.random() * liste.length);
-    charger(0);
+    viz = B.createVisualizer(null, formes, Object.assign({ pixelRatio: 1, textureRatio: 1, meshWidth: 24, meshHeight: 18 }, d));
     return true;
   } catch (e) { viz = null; return false; }
 }
-function charger(fondu) {
-  const v = liste[index];
-  const p = Object.assign({}, v.visuel, { shapes: v.visuel.shapes.map(x => Object.assign({}, x)), waves: v.visuel.waves.map(x => Object.assign({}, x)) });
-  viz.loadPreset(p, fondu);
-  $('titre').textContent = v.titre + ', de ' + v.auteurs;
-  depuis = performance.now();
-  mesure = null;
+/* Les effets classiques et les visuels MilkDrop, mélangés. Ceux que ce téléphone n'a pas suivis sont écartés. */
+function preparer() {
+  if (liste.length) return true;
+  try {
+    effets = window.zikEffets(legers);
+    if (effets) { const d = taille(); effets.taille(d.width, d.height); }
+  } catch (e) { effets = null; }
+  const a = effets ? effets.liste.map((nom, n) => ({ nom, n })) : [];
+  const b = milk.map((v) => ({ nom: v.titre + ', de ' + v.auteurs, milk: v }));
+  for (let i = 0; i < Math.max(a.length, b.length); i++) { if (a[i]) liste.push(a[i]); if (b[i]) liste.push(b[i]); }
+  return liste.length > 0;
+}
+const lourds = () => { try { return JSON.parse(retenu('lourds')) || []; } catch (e) { return []; } };
+
+/* montre le visuel n, ou le suivant dans le sens d s'il est écarté ou ne démarre pas */
+function montrerVisuel(n, d) {
+  const ecartes = lourds();
+  for (let essai = 0; essai < liste.length; essai++, n += d) {
+    const i = ((n % liste.length) + liste.length) % liste.length, v = liste[i];
+    if (ecartes.includes(v.nom)) continue;
+    try {
+      if (v.milk) {
+        if (!creerMilk()) continue;
+        const m = v.milk.visuel;
+        const p = Object.assign({}, m, { shapes: m.shapes.map(x => Object.assign({}, x)), waves: m.waves.map(x => Object.assign({}, x)) });
+        viz.loadPreset(p, 0);                      // sans fondu : il calculerait deux visuels à la fois
+      } else effets.choisir(v.n);
+    } catch (e) { continue; }
+    index = i;
+    formes.hidden = !v.milk;
+    legers.hidden = !!v.milk;
+    $('titre').textContent = v.nom;
+    depuis = performance.now();
+    mesure = null;
+    return true;
+  }
+  return false;
 }
 function changer(d) {
-  if (mode !== 'formes' || !viz) return;
-  index = (index + d + liste.length) % liste.length;
-  try { charger(FONDU); } catch (e) { choisir('barres', 'Ce visuel ne démarre pas sur ce téléphone.'); }
+  if (mode !== 'formes') return;
+  if (!montrerVisuel(index + d, d)) choisir('barres', 'Aucun visuel ne démarre.');
 }
 
 function choisir(m, texte) {
-  if (m === 'formes' && !creer()) { m = 'barres'; texte = 'Ce téléphone ne sait pas afficher les formes.'; }
+  if (m === 'formes' && !(preparer() && montrerVisuel(index < 0 ? Math.floor(Math.random() * liste.length) : index, 1))) {
+    m = 'barres'; texte = 'Ce téléphone ne sait pas afficher les formes.';
+  }
   mode = m;
-  formes.hidden = m !== 'formes';
+  if (m !== 'formes') formes.hidden = legers.hidden = true;
   barres.hidden = m !== 'barres';
   $('mode').textContent = m === 'formes' ? 'Barres' : 'Formes';
   $('titre').hidden = $('prec').hidden = $('suiv').hidden = m !== 'formes';
@@ -71,17 +99,21 @@ function choisir(m, texte) {
   dire(texte || '');
 }
 
-/* L'image ne suit pas : plus petite, et au bout du compte les barres. Le début d'un visuel ne compte pas. */
+/* L'image ne suit pas : plus petite, et si cela ne suffit pas le visuel est écarté pour de bon. */
 function surveiller(t, ecart) {
-  if (document.hidden || t - depuis < 2000 || ecart > 1000) { mesure = null; return; }
+  if (document.hidden || t - depuis < 1500 || ecart > 1000) { mesure = null; return; }
   if (!mesure) mesure = { debut: t, n: 0, somme: 0 };
   mesure.n++; mesure.somme += ecart;
-  if (t - mesure.debut < 2500) return;
-  const lent = mesure.somme / mesure.n > PERIODE * 1.35;
+  if (t - mesure.debut < 2000) return;
+  const lent = mesure.somme / mesure.n > PERIODE * 1.3;
   mesure = null;
   if (!lent) return;
-  if (niveau < PIXELS.length - 1) { niveau++; retenir('niveau', niveau); redimensionner(); depuis = t; }
-  else choisir('barres', 'L’image peinait : retour aux barres.');
+  if (niveau < PIXELS.length - 1) { niveau++; retenir('niveau', niveau); redimensionner(); depuis = t; return; }
+  const ecartes = lourds().concat(liste[index].nom);
+  if (ecartes.length > liste.length / 2) return choisir('barres', 'L’image peinait : retour aux barres.');
+  retenir('lourds', JSON.stringify(ecartes));
+  niveau = 0; retenir('niveau', 0); redimensionner();
+  changer(1);
 }
 
 /* ---------- barres : spectre calculé ici à partir de l'onde ---------- */
@@ -106,22 +138,35 @@ function spectre() {
     }
   }
 }
-function dessinerBarres() {
-  const dpr = Math.min(devicePixelRatio || 1, 1.5);
-  const W = Math.round(innerWidth * dpr), H = Math.round(innerHeight * dpr);
-  if (barres.width !== W || barres.height !== H) { barres.width = W; barres.height = H; }
-  const c = barres.getContext('2d');
+/* niveau de chaque bande, du grave à l'aigu, de 0 à 1 */
+const bandes = new Float32Array(BANDES), octetsBandes = new Uint8Array(BANDES);
+function calculerBandes() {
   spectre();
-  c.clearRect(0, 0, W, H);
-  const marge = Math.round(W * 0.04), pas = (W - 2 * marge) / BANDES, large = Math.max(1, Math.round(pas * 0.72));
-  const bas = H - Math.round(H * 0.06), place = bas - Math.round(H * 0.12);
   for (let i = 0; i < BANDES; i++) {
     const f0 = BAS * Math.pow(16000 / BAS, i / BANDES), f1 = BAS * Math.pow(16000 / BAS, (i + 1) / BANDES);
     const k0 = Math.floor(f0 / TAUX * N), k1 = Math.min(N / 2, Math.max(k0 + 1, Math.ceil(f1 / TAUX * N)));
     let fort = 0;
     for (let k = k0; k < k1; k++) fort = Math.max(fort, re[k] * re[k] + im[k] * im[k]);
     const db = 10 * Math.log10(fort / (N * N / 16) + 1e-12) + 3 * Math.log2(f0 / 1000);
-    const v = Math.max(0, Math.min(1, (db + 52) / 46));   // onde sur 8 bits : environ 50 dB utiles
+    bandes[i] = Math.max(0, Math.min(1, (db + 52) / 46));   // onde sur 8 bits : environ 50 dB utiles
+  }
+}
+function mesurerBandes() {
+  calculerBandes();
+  for (let i = 0; i < BANDES; i++) octetsBandes[i] = bandes[i] * 255;
+  return octetsBandes;
+}
+function dessinerBarres() {
+  const dpr = Math.min(devicePixelRatio || 1, 1.5);
+  const W = Math.round(innerWidth * dpr), H = Math.round(innerHeight * dpr);
+  if (barres.width !== W || barres.height !== H) { barres.width = W; barres.height = H; }
+  const c = barres.getContext('2d');
+  calculerBandes();
+  c.clearRect(0, 0, W, H);
+  const marge = Math.round(W * 0.04), pas = (W - 2 * marge) / BANDES, large = Math.max(1, Math.round(pas * 0.72));
+  const bas = H - Math.round(H * 0.06), place = bas - Math.round(H * 0.12);
+  for (let i = 0; i < BANDES; i++) {
+    const v = bandes[i];
     niveaux[i] = v > niveaux[i] ? v : Math.max(v, niveaux[i] - 0.05);
     cretes[i] = niveaux[i] >= cretes[i] ? niveaux[i] : Math.max(0, cretes[i] - 0.012);
     const x = Math.round(marge + i * pas), h = Math.max(Math.round(2 * dpr), Math.round(niveaux[i] * place));
@@ -150,8 +195,11 @@ function image(t) {
   }
   if (t - derniereInfo > 1000) { derniereInfo = t; informer(); }
   if (mode === 'barres') return dessinerBarres();
-  try { viz.render({ audioLevels: { timeByteArray: octets, timeByteArrayL: octets, timeByteArrayR: octets }, elapsedTime: Math.min(ecart, 100) / 1000 }); }
-  catch (e) { viz = null; return choisir('barres', 'Les formes se sont arrêtées.'); }
+  const dt = Math.min(ecart, 100) / 1000, v = liste[index];
+  try {
+    if (v.milk) viz.render({ audioLevels: { timeByteArray: octets, timeByteArrayL: octets, timeByteArrayR: octets }, elapsedTime: dt });
+    else effets.dessiner(octets, mesurerBandes(), dt);
+  } catch (e) { return changer(1); }
   surveiller(t, ecart);
   if (t - depuis > CYCLE) changer(1);
 }
@@ -176,11 +224,11 @@ addEventListener('pointerup', (e) => {
 });
 $('prec').onclick = () => changer(-1);
 $('suiv').onclick = () => changer(1);
-$('mode').onclick = () => { const m = mode === 'formes' ? 'barres' : 'formes'; retenir('mode', m); if (m === 'formes') { niveau = 0; retenir('niveau', 0); redimensionner(); } choisir(m); };
+$('mode').onclick = () => { const m = mode === 'formes' ? 'barres' : 'formes'; retenir('mode', m); if (m === 'formes') { niveau = 0; retenir('niveau', 0); retenir('lourds', '[]'); redimensionner(); } choisir(m); };
 $('source').onclick = () => { if (natif) natif.changerSource(); montrer(); setTimeout(informer, 400); };
 $('widget').onclick = () => { if (natif) natif.poserWidget(); };
 addEventListener('resize', redimensionner);
-formes.addEventListener('webglcontextlost', (e) => { e.preventDefault(); viz = null; choisir('barres', 'La carte graphique a lâché.'); });
+for (const c of [formes, legers]) c.addEventListener('webglcontextlost', (e) => { e.preventDefault(); viz = effets = null; liste = []; index = -1; choisir('barres', 'La carte graphique a lâché.'); });
 
 choisir(mode);
 requestAnimationFrame(image);

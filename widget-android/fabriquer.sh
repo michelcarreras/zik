@@ -9,8 +9,8 @@ trap 'rm -rf "$tmp"' EXIT
 
 mkdir -p "$tmp/assets" "$tmp/gen" "$tmp/classes" "$tmp/dex"
 cp "$ici"/assets/* "$tmp/assets/"
-# le moteur et les visuels sont ceux du site
-cp "$ici/../app/vendor/butterchurn/butterchurn.js" "$ici/../app/vendor/butterchurn/visuels.js" "$tmp/assets/"
+# le moteur MilkDrop est celui du site ; les visuels sont choisis pour le téléphone (assets/visuels.js)
+cp "$ici/../app/vendor/butterchurn/butterchurn.js" "$tmp/assets/"
 cp "$ici/../app/vendor/butterchurn/LICENSE.txt" "$tmp/assets/LICENSE-butterchurn.txt"
 
 "$BUILD_TOOLS/aapt2" compile --dir "$ici/res" -o "$tmp/res.zip"
