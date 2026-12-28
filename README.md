@@ -1,5 +1,11 @@
 # Zik byMdS
 
+[![Mise en ligne](https://github.com/michelcarreras/zik/actions/workflows/mise-en-ligne.yml/badge.svg)](https://github.com/michelcarreras/zik/actions)
+![Version Windows](https://img.shields.io/badge/Windows-v0.7.1-orange)
+![Téléchargements](https://img.shields.io/github/downloads/michelcarreras/zik/total?label=t%C3%A9l%C3%A9chargements)
+![Licence](https://img.shields.io/badge/licence-AGPL--3.0-orange)
+![Plateformes](https://img.shields.io/badge/plateformes-Web%20%7C%20Windows%20%7C%20Android-blue)
+
 Un studio de création musicale dans le navigateur, surtout pour l'électro, mais pas seulement. Rien à installer.
 
 - **Groovebox** : batterie, basse, accords et mélodie sur une grille de pas, avec un générateur qui relance ce qu'on n'a pas verrouillé.
