@@ -43,3 +43,12 @@ jobs:
             gh release create "$tag" "$apk" -R "$DEPOT" --target "$GITHUB_SHA" --prerelease --latest=false \
               --title "Zik Visu $VERSION pour Android (essai)" --notes "La visualisation de Zik en plein écran, avec un widget. Télécharger zik-visu.apk sur le téléphone et l'ouvrir pour l'installer."
           fi
+
+          # adresse fixe, qui donne toujours la dernière version : releases/download/zik-visu/zik-visu.apk
+          if gh release view zik-visu -R "$DEPOT" >/dev/null 2>&1; then
+            gh release upload zik-visu "$apk" --clobber -R "$DEPOT"
+            gh release edit zik-visu -R "$DEPOT" --title "Zik Visu, dernière version ($VERSION)"
+          else
+            gh release create zik-visu "$apk" -R "$DEPOT" --target "$GITHUB_SHA" --prerelease --latest=false \
+              --title "Zik Visu, dernière version ($VERSION)" --notes "Toujours la dernière version de Zik Visu pour Android : télécharger zik-visu.apk sur le téléphone et l'ouvrir pour l'installer."
+          fi
