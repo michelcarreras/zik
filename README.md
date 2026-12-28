@@ -28,7 +28,14 @@ Choisissez un style, cliquez sur « Créer », puis changez ce qui vous plaît. 
   </tr>
 </table>
 
-Il y a aussi vos propres sons à importer et à découper, les claviers MIDI, le partage d'un morceau par un simple lien et un affichage pour le téléphone.
+## Aussi
+
+- 9 styles de départ, de la house à l'ambient, avec les parties qu'on garde bloquées pendant qu'on relance le reste.
+- Enregistrement de ce qu'on joue au clavier, recalé ensuite sur la noire, la croche ou la double croche.
+- Jusqu'à 16 motifs, des courbes d'automation et des effets à jouer en direct (arrêt de bande, hachoir).
+- 8 kits et 6 instruments, vos propres sons à découper, et les SoundFont.
+- Claviers MIDI, deux à la fois si on veut.
+- Un morceau se partage par un simple lien et s'ouvre aussi sur téléphone.
 
 La version Windows et Zik Visu sont encore à l'essai.
 
