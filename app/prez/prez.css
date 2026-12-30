@@ -1,0 +1,155 @@
+/* Page des projets (prez/) : une bande par projet, chacune avec ses couleurs, sur une grille commune. */
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+body{margin:0;font:16px/1.6 'Inter',system-ui,sans-serif;background:#f4f3ef;color:#1b1b19}
+a{color:inherit;text-underline-offset:3px}
+a:focus-visible{outline:2px solid currentColor;outline-offset:3px}
+.tete,.projet,footer{padding-left:max(20px,calc((100% - 960px)/2));padding-right:max(20px,calc((100% - 960px)/2))}
+.tete{padding-top:64px;padding-bottom:40px}
+.tete h1{font:600 clamp(32px,6vw,52px)/1.05 'Inter Tight','Inter',sans-serif;margin:0 0 16px}
+.tete p{max-width:34em;margin:0 0 28px;font-size:18px}
+nav{display:flex;flex-wrap:wrap;gap:6px 20px;font-size:14px}
+.projet{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:48px;align-items:center;padding-top:72px;padding-bottom:72px}
+h2{font-size:34px;line-height:1.15;margin:0 0 4px}
+h2 small{font-size:15px;font-weight:400;opacity:.7}
+.texte p{margin:0 0 12px;max-width:32em}
+.texte .etat{font-size:13px;opacity:.75;margin-bottom:18px}
+.liens{font-weight:600}
+.motif{width:100%;max-width:420px;justify-self:center}
+
+/* Zik : la grille de la boîte à rythmes, un seul rouge */
+.zik{background:#16181a;color:#eceae6}
+.zik h2{font-family:'Inter Tight','Inter',sans-serif}
+.grille{display:grid;grid-template-columns:repeat(16,1fr);gap:4px}
+.grille i{aspect-ratio:1/1.9;background:#2b2f33}
+.grille i:nth-child(8n+1),.grille i:nth-child(8n+2),.grille i:nth-child(8n+3),.grille i:nth-child(8n+4){background:#363b40}
+.grille i.on{background:#e0352b}
+
+/* Hook : prune et rose du site, écrit comme un patron */
+.hook{background:#f7f1f3;color:#2a1722}
+.hook h2{color:#8c1c4a;font-family:'Inter Tight','Inter',sans-serif}
+.patron{border:2px dashed #8c1c4a;padding:18px 22px;font-size:15px}
+.patron p{display:flex;gap:12px;margin:0;padding:6px 0}
+.patron p+p{border-top:1px solid #dccfd5}
+.patron b{min-width:3.6em;color:#8c1c4a}
+.patron span{margin-left:auto;color:#6d5562}
+
+/* Plannings ULIS : les couleurs de l'emploi du temps */
+.ulis{background:#fbfaf7;color:#1f1d1a}
+.ulis h2{color:#1e6b5f}
+.semaine{display:grid;grid-template-columns:auto repeat(4,minmax(0,1fr));gap:3px;font-size:12px}
+.semaine b{font-weight:500;color:#6b665d;padding:6px 4px}
+.semaine i{font-style:normal;padding:14px 5px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.semaine .u{background:#e3efea;color:#1e6b5f}
+.semaine .c{background:#f2efe8}
+.semaine .p{background:#efe7f2;color:#6d4a7c}
+.semaine .a{background:#f7e8e5;color:#9b3b33}
+
+/* Pupitre : papier à musique, sa voix surlignée */
+.pupitre{background:#1f3a31;color:#f2f1e8}
+.pupitre h2,.organise h2{font-family:'Iowan Old Style','Palatino Linotype',Palatino,Georgia,serif}
+.portees{background:#fff;color:#1d2a25;padding:14px 16px}
+.portees div{position:relative;height:52px;margin:4px 0;background:repeating-linear-gradient(#9aa39d 0 1px,transparent 1px 8px) 0 10px/100% 33px no-repeat}
+.portees span{position:absolute;left:0;top:16px;background:#fff;padding-right:8px;font:600 14px/20px Georgia,serif}
+.portees i{position:absolute;left:var(--x);top:calc(7px + var(--y)*8px);width:11px;height:8px;border-radius:50%;background:#1d2a25;transform:rotate(-18deg)}
+.portees i::after{content:"";position:absolute;right:0;bottom:4px;width:1.5px;height:22px;background:#1d2a25}
+.portees .moi{background-color:#fbefc8}
+.portees .moi span{background:#fbefc8}
+
+/* Le Préau Livres : le papier crème et la frise de six couleurs de l'association */
+.preau{background:#fbf6ec;color:#16212c}
+.preau h2{color:#1b3d6d;font-family:'Iowan Old Style','Palatino Linotype',Palatino,Georgia,serif}
+.affiche{background:#fff;border:1px solid #e6dcc8}
+.affiche .bandes{display:grid;grid-template-columns:repeat(6,1fr);height:10px}
+.bandes i:nth-child(1){background:#e8467c}.bandes i:nth-child(2){background:#fbba00}.bandes i:nth-child(3){background:#158f8f}
+.bandes i:nth-child(4){background:#f5821f}.bandes i:nth-child(5){background:#7db742}.bandes i:nth-child(6){background:#1b3d6d}
+.affiche p{margin:0;padding:22px 24px 12px;font:30px/1.1 'Iowan Old Style','Palatino Linotype',Palatino,Georgia,serif}
+.affiche p em{color:#c8561b}
+.affiche ul{list-style:none;margin:0;padding:0 24px 20px}
+.affiche li{padding:9px 0;border-top:1px solid #e6dcc8}
+
+/* Éclats : l'affiche orange et bleu nuit des maquettes */
+.eclats{background:#f26d19;color:#1b2350}
+.eclats h2{font:800 56px/1 'Inter Tight','Inter',sans-serif;text-transform:uppercase;letter-spacing:-.02em}
+.eclats .texte .etat{opacity:1;font-weight:600}
+.saison{max-width:300px;background:#1b2350;color:#fff6ec;padding:28px;box-shadow:16px 16px 0 #fff6ec}
+.saison strong{display:block;font:800 60px/.9 'Inter Tight','Inter',sans-serif;text-transform:uppercase;letter-spacing:-.02em}
+.saison p{display:flex;gap:14px;margin:20px 0;color:#ffb98a;font-size:14px}
+.saison b{display:inline-block;background:#c4500e;color:#fff;padding:9px 18px;font-size:14px}
+
+/* EPAN : rouge Congo et vert de biréfringence, les couleurs du site */
+.epan{background:#f3f5f1;color:#101619}
+.epan h2{color:#981c36;letter-spacing:.04em}
+.reseau{height:auto;fill:none}
+.reseau path{stroke:#4b585c;stroke-width:1}
+.reseau circle{fill:#c42846}
+.reseau circle:nth-child(3n){fill:#6f8c16}
+
+/* Transfert vers Spotify : une piste son, les chansons en creux */
+.spotify{background:#1f1b16;color:#f4f1ea}
+.spotify h2{color:#d89a35}
+.onde div{display:flex;align-items:center;gap:2px;height:120px}
+.onde i{flex:1;height:var(--h)}
+.onde i.p{background:#d89a35}
+.onde i.m{border:1px solid #8a8172}
+.onde p{display:flex;gap:24px;margin:14px 0 0;font-size:13px}
+.onde p span::before{content:"";display:inline-block;width:10px;height:10px;margin-right:8px}
+.onde p .p::before{background:#d89a35}
+.onde p .m::before{border:1px solid #8a8172}
+
+/* Le blog : la page d'un carnet de chroniques */
+.blog{background:#fff;color:#1b1b1b}
+.blog h2{font:italic 400 38px/1.15 Georgia,serif;color:#9b2a1f}
+.index{border-top:3px double #1b1b1b;border-bottom:3px double #1b1b1b;padding:18px 0;text-align:center}
+.index p{display:grid;grid-template-columns:repeat(8,1fr);gap:4px;margin:0 0 12px;font:22px/1.7 Georgia,serif}
+.index i{font-style:normal}
+.index i:nth-child(2){background:#9b2a1f;color:#fff}
+.index small{color:#666}
+
+/* Facturation : la feuille et ses colonnes de chiffres */
+.sap{background:#dfe3e1;color:#1e2124}
+.sap h2{color:#1f5a4c}
+.facture{max-width:340px;background:#fffefb;border:1px solid #c9cdc8;padding:24px;font-variant-numeric:tabular-nums}
+.facture p{display:flex;justify-content:space-between;gap:12px;margin:0;padding:9px 0;border-bottom:1px solid #dcd8cf}
+.facture p:first-child{border-bottom:2px solid #1f5a4c}
+.facture .total{font-weight:600;border-bottom:0}
+.facture small{color:#6b6f73}
+
+/* Je m'organise : calme, un seul rappel à l'écran */
+.organise{background:#e3ece7;color:#1f2420}
+.organise h2{color:#2f5d50}
+.rappel{background:#fffdf8;border:1px solid #ddd8cc;border-radius:6px;padding:24px}
+.rappel p{font:22px/1.35 'Iowan Old Style','Palatino Linotype',Palatino,Georgia,serif;margin:0 0 6px}
+.rappel small{color:#646a63}
+.rappel div{display:flex;flex-wrap:wrap;gap:8px;margin-top:22px;font-size:14px}
+.rappel span{border:1px solid #2f5d50;color:#2f5d50;padding:6px 14px;border-radius:4px}
+.rappel span:first-child{background:#2f5d50;color:#fff}
+
+/* Snotch : l'écran de blocage */
+.snotch{background:#f4f1ea;color:#1c1b18}
+.snotch h2{font-weight:600;letter-spacing:-.02em}
+.refus{max-width:230px;aspect-ratio:9/16;background:#e4572e;color:#1c1b18;display:flex;flex-direction:column;justify-content:center;padding:22px;border:8px solid #1c1b18;border-radius:28px}
+.refus strong{font:600 44px/1 'Inter Tight','Inter',sans-serif;letter-spacing:-.03em}
+.refus span{font-size:13px;margin-top:14px}
+
+/* Vidéo vers 3D : le croquis d'une pièce */
+.balade{background:#23211d;color:#f6f3ec}
+.balade h2{font:400 34px/1.15 Georgia,serif}
+.piece{fill:none;stroke:#cfc8b8;stroke-width:1.2;height:auto}
+
+/* Cinéma : la salle éteinte, les horaires en machine à écrire */
+.cinema{background:#14110e;color:#ece3d0;border-top:1px solid #332d26}
+.cinema h2{font:600 36px/1.15 Georgia,serif}
+.billet{border:1px solid #332d26;background:#1c1814;padding:20px 24px}
+.billet p{color:#e3a23b;margin:0 0 10px;font-family:Georgia,serif}
+.billet ul{list-style:none;padding:0;margin:0;font:15px/1 ui-monospace,Menlo,Consolas,monospace}
+.billet li{display:flex;gap:16px;padding:11px 0;border-top:1px dashed #4a4238}
+.billet em{margin-left:auto;font-style:normal;color:#958c7d}
+
+footer{display:flex;justify-content:space-between;padding-top:28px;padding-bottom:40px;font-size:14px}
+
+@media (max-width:760px){
+  .tete{padding-top:36px}
+  .projet{grid-template-columns:minmax(0,1fr);gap:32px;padding-top:48px;padding-bottom:48px}
+}
