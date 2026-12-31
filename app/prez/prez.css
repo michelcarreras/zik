@@ -48,7 +48,7 @@ h2 small{font-size:15px;font-weight:400;opacity:.7}
 
 /* Pupitre : papier à musique, sa voix surlignée */
 .pupitre{background:#1f3a31;color:#f2f1e8}
-.pupitre h2,.organise h2{font-family:'Iowan Old Style','Palatino Linotype',Palatino,Georgia,serif}
+.pupitre h2{font-family:'Iowan Old Style','Palatino Linotype',Palatino,Georgia,serif}
 .portees{background:#fff;color:#1d2a25;padding:14px 16px}
 .portees div{position:relative;height:52px;margin:4px 0;background:repeating-linear-gradient(#9aa39d 0 1px,transparent 1px 8px) 0 10px/100% 33px no-repeat}
 .portees span{position:absolute;left:0;top:16px;background:#fff;padding-right:8px;font:600 14px/20px Georgia,serif}
@@ -115,16 +115,6 @@ h2 small{font-size:15px;font-weight:400;opacity:.7}
 .facture p:first-child{border-bottom:2px solid #1f5a4c}
 .facture .total{font-weight:600;border-bottom:0}
 .facture small{color:#6b6f73}
-
-/* Je m'organise : calme, un seul rappel à l'écran */
-.organise{background:#e3ece7;color:#1f2420}
-.organise h2{color:#2f5d50}
-.rappel{background:#fffdf8;border:1px solid #ddd8cc;border-radius:6px;padding:24px}
-.rappel p{font:22px/1.35 'Iowan Old Style','Palatino Linotype',Palatino,Georgia,serif;margin:0 0 6px}
-.rappel small{color:#646a63}
-.rappel div{display:flex;flex-wrap:wrap;gap:8px;margin-top:22px;font-size:14px}
-.rappel span{border:1px solid #2f5d50;color:#2f5d50;padding:6px 14px;border-radius:4px}
-.rappel span:first-child{background:#2f5d50;color:#fff}
 
 /* Snotch : l'écran de blocage */
 .snotch{background:#f4f1ea;color:#1c1b18}
